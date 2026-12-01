@@ -25,6 +25,8 @@ enum DebugFlag: String, CaseIterable {
     case fileMiddle = "SWARM_FILE_MIDDLE"
     /// Made-up sessions and a conversation for screenshots, with no SSH (see DemoMode).
     case demo = "SWARM_DEMO"
+    /// With demo: the chat ends with answered questions and a question card open.
+    case demoQuestions = "SWARM_DEMO_QUESTIONS"
     /// Turns an iPad to landscape at launch, for screenshots.
     case landscape = "SWARM_LANDSCAPE"
     case showLoader = "SWARM_SHOW_LOADER"

@@ -38,10 +38,34 @@ struct ToolCall: Equatable {
     /// Images in the step's result, kept from the transcript so they show even when
     /// the file is gone.
     var images: [Data] = []
+    /// The questions of a question tool, with the answers once its result arrives.
+    var questions: [Question] = []
 
     struct Change: Equatable {
         var old: String
         var new: String
+    }
+
+    struct Question: Equatable {
+        var header: String
+        var text: String
+        var answer: String?
+    }
+
+    /// Fills in each question's answer from the result, which reads
+    /// `…answered: "question"="answer", "question"="answer". You can now…`.
+    mutating func readAnswers() {
+        guard let result, !questions.isEmpty else { return }
+        let texts = questions.map(\.text)
+        for i in questions.indices {
+            guard let start = result.range(of: "\"\(texts[i])\"=\"") else { continue }
+            let rest = result[start.upperBound...]
+            let ends = texts.indices.filter { $0 != i }.compactMap { rest.range(of: "\", \"\(texts[$0])\"=\"")?.lowerBound }
+                + [rest.range(of: "\". You can now")?.lowerBound, rest.range(of: "\"", options: .backwards)?.lowerBound].compactMap { $0 }
+            guard let end = ends.min() else { continue }
+            let answer = String(rest[..<end]).trimmingCharacters(in: .whitespacesAndNewlines)
+            if !answer.isEmpty { questions[i].answer = answer }
+        }
     }
 
     /// The kind of step, for describing a run of them in words. A `question` waits for

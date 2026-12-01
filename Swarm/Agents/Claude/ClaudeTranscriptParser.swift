@@ -299,6 +299,12 @@ final class ClaudeTranscriptParser: TranscriptParser {
                             summary: summary, detail: String(detail.prefix(4000)), edits: edits)
         call.detailIsProse = prose
         call.resultIsProse = name == "Task" || name == "Agent"
+        if name == "AskUserQuestion" {
+            call.questions = (input["questions"] as? [[String: Any]] ?? []).compactMap { q in
+                guard let text = q["question"] as? String else { return nil }
+                return .init(header: q["header"] as? String ?? "", text: text)
+            }
+        }
         return call
     }
 

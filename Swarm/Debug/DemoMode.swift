@@ -32,7 +32,7 @@ enum DemoMode {
             return s
         }
         let sessions = [
-            session("web-app", "claude", minutesAgo: 2, tail: idle, branch: "dark-mode"),
+            session("web-app", "claude", minutesAgo: 2, tail: DebugFlag.demoQuestions.isSet ? question : idle, branch: "dark-mode"),
             session("api", "codex", on: mini, minutesAgo: 0, tail: working("Running the integration tests")),
             session("ios-app", "claude", minutesAgo: 1, tail: idle),
             session("paper-notes", "claude", minutesAgo: 40, tail: idle),
@@ -49,6 +49,24 @@ enum DemoMode {
         if !DebugFlag.listOpen.isSet { model.selectedID = mainSession }
         model.isRestoringSelection = false
     }
+
+    /// Two questions asked together, the first open.
+    private static let question = [
+        "────────────────────────────────────────────────────────────",
+        " ←  ☐ Migration  ☐ Default  ✔ Submit  →",
+        "",
+        "Should the migration copy each browser's saved theme to the account on first sign-in?",
+        "",
+        "❯ 1. Copy it (Recommended)",
+        "     The theme people picked carries over.",
+        "  2. Start from System",
+        "     Everyone starts on the default once.",
+        "  3. Type something.",
+        "────────────────────────────────────────────────────────────",
+        "  4. Chat about this",
+        "",
+        "Enter to select · ↑/↓ to navigate · Esc to cancel",
+    ]
 
     private static let idle = ["╭────────────────────────────────────────╮", "│ >                                      │",
                                "╰────────────────────────────────────────╯", "  ⏵⏵ accept edits on"]
@@ -122,6 +140,20 @@ enum DemoMode {
         user("Yes, open the pull request.")
         tool("Bash", ["command": "gh pr create --fill", "description": "Open the pull request"], result: "https://github.com/you/web-app/pull/128")
         say("Opened [#128](https://github.com/you/web-app/pull/128): Dark mode toggle in Settings, following the system by default.")
+        if DebugFlag.demoQuestions.isSet {
+            user("Add the theme to the account settings too.")
+            let checkpoint = "Where should the theme be saved? localStorage keeps it per browser. The account keeps it across devices but needs a migration."
+            let scope = "Should the dark theme also cover the marketing pages?"
+            tool("AskUserQuestion", ["questions": [
+                ["question": checkpoint, "header": "Storage", "multiSelect": false, "options": [
+                    ["label": "Account (Recommended)", "description": "Follows you across devices."],
+                    ["label": "localStorage", "description": "No migration."]]],
+                ["question": scope, "header": "Scope", "multiSelect": false, "options": [
+                    ["label": "App only (Recommended)", "description": "Marketing keeps its light design."],
+                    ["label": "Everywhere", "description": "One theme for every page."]]]]],
+                 result: "Your questions have been answered: \"\(checkpoint)\"=\"Account (Recommended)\", \"\(scope)\"=\"Keep marketing light, but match the footer.\". You can now continue with these answers in mind.")
+            say("Saving the theme on the account, with a migration for the new column.")
+        }
         return lines.compactMap { try? JSONSerialization.data(withJSONObject: $0) }
             .compactMap { String(data: $0, encoding: .utf8) }.joined(separator: "\n")
     }

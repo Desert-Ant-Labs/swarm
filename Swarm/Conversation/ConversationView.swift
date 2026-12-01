@@ -126,7 +126,7 @@ struct ConversationView: View {
                                openTerminal: { withAnimation(Motion.gentle) { model.chosenModes[conversation.session.id] = .terminal } })
                         .transition(Motion.appear)
                 } else if let prompt = conversation.prompt {
-                    PromptCard(prompt: prompt,
+                    PromptCard(prompt: prompt, busy: conversation.isAnswering,
                                choose: { option in Task { await conversation.choose(option) } },
                                cancel: { Task { await conversation.press("Escape") } },
                                back: { Task { await conversation.press("Left") } },
@@ -301,6 +301,9 @@ struct ConversationView: View {
                                onReply: { conversation.replyWith = ReplyMaterial(kind: .image($0, ext: $1, markUp: $2)) })
                 }
             }
+        case .answers(let call):
+            AnswersRow(questions: call.questions)
+                .contextMenu { CopyButton(text: AnswersRow.text(call.questions)) }
         case .event(let text): EventLine(text: text)
         case .summary(let text):
             SummaryRow(text: text)

@@ -2,6 +2,8 @@ import SwiftUI
 
 struct PromptCard: View {
     let prompt: AgentPrompt
+    /// An answer is on its way: choices wait, so a second tap can't send keys twice.
+    var busy = false
     let choose: (AgentPrompt.Option) -> Void
     let cancel: () -> Void
     /// Back to the question before, when several are asked together.
@@ -79,17 +81,20 @@ struct PromptCard: View {
             .padding(.top, -ChatStyle.space(Space.xs))
         }
         .padding(.top, ChatStyle.space(Space.xs))
+        .disabled(busy)
+        .opacity(busy ? 0.55 : 1)
+        .animation(Motion.quick, value: busy)
     }
 
     /// The free-text row: a field to type your own answer, sent with Return.
     private func field(_ option: AgentPrompt.Option) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: ChatStyle.space(Space.m)) {
+        // Centered: a vertical text field's baseline doesn't line up with the key's.
+        HStack(alignment: .center, spacing: ChatStyle.space(Space.m)) {
             Text(option.key)
                 .font(.system(size: ChatStyle.size(13), weight: .semibold, design: .rounded))
                 .foregroundStyle(.secondary)
                 .frame(width: 22, height: 22)
                 .background(Color.primary.opacity(0.06), in: Circle())
-                .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 6 }
             TextField("Type something", text: $draft, axis: .vertical)
                 .font(.system(size: ChatStyle.size(16), weight: .medium))
                 .textFieldStyle(.plain)
@@ -133,7 +138,8 @@ struct PromptCard: View {
                 .background(Color.primary.opacity(0.06), in: Circle())
                 .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 6 }
             VStack(alignment: .leading, spacing: ChatStyle.space(Space.xs)) {
-                Text(option.label)
+                // The outline marks Claude's suggestion, so its "(Recommended)" tag goes.
+                Text(AnswersRow.withoutRecommended(option.label))
                     .font(.system(size: ChatStyle.size(16), weight: .medium))
                     .foregroundStyle(.primary)
                 if let detail = option.detail {

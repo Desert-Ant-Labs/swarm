@@ -103,6 +103,8 @@ final class Conversation: TranscriptBuilder {
     var effortName: String? { usage?.effort ?? screenEffort }
     /// Messages sent from here that the transcript doesn't show yet.
     private(set) var pending: [PendingMessage] = []
+    /// An answer to the question card is on its way.
+    private(set) var isAnswering = false
     /// Material handed to the composer for a reply, which the composer takes.
     var replyWith: ReplyMaterial?
     /// The sheet open over the conversation on iPhone and iPad. Held here, not in the footer
@@ -320,8 +322,7 @@ final class Conversation: TranscriptBuilder {
         let read = agent.read(screen: lines)
         working = read.working
         prompt = read.prompt
-        footer = read.footer
-        mode = read.mode
+        if read.prompt == nil { footer = read.footer; mode = read.mode }
         screenModel = "Opus 5.5"
         screenEffort = "Medium"
         loading = false
@@ -379,6 +380,7 @@ final class Conversation: TranscriptBuilder {
         guard let index = toolIndex[toolID], index < items.count, case .tool(var call) = items[index].kind else { return }
         call.result = String(text.prefix(Limits.toolResultCharacters))
         call.isError = isError
+        call.readAnswers()
         items[index].kind = .tool(call)
         if !readingHistory, !text.isEmpty, call.category == .question { settlePending(with: text) }
     }
@@ -554,21 +556,34 @@ final class Conversation: TranscriptBuilder {
 
     /// Picks a menu choice with the keys the plugin gives.
     func choose(_ option: AgentPrompt.Option) async {
-        guard let prompt else { return }
-        let keys = agent.keys(choosing: option, in: prompt)
-        guard !keys.isEmpty else { return }
-        guard await runKeys({ try await $0.press(keys, pause: Timing.menuKeyPause) }) else { return }
-        self.prompt = nil
-        try? await Task.sleep(for: Timing.afterChoice)
-        await readScreen()
+        await answering { prompt in
+            guard let option = prompt.matching(option) else { return false }
+            let keys = agent.keys(choosing: option, in: prompt)
+            guard !keys.isEmpty else { return false }
+            return await runKeys { try await $0.press(keys, pause: Timing.menuKeyPause) }
+        }
     }
 
     /// Types an answer into the question's free-text row and submits it.
     func answer(_ text: String, in option: AgentPrompt.Option) async {
-        guard let prompt, !text.isEmpty else { return }
-        let moving = prompt.cursorInField ? [] : (option.key.isEmpty ? prompt.arrowKeys(to: option).dropLast() : [option.key])
-        guard await runKeys({ try await $0.answer(text, moving: Array(moving), erase: option.typed?.count ?? 0) }) else { return }
-        self.prompt = nil
+        guard !text.isEmpty else { return }
+        await answering { prompt in
+            guard let option = prompt.matching(option) else { return false }
+            // In the field a number key types itself, so it only moves there from another row.
+            let moving = prompt.cursorInField ? [] : (option.key.isEmpty ? Array(prompt.arrowKeys(to: option).dropLast()) : [option.key])
+            return await runKeys { try await $0.answer(text, moving: moving) }
+        }
+    }
+
+    /// Runs one answer at a time against the screen as it is now, not as last polled: a
+    /// stale cursor or a second tap once sent number keys into the free-text field. The
+    /// card stays, marked busy, until the screen shows the next question or none.
+    private func answering(_ send: (AgentPrompt) async -> Bool) async {
+        guard !isAnswering else { return }
+        isAnswering = true
+        defer { isAnswering = false }
+        await readScreen()
+        guard let prompt, await send(prompt) else { return }
         try? await Task.sleep(for: Timing.afterChoice)
         await readScreen()
     }

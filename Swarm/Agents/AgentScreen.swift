@@ -82,6 +82,11 @@ struct AgentPrompt: Hashable, Codable, Sendable {
     /// The folder outside the session's that a permission dialog asks Claude may use.
     var folder: String?
 
+    /// The same choice in this prompt, found by key and label, or nil when the screen moved on.
+    func matching(_ option: Option) -> Option? {
+        options.first { $0.key == option.key && ($0.label == option.label || $0.isFreeText && option.isFreeText) }
+    }
+
     /// Whether the cursor is in the free-text row, where number keys type instead of choose.
     var cursorInField: Bool { selected.map { options.indices.contains($0) && options[$0].isFreeText } ?? false }
 
