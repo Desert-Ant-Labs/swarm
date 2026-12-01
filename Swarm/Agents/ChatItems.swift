@@ -1,0 +1,184 @@
+import Foundation
+
+/// One thing in an agent's conversation, as the app shows it.
+struct ChatItem: Identifiable, Equatable {
+    enum Kind: Equatable {
+        /// The user's message and the images pasted into it.
+        case user(String, images: [Data] = [])
+        case assistant(String)
+        case tool(ToolCall)
+        /// A quiet line, not a bubble: background task updates, slash commands.
+        case event(String)
+        /// The summary a compacted session continues from, folded away.
+        case summary(String)
+        /// A skill the agent loaded: its name and markdown instructions, folded away.
+        case skill(String, String)
+        /// A subagent's report, folded away.
+        case report(String)
+    }
+    let id: String
+    var kind: Kind
+}
+
+/// A step the agent took: a command, a file read or edited, a search.
+struct ToolCall: Equatable {
+    var id: String
+    var name: String
+    var category: Category
+    var summary: String
+    var detail: String
+    var result: String?
+    var isError = false
+    /// The detail is writing (a prompt, a skill's arguments), shown as Markdown, not a command or path.
+    var detailIsProse = false
+    /// The result is writing (an agent's report), shown as Markdown, not output.
+    var resultIsProse = false
+    /// Each replacement's old and new text, for a diff. A new file has empty old text.
+    var edits: [Change] = []
+    /// Images in the step's result, kept from the transcript so they show even when
+    /// the file is gone.
+    var images: [Data] = []
+
+    struct Change: Equatable {
+        var old: String
+        var new: String
+    }
+
+    /// The kind of step, for describing a run of them in words. A `question` waits for
+    /// an answer, and a message sent meanwhile arrives as its result.
+    enum Category: Int, CaseIterable { case command, read, edit, search, web, agent, plan, other, question }
+
+    /// A tool whose name says it waits for the user's answer.
+    static func asksYou(_ tool: String) -> Bool {
+        let t = tool.lowercased()
+        return t.contains("question") || t.contains("user_input")
+    }
+
+    var symbol: String {
+        switch category {
+        case .command: "terminal"
+        case .read: "doc.text"
+        case .edit: "pencil"
+        case .search: "magnifyingglass"
+        case .web: "globe"
+        case .agent: "sparkles"
+        case .plan: "checklist"
+        case .other, .question: "wrench.and.screwdriver"
+        }
+    }
+}
+
+/// An image sent or received in a conversation: inline bytes, or a host path fetched
+/// when shown.
+struct MediaItem: Identifiable, Equatable {
+    enum Direction { case sent, received }
+    /// `original` is an image file an agent read: shown from the host, since the agent's
+    /// own copy may be a JPEG that lost the transparency; the copy stands in if the file is gone.
+    enum Source: Equatable { case inline(Data), file(String), original(path: String, copy: Data) }
+    let id: String
+    let direction: Direction
+    let source: Source
+
+    var path: String? {
+        switch source {
+        case .file(let p), .original(let p, _): p
+        case .inline: nil
+        }
+    }
+
+    /// The file type, from the path or sniffed from the bytes.
+    var fileExtension: String {
+        switch source {
+        case .file(let p), .original(let p, _): return (p as NSString).pathExtension.lowercased()
+        case .inline(let d):
+            if d.starts(with: [0x89, 0x50, 0x4E, 0x47]) { return "png" }
+            if d.starts(with: [0xFF, 0xD8, 0xFF]) { return "jpg" }
+            if d.starts(with: [0x47, 0x49, 0x46]) { return "gif" }
+            return d.count > 12 && d[8...11].elementsEqual("WEBP".utf8) ? "webp" : "png"
+        }
+    }
+
+    /// Image paths in free text: absolute or ~, ending in a picture extension.
+    private static let imagePath = try? NSRegularExpression(
+        pattern: #"(?:~|/)[^\s'"`()<>\[\]]+\.(?:png|jpe?g|gif|webp|heic)\b"#, options: [.caseInsensitive])
+
+    static func paths(in text: String) -> [String] {
+        guard let re = imagePath else { return [] }
+        return re.matches(in: text, range: NSRange(text.startIndex..., in: text)).compactMap {
+            Range($0.range, in: text).map { String(text[$0]) }
+        }
+    }
+}
+
+/// The agent's plan for the conversation: its to-do list.
+struct Todo: Equatable, Identifiable {
+    enum Status: String { case pending, inProgress = "in_progress", completed }
+    var id: Int
+    var content: String
+    /// What the agent shows while doing it ("Running the tests").
+    var active: String?
+    var status: Status
+}
+
+/// A sent message the transcript doesn't show yet: the agent records a message typed
+/// while it works only when it takes it up.
+struct PendingMessage: Identifiable, Equatable {
+    let id = UUID()
+    let text: String
+    let sentAt = Date.now
+}
+
+/// Material taken from an agent's message into a reply: a quote, or an image to
+/// attach (optionally marked up first).
+struct ReplyMaterial: Identifiable, Equatable {
+    enum Kind: Equatable { case quote(String), image(Data, ext: String, markUp: Bool) }
+    let id = UUID()
+    let kind: Kind
+}
+
+/// Work an agent runs in the background: a shell command, a subagent or a monitor,
+/// as Claude Code lists it under its input.
+struct BackgroundTask: Identifiable, Equatable {
+    enum Kind { case shell, agent, monitor, other }
+    enum Status { case running, completed, failed, stopped }
+
+    let id: String
+    var kind: Kind
+    var title: String
+    var status: Status
+    /// Where the task's output goes, on the host.
+    var outputFile: String?
+    var startedAt: Date?
+    var finishedAt: Date?
+
+    var isRunning: Bool { status == .running }
+
+    /// A kind from a tool name ("Bash") or a task type ("local_bash").
+    static func kind(named name: String) -> Kind? {
+        let n = name.lowercased()
+        guard !n.isEmpty else { return nil }
+        if n.contains("bash") || n.contains("shell") { return .shell }
+        if n.contains("agent") || n == "task" { return .agent }
+        if n.contains("monitor") { return .monitor }
+        return .other
+    }
+
+    static func status(named name: String) -> Status? {
+        switch name.lowercased() {
+        case "running", "pending", "started": .running
+        case "completed", "done", "success": .completed
+        case "failed", "error": .failed
+        case "killed", "stopped", "cancelled", "canceled": .stopped
+        default: nil
+        }
+    }
+
+    /// A partial report: only the fields it knows are set.
+    struct Update {
+        var kind: Kind?
+        var title: String?
+        var status: Status?
+        var outputFile: String?
+        var at: Date?
+    }
+}

@@ -1,0 +1,75 @@
+import SwiftUI
+import SwiftTerm
+
+/// Hosts a session's long-lived TerminalView, moved between containers and never recreated so scrollback survives.
+struct TerminalHostView: UIViewRepresentable {
+    let terminal: TerminalSession
+
+    func makeUIView(context: Context) -> TerminalContainer {
+        let container = TerminalContainer()
+        container.host(terminal.view)
+        DispatchQueue.main.async { terminal.applyColors() }
+        return container
+    }
+
+    func updateUIView(_ container: TerminalContainer, context: Context) {
+        container.host(terminal.view)
+    }
+}
+
+final class TerminalContainer: UIView {
+    private weak var hosted: TerminalView?
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        backgroundColor = UIColor(Theme.terminal)
+        for name in [UIResponder.keyboardWillChangeFrameNotification, UIResponder.keyboardWillHideNotification,
+                     UIResponder.keyboardDidChangeFrameNotification] {
+            NotificationCenter.default.addObserver(self, selector: #selector(keyboardChanged(_:)), name: name, object: nil)
+        }
+    }
+
+    /// The keyboard's top edge in this view's coordinates, while the keyboard covers the view.
+    private var keyboardTop: CGFloat?
+
+    @objc private func keyboardChanged(_ note: Notification) {
+        if let end = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect, window != nil {
+            let local = convert(end, from: nil)
+            keyboardTop = (note.name == UIResponder.keyboardWillHideNotification || local.minY >= bounds.maxY)
+                ? nil : local.minY
+        }
+        setNeedsLayout()
+        layoutIfNeeded()
+    }
+
+    /// Sizes the terminal to whole rows pinned to the bottom, so tmux's status line is
+    /// just above the edge or the keyboard and any spare fraction ends up at the top.
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        guard let view = hosted else { return }
+        var area = bounds.inset(by: UIEdgeInsets(top: 8, left: 10, bottom: 12, right: 10))
+        if let top = keyboardTop, top - 6 < area.maxY {
+            area.size.height = max(0, top - 6 - area.minY)
+        }
+        let cell = view.caretFrame.height
+        let height = cell > 1 ? floor(area.height / cell) * cell : area.height
+        let frame = CGRect(x: area.minX, y: area.maxY - height, width: area.width, height: height)
+        if view.frame != frame { view.frame = frame }
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    /// Hides the view's scroll edge effects: as a scroll view, the floating toolbar would paint its soft edge over the terminal.
+    func host(_ view: TerminalView) {
+        guard hosted !== view else { return }
+        hosted?.removeFromSuperview()
+        view.removeFromSuperview()
+        view.translatesAutoresizingMaskIntoConstraints = true
+        view.topEdgeEffect.isHidden = true
+        view.bottomEdgeEffect.isHidden = true
+        addSubview(view)
+        keyboardLayoutGuide.followsUndockedKeyboard = true
+        hosted = view
+    }
+
+}

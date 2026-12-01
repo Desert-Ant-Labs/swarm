@@ -1,0 +1,164 @@
+import Foundation
+
+/// One host's scan: the script that lists its tmux sessions, panes and live agent runs
+/// in one go, and the parser that reads its output back into sessions.
+enum HostScan {
+    /// The scan script, run through `ConnectionPool.runScript`. It prints session lines,
+    /// `@P` pane lines and `@A` agent-run lines, fields split by `~|~`.
+    /// The separator is printable because tmux escapes control characters when a
+    /// non-interactive ssh session has no UTF-8 locale. It ends in `true` so a missing
+    /// state log doesn't give the scan a nonzero exit status, which would fail it.
+    static func script(sockets: [String]) -> String {
+        let script = #"""
+        PATH=/opt/homebrew/bin:/usr/local/bin:$PATH
+        L=$(locale -a 2>/dev/null | grep -iE '^(en_US|C)\.utf-?8$' | head -n 1)
+        [ -n "$L" ] && export LC_ALL="$L" LANG="$L"
+        S='~|~'
+        t() { perl -e 'alarm shift; exec @ARGV' 10 tmux "$@"; }
+        tmp=$(mktemp -d "${TMPDIR:-/tmp}/swarm-scan.XXXXXX")
+        trap 'rm -rf "$tmp"' EXIT
+        PS=$(ps -axo pid=,ppid=,comm= 2>/dev/null)
+        busy_of() {
+          printf '%s\n' "$PS" | awk -v p="$1" '$2 == p { n = $3; sub(/.*\//, "", n); sub(/^-/, "", n); if (n !~ /^(zsh|bash|sh|fish|gitstatusd.*)$/ && n != "") b = 1 } END { print b + 0 }'
+        }
+        k=0
+        for sock in "" \#(sockets.map(shellQuoted).joined(separator: " ")); do
+          k=$((k + 1))
+          if [ -n "$sock" ]; then T="t -u -L $sock"; else T="t -u"; fi
+          $T list-sessions -F "#{session_name}${S}#{session_windows}${S}#{session_attached}${S}#{window_activity}${S}#{session_created}${S}#{pane_current_command}${S}#{pane_current_path}${S}#{pane_pid}" 2>/dev/null > "$tmp/list-$k"
+          i=0
+          while IFS= read -r line; do
+            i=$((i + 1))
+            (
+              name=${line%%"$S"*}
+              pid=${line##*"$S"}
+              rest=${line%"$S"*}
+              tail=$($T capture-pane -p -J -t "=$name:" 2>/dev/null | sed 's/[[:space:]]*$//' | cat -s | tail -n 50 | base64 | tr -d '\n')
+              dir=${rest##*"$S"}
+              branch=$(git -C "$dir" symbolic-ref --short -q HEAD 2>/dev/null)
+              printf '%s%s%s%s%s%s%s%s%s\n' "$sock" "$S" "$rest" "$S" "$(busy_of "$pid")" "$S" "$tail" "$S" "$branch" > "$tmp/session-$k-$i"
+            ) &
+          done < "$tmp/list-$k"
+          $T list-panes -a -F "@P${S}${sock}${S}#{pane_id}${S}#{session_name}${S}#{pane_pid}${S}#{window_active}#{pane_active}" 2>/dev/null
+          PANES="$PANES
+        $($T list-panes -a -F "#{pane_pid} #{session_name}:#{window_id}.#{pane_id}" 2>/dev/null)"
+        done
+        wait
+        cat "$tmp"/session-* 2>/dev/null
+        # For agents found by their process: the tmux pane a pid runs in (session:@w.%p),
+        # walking up its parents to the pane's shell.
+        pane_of() {
+          p=$1
+          while [ -n "$p" ] && [ "$p" -gt 1 ]; do
+            m=$(printf '%s\n' "$PANES" | awk -v p="$p" '$1 == p { sub(/^[0-9]+ /, ""); print; exit }')
+            [ -n "$m" ] && { echo "$m"; return; }
+            p=$(ps -o ppid= -p "$p" 2>/dev/null | tr -d ' ')
+          done
+        }
+        # Each agent's live runs, from its own registry.
+        \#(Agents.all.compactMap(\.scanScript).joined(separator: "\n"))
+        # What your devices have read and hidden here (see SharedState).
+        # Once a day: images you sent and usage reports, after 30 days.
+        c="$HOME/.cache/swarm"
+        if [ -d "$c" ] && [ -z "$(find "$c/.cleaned" -mtime -1 2>/dev/null)" ]; then
+          touch "$c/.cleaned"
+          find "$c" -maxdepth 1 -name 'image-*' -mtime +30 -delete 2>/dev/null
+          find "$c/usage" -name '*.json' ! -name limits.json -mtime +30 -delete 2>/dev/null
+        fi
+        [ -f "$HOME/.cache/swarm/state.log" ] && sed 's/^/@S~|~/' "$HOME/.cache/swarm/state.log"
+        true
+        """#
+        return script
+    }
+
+    static func isoDate(_ s: String) -> Date? {
+        guard !s.isEmpty else { return nil }
+        return (try? Date(s, strategy: .iso8601.year().month().day().time(includingFractionalSeconds: true)))
+            ?? (try? Date(s, strategy: .iso8601))
+    }
+
+    /// Reads the scan's output into sessions, each joined to its live agent run.
+    /// Pane ids repeat across tmux servers, so a run goes to the pane whose shell is its
+    /// parent, then to one in the session its registry names; the active pane wins a tie.
+    static func parse(_ out: String, host: String) -> [TmuxSession] {
+        struct Pane { var socket: String?; var id: String; var session: String; var pid: Int; var active: Bool }
+        var sessions: [TmuxSession] = []
+        var panes: [Pane] = []
+        var agents: [(run: AgentRun, ppid: Int, registrySession: String)] = []
+
+        for line in out.split(separator: "\n") {
+            let f = line.components(separatedBy: "~|~")
+            switch f.first {
+            case "@P":
+                guard f.count >= 6 else { continue }
+                panes.append(Pane(socket: f[1].isEmpty ? nil : f[1], id: f[2], session: f[3],
+                                  pid: Int(f[4]) ?? 0, active: f[5] == "11"))
+            case "@A":
+                guard f.count >= 10, let pid = Int(f[2]) else { continue }
+                let tmux = f[6]
+                guard let dot = tmux.lastIndex(of: "."), tmux[tmux.index(after: dot)...].hasPrefix("%") else { continue }
+                let pane = String(tmux[tmux.index(after: dot)...])
+                let regSession = tmux.firstIndex(of: ":").map { String(tmux[..<$0]) } ?? ""
+                agents.append((AgentRun(kind: AgentKind(f[1]), pid: pid, conversation: f[5], status: f[4], pane: pane,
+                                        name: f[7].isEmpty ? nil : f[7], title: decodeTitle(f[8]),
+                                        lastMessage: isoDate(f[9])),
+                               Int(f[3]) ?? 0, regSession))
+            default:
+                guard f.count >= 10, !f[1].isEmpty else { continue }
+                let tailText = Data(base64Encoded: f[9]).flatMap { String(data: $0, encoding: .utf8) } ?? ""
+                sessions.append(TmuxSession(
+                    host: host,
+                    socket: f[0].isEmpty ? nil : f[0],
+                    name: f[1],
+                    windows: Int(f[2]) ?? 1,
+                    attached: (Int(f[3]) ?? 0) > 0,
+                    activity: Date(timeIntervalSince1970: Double(f[4]) ?? 0),
+                    created: Date(timeIntervalSince1970: Double(f[5]) ?? 0),
+                    command: f[6],
+                    path: f[7],
+                    tail: tailText.split(separator: "\n", omittingEmptySubsequences: false).map(String.init),
+                    busy: f[8] == "1",
+                    branch: f.count > 10 && !f[10].isEmpty ? f[10] : nil
+                ))
+            }
+        }
+
+        var found: [String: (run: AgentRun, active: Bool)] = [:]
+        for a in agents {
+            let candidates = panes.filter { $0.id == a.run.pane }
+            guard let p = candidates.first(where: { $0.pid == a.ppid || $0.pid == a.run.pid })
+                    ?? candidates.first(where: { $0.session == a.registrySession })
+                    ?? (candidates.count == 1 ? candidates[0] : nil) else { continue }
+            let key = "\(p.socket ?? "")/\(p.session)"
+            if let have = found[key], have.active || !p.active { continue }
+            found[key] = (a.run, p.active)
+        }
+        for i in sessions.indices {
+            sessions[i].run = found["\(sessions[i].socket ?? "")/\(sessions[i].name)"]?.run
+            sessions[i].readScreen()
+        }
+        return sessions
+    }
+
+    /// Decodes a base64 JSON string title into plain text.
+    static func decodeTitle(_ b64: String) -> String? {
+        guard let data = Data(base64Encoded: b64),
+              let json = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines),
+              let title = try? JSONSerialization.jsonObject(with: Data(json.utf8), options: .fragmentsAllowed) as? String
+        else { return nil }
+        let clean = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        return clean.isEmpty ? nil : clean
+    }
+
+    /// A hash of the screen content the agent's plugin selects, or of the whole tail.
+    /// FNV-1a, so it matches across devices and launches, unlike Swift's `Hasher`.
+    static func screenHash(_ s: TmuxSession) -> String {
+        let lines = s.agent?.content(of: s.tail) ?? s.tail
+        var h: UInt64 = 0xcbf29ce484222325
+        for byte in lines.joined(separator: "\n").utf8 {
+            h ^= UInt64(byte)
+            h = h &* 0x100000001b3
+        }
+        return String(h, radix: 16)
+    }
+}

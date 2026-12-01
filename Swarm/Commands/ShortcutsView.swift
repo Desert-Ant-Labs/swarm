@@ -1,0 +1,75 @@
+import SwiftUI
+
+/// Every keyboard shortcut in one sheet, grouped.
+struct ShortcutsView: View {
+    @Environment(\.dismiss) private var dismiss
+
+    private struct Item: Identifiable {
+        let keys: String
+        let what: String
+        var id: String { keys + what }
+    }
+
+    private let groups: [(String, [Item])] = [
+        ("Sessions", [
+            Item(keys: "⌘1 – ⌘9", what: "Open a session (hold ⌘ to see which)"),
+            Item(keys: "⌥⌘↓", what: "Next session"),
+            Item(keys: "⌥⌘↑", what: "Previous session"),
+            Item(keys: "⌘N", what: "New session"),
+            Item(keys: "⇧⌘L", what: "Show or hide the session list"),
+        ]),
+        ("In a session", [
+            Item(keys: "⌘K", what: "Command panel: every action and session"),
+            Item(keys: "⌘T", what: "Switch between chat and terminal"),
+            Item(keys: "⌘W", what: "End the session"),
+            Item(keys: "⌘O", what: "Files"),
+            Item(keys: "⇧⌘S", what: "The host's screen"),
+        ]),
+        ("Writing to the agent", [
+            Item(keys: "⌘↩", what: "Send"),
+            Item(keys: "⇧⌘↩", what: "Send queued messages now"),
+            Item(keys: "⇥", what: "Use the agent's suggested reply"),
+            Item(keys: "esc", what: "Stop the agent"),
+        ]),
+        ("Files", [
+            Item(keys: "⌘E", what: "Edit"),
+            Item(keys: "⌘S", what: "Save"),
+            Item(keys: "⌘↑", what: "Up a folder"),
+        ]),
+        ("Swarm", [
+            Item(keys: "⌘,", what: "Settings"),
+            Item(keys: "⌘/", what: "Keyboard shortcuts"),
+        ]),
+    ]
+
+    var body: some View {
+        NavigationStack {
+            List {
+                ForEach(groups, id: \.0) { title, items in
+                    Section(title) {
+                        ForEach(items) { item in
+                            HStack {
+                                Text(item.what)
+                                Spacer(minLength: Space.l)
+                                KeyHint(text: item.keys)
+                            }
+                        }
+                    }
+                }
+            }
+            .navigationTitle("Keyboard Shortcuts")
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                        .keyboardShortcut(.defaultAction)
+                }
+            }
+        }
+        #if os(macOS)
+        .frame(minWidth: 440, minHeight: 520)
+        #endif
+    }
+}

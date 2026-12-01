@@ -1,0 +1,176 @@
+import Foundation
+
+/// Follows a Claude Code conversation: the registry gives each run's tmux pane and
+/// session id, which names the transcript file.
+struct ClaudeTranscripts: TranscriptSource {
+    /// The newest registry entry for this session, and the transcript for its session id.
+    /// The registry records the tmux session name from when Claude started, so the script matches
+    /// a renamed session by its pane ids first and by name as the fallback.
+    func locateScript(session: TmuxSession) -> String {
+        let name = session.name.replacingOccurrences(of: "'", with: "")
+        return """
+        export \(homebrewPATH)
+        best=""
+        panes=$(tmux \(session.tmuxFlags)list-panes -s -t \(shellQuoted("=" + session.name)) -F '#{pane_id}' 2>/dev/null)
+        for f in $(ls -t "$HOME"/.claude/sessions/*.json 2>/dev/null); do
+          for p in $panes; do
+            if grep -qF ".$p\\"" "$f"; then best=$f; break 2; fi
+          done
+        done
+        if [ -z "$best" ]; then
+          for f in $(ls -t "$HOME"/.claude/sessions/*.json 2>/dev/null); do
+            if grep -qF '"tmux":"\(name):' "$f"; then best=$f; break; fi
+          done
+        fi
+        [ -z "$best" ] && exit 0
+        j=$(tr -d '\\n' < "$best")
+        id=$(printf '%s' "$j" | sed -n 's/.*"sessionId":"\\([^"]*\\)".*/\\1/p')
+        echo "$id"
+        printf '%s' "$j" | sed -n 's/.*"tmux":"[^"]*\\.\\(%[0-9]*\\)".*/\\1/p'; echo
+        ls "$HOME"/.claude/projects/*/"$id".jsonl 2>/dev/null | head -n 1
+        """
+    }
+
+    /// Finds the new transcript `/clear` starts in the same project folder. Ends in
+    /// `true` so a failed test doesn't fail the script.
+    func newerScript(than path: String, since: Date) -> String? {
+        let dir = (path as NSString).deletingLastPathComponent
+        let since = Int(since.timeIntervalSince1970) - 2
+        return """
+        n=$(ls -t \(shellQuoted(dir))/*.jsonl 2>/dev/null | head -n 1)
+        [ -n "$n" ] || exit 0
+        b=$(stat -c %W "$n" 2>/dev/null); case $b in ''|*[!0-9]*|0) b=$(stat -c %Y "$n" 2>/dev/null) ;; esac
+        case $b in ''|*[!0-9]*) b=$(stat -f %B "$n" 2>/dev/null) ;; esac
+        case $b in ''|*[!0-9]*) b=0 ;; esac
+        [ "$b" -ge \(since) ] && echo "$n"
+        true
+        """
+    }
+
+    func makeParser() -> any TranscriptParser { ClaudeTranscriptParser() }
+
+    /// Messages are typed with Ctrl+J between lines, since Claude Code wraps a paste in
+    /// `<pasted_content>` and treats it as outside material.
+    var newlineKey: String? { "C-j" }
+
+    /// Up pulls the whole queue into the input box without interrupting, then that much
+    /// text is erased. With nothing queued, Up recalls the last prompt and the erase clears it.
+    func recallQueue(length: Int) -> (keys: [String], erase: Int)? { (["Up"], length) }
+
+
+    /// The status line's last report for this conversation, with the host's latest plan
+    /// limits unless billed to an API key. Rejects ids that aren't plain letters, digits and dashes.
+    func usage(conversation: String, on host: Host) async -> SessionUsage? {
+        guard conversation.range(of: "^[A-Za-z0-9-]+$", options: .regularExpression) != nil else { return nil }
+        let dir = "\"$HOME\"/.cache/swarm/usage/"
+        let cmd = "cat \(dir)\(shellQuoted(conversation + ".json")) 2>/dev/null; echo; echo @@; cat \(dir)limits.json 2>/dev/null; echo; echo @@; \(Self.keyUsableScript)"
+        guard let out = try? await ConnectionPool.shared.run(cmd, on: host, timeout: 8) else { return nil }
+        let parts = out.components(separatedBy: "\n@@\n")
+        guard var own = parts.first.flatMap({ SessionUsage(claudeStatus: Data($0.utf8)) }) else { return nil }
+        let keyUsable = parts.count > 2 ? parts[2].trimmingCharacters(in: .whitespacesAndNewlines) != "0" : true
+        if own.onAPIKey, !keyUsable { own = own.onPlan() }
+        let limits = parts.count > 1 ? SessionUsage(claudeStatus: Data(parts[1].utf8))?.limits ?? [] : []
+        return limits.isEmpty || own.onAPIKey ? own : own.withLimits(limits)
+    }
+
+    /// Prints 1 when Claude Code on the host can bill an API key: no plan login, an approved
+    /// key, or a key helper. A rejected or unanswered key is never used over the login.
+    private static let keyUsableScript = #"perl -MJSON::PP -0777 -e 'my $c = eval { decode_json(<>) } || {}; my $s = eval { open my $f, "<", "$ENV{HOME}/.claude/settings.json" or die; local $/; decode_json(<$f>) } || {}; print((!$c->{oauthAccount} || @{$c->{customApiKeyResponses}{approved} // []} || $s->{apiKeyHelper}) ? 1 : 0)' "$HOME/.claude.json" 2>/dev/null"#
+
+    /// Background tasks across the whole transcript, read by perl on the host: a run's
+    /// start, its id and output file from the result, its task_status records, and the
+    /// notification when it ends. Only lines that mention them are decoded.
+    func backgroundTasks(in path: String, on host: Host) async -> [(id: String, update: BackgroundTask.Update)] {
+        let script = #"""
+        use JSON::PP; my %start;
+        sub clean { my $s = shift // ""; $s =~ s/[\t\r\n]+/ /g; substr($s, 0, 160) }
+        sub emit { print join("\t", map { clean($_) } @_), "\n" }
+        sub notes { my ($t, $ts) = @_; while ($t =~ m{<task-notification>(.*?)</task-notification>}sg) { my $n = $1; my ($id) = $n =~ m{<task-id>([^<]+)</task-id>}; my ($st) = $n =~ m{<status>([^<]+)</status>}; my ($o) = $n =~ m{<output-file>([^<]+)</output-file>}; emit($id, "", $st // "completed", "", $o, $ts) if $id } }
+        open(my $h, "<", $ARGV[0]) or exit 0;
+        while (my $l = <$h>) {
+          next unless $l =~ /run_in_background"\s*:\s*true|background with ID|task-notification|"task_status"|"name"\s*:\s*"Monitor"/;
+          my $d = eval { decode_json($l) } or next; my $ts = $d->{timestamp} // "";
+          if (($d->{type} // "") eq "attachment" && ref $d->{attachment} eq "HASH") {
+            my $a = $d->{attachment};
+            if (($a->{type} // "") eq "task_status") { emit($a->{taskId}, $a->{taskType}, $a->{status}, $a->{description}, $a->{outputFilePath}, $ts) }
+            elsif (!ref $a->{prompt}) { notes($a->{prompt} // "", $ts) }
+            next;
+          }
+          my $c = ref $d->{message} eq "HASH" ? $d->{message}{content} : undef;
+          if (!ref $c) { notes($c // "", $ts); next }
+          next unless ref $c eq "ARRAY";
+          for my $b (@$c) {
+            next unless ref $b eq "HASH"; my $t = $b->{type} // "";
+            if ($t eq "tool_use" && ref $b->{input} eq "HASH" && ($b->{input}{run_in_background} || ($b->{name} // "") eq "Monitor")) {
+              my $i = $b->{input}; $start{$b->{id}} = [$b->{name}, $i->{description} // $i->{command} // $i->{prompt} // "", $ts];
+            } elsif ($t eq "tool_result" && $start{$b->{tool_use_id} // ""}) {
+              my $txt = ref $b->{content} ? join(" ", map { ref $_ eq "HASH" ? ($_->{text} // "") : "" } @{$b->{content}}) : ($b->{content} // "");
+              if ($txt =~ /(?:background with ID|agentId|task_id|taskId|ID)[:=]\s*([A-Za-z0-9_-]+)/) { my $id = $1; my ($o) = $txt =~ /written to:\s*(\S+?)\.?(?:\s|$)/; my $s = $start{$b->{tool_use_id}}; emit($id, $s->[0], "running", $s->[1], $o, $s->[2]) }
+            } elsif ($t eq "text") { notes($b->{text} // "", $ts) }
+          }
+        }
+        """#
+        let cmd = "perl -e \(shellQuoted(script)) \(shellQuoted(path)) 2>/dev/null"
+        guard let out = try? await ConnectionPool.shared.run(cmd, on: host, timeout: 20) else { return [] }
+        return out.split(separator: "\n").compactMap { line in
+            let f = line.split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
+            guard f.count >= 6, !f[0].isEmpty else { return nil }
+            return (f[0], BackgroundTask.Update(kind: BackgroundTask.kind(named: f[1]), title: f[3].isEmpty ? nil : f[3],
+                                                status: BackgroundTask.status(named: f[2]), outputFile: f[4].isEmpty ? nil : f[4],
+                                                at: HostScan.isoDate(f[5])))
+        }
+    }
+
+    var modeKey: String? { "BTab" }
+    func modelCommand(_ model: String) -> String? { "/model \(model)" }
+    func effortCommand(_ level: String) -> String? { "/effort \(level)" }
+    var models: [(name: String, title: String)] { [("opus", "Opus"), ("sonnet", "Sonnet"), ("haiku", "Haiku")] }
+    var effortLevels: [String] { ["low", "medium", "high", "xhigh", "max"] }
+
+    /// Who Claude Code is signed in as, from ~/.claude.json. Uses perl's bundled JSON
+    /// module so hosts need no python or jq.
+    func account(on host: Host) async -> AgentAccount? {
+        let script = #"perl -MJSON::PP -0777 -e '$a = (decode_json(<>)->{oauthAccount}) // {}; print join("\n", map { $a->{$_} // "" } qw(emailAddress planDisplayName organizationName))' "$HOME/.claude.json" 2>/dev/null"#
+        guard let out = try? await ConnectionPool.shared.run(script, on: host, timeout: 8) else { return nil }
+        let f = out.components(separatedBy: "\n")
+        func at(_ i: Int) -> String? {
+            guard f.indices.contains(i) else { return nil }
+            let v = f[i].trimmingCharacters(in: .whitespacesAndNewlines)
+            return v.isEmpty ? nil : v
+        }
+        guard let email = at(0) else { return nil }
+        return AgentAccount(email: email, plan: at(1).map { "Claude \($0)" }, organization: at(2))
+    }
+
+    /// Slash commands from ~/.claude/swarm/commands.tsv, user and project commands and
+    /// skills, and installed plugins' ones as plugin:name. The script ends in `true` so
+    /// a missing folder doesn't fail it.
+    func commands(project: String, on host: Host) async -> [SlashCommand] {
+        let script = #"""
+        d() { sed -n 's/^description:[[:space:]]*//p' "$1" 2>/dev/null | head -n 1 | sed 's/^["'\'']//; s/["'\'']$//' | cut -c1-140; }
+        # dir prefix: commands and skills in dir, names given the prefix.
+        scan() {
+          base=$1; pre=$2
+          [ -d "$base/commands" ] && find "$base/commands" -name '*.md' 2>/dev/null | head -n 200 | while IFS= read -r f; do
+            n=${f#"$base/commands/"}; n=${n%.md}; n=$(printf '%s' "$n" | tr '/' ':')
+            printf '%s%s\t%s\n' "$pre" "$n" "$(d "$f")"
+          done
+          for f in "$base"/skills/*/SKILL.md; do
+            [ -f "$f" ] || continue
+            printf '%s%s\t%s\n' "$pre" "$(basename "$(dirname "$f")")" "$(d "$f")"
+          done
+        }
+        [ -f "$HOME/.claude/swarm/commands.tsv" ] && grep -v '^#' "$HOME/.claude/swarm/commands.tsv"
+        scan "$HOME/.claude" ""
+        scan \#(shellQuoted(project))/.claude ""
+        # Plugins: each install path is cache/<marketplace>/<plugin>/<version>.
+        grep -o '"installPath": *"[^"]*"' "$HOME/.claude/plugins/installed_plugins.json" 2>/dev/null | cut -d'"' -f4 |
+        while IFS= read -r p; do
+          [ -d "$p" ] && scan "$p" "$(basename "$(dirname "$p")"):"
+        done
+        true
+        """#
+        guard let out = try? await ConnectionPool.shared.runScript(script, on: host, timeout: 10) else { return [] }
+        return SlashCommand.parse(out)
+    }
+}

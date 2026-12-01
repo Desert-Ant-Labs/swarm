@@ -1,0 +1,57 @@
+import Foundation
+
+#if DEBUG
+/// Debug-only launch environment switches for tests, screenshots and reproducing problems.
+enum DebugFlag: String, CaseIterable {
+    case open = "SWARM_OPEN"
+    case openFile = "SWARM_OPEN_FILE"
+    case noRestore = "SWARM_NO_RESTORE"
+    case newSession = "SWARM_NEW_SESSION"
+    case screen = "SWARM_SCREEN"
+    case screenPanel = "SWARM_SCREEN_PANEL"
+    case files = "SWARM_FILES"
+    case filesClose = "SWARM_FILES_CLOSE"
+    case notice = "SWARM_NOTICE"
+    case switchTo = "SWARM_SWITCH"
+    case switchFile = "SWARM_SWITCH_FILE"
+    case forceConversation = "SWARM_FORCE_CONVERSATION"
+    case hideKeyboard = "SWARM_HIDE_KEYBOARD"
+    case sidebarHidden = "SWARM_SIDEBAR_HIDDEN"
+    case listOpen = "SWARM_LIST_OPEN"
+    case toggleSidebar = "SWARM_TOGGLE_SIDEBAR"
+    case listScroll = "SWARM_LIST_SCROLL"
+    case scrollTop = "SWARM_SCROLL_TOP"
+    /// Opens text files scrolled to the middle, to see what sits under a pane's bar.
+    case fileMiddle = "SWARM_FILE_MIDDLE"
+    /// Made-up sessions and a conversation for screenshots, with no SSH (see DemoMode).
+    case demo = "SWARM_DEMO"
+    /// Turns an iPad to landscape at launch, for screenshots.
+    case landscape = "SWARM_LANDSCAPE"
+    case showLoader = "SWARM_SHOW_LOADER"
+    case allUnread = "SWARM_ALL_UNREAD"
+    case screenPort = "SWARM_SCREEN_PORT"
+    case screenInput = "SWARM_SCREEN_INPUT"
+    case printScan = "SWARM_PRINT_SCAN"
+    case offscreen = "SWARM_OFFSCREEN"
+    case width = "SWARM_W"
+    case height = "SWARM_H"
+    /// With SWARM_OFFSCREEN, the window's left edge; on screen for a screenshot of the app in focus.
+    case x = "SWARM_X"
+    case activate = "SWARM_ACTIVATE"
+    /// Logs each change of the key window's first responder for two minutes.
+    case traceFocus = "SWARM_TRACE_FOCUS"
+    /// "x,y[,delay]": clicks that window point (from the top left) after the delay, 12s by default.
+    case click = "SWARM_CLICK"
+    /// "text": clicks the first link whose accessibility label contains the text.
+    case clickLink = "SWARM_CLICK_LINK"
+    case clickDelay = "SWARM_CLICK_DELAY"
+
+    var value: String? { ProcessInfo.processInfo.environment[rawValue] }
+    var isSet: Bool { value != nil }
+
+    /// Any SWARM_ variable is set, so a test or script launched the app.
+    static var anySet: Bool {
+        ProcessInfo.processInfo.environment.keys.contains { $0.hasPrefix("SWARM_") }
+    }
+}
+#endif

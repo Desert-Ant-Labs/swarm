@@ -1,0 +1,13 @@
+// Build settings for every target. Your own values come from .env: scripts/setup.sh
+// writes them to Local.xcconfig (out of git), which overrides these defaults.
+
+// Bundle ids, the iCloud container and the keychain group start with this.
+SWARM_BUNDLE_PREFIX = com.desertant
+
+// Seeds the host list on first run (see .env.example).
+SWARM_HOSTS =
+SWARM_HOST_SUFFIX =
+SWARM_USER =
+SWARM_START_FOLDER = ~/Developer
+
+#include? "Local.xcconfig"

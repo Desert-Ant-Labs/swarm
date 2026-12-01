@@ -1,0 +1,92 @@
+import Foundation
+
+/// The tmux commands sent about one session, as remote command strings.
+/// Keys and pastes are steps joined with `script`; the rest are whole commands.
+/// Never `refresh-client`: it can freeze the tmux server that hosts every agent.
+struct TmuxCommand {
+    /// The session's server: `-L name ` or nothing.
+    let flags: String
+    let sessionName: String
+    /// A pane (%4), else the session's active pane.
+    let target: String
+
+    init(_ session: TmuxSession, pane: String? = nil) {
+        flags = session.tmuxFlags
+        sessionName = session.name
+        target = pane ?? "=\(session.name):"
+    }
+
+    private var tmux: String { "\(tmuxWithTimeout) \(flags)" }
+
+    /// Steps run in order, each only if the one before worked.
+    static func script(_ steps: String...) -> String {
+        "export \(homebrewPATH); " + steps.joined(separator: " && ")
+    }
+
+    static func sleep(_ seconds: Double) -> String { "sleep \(seconds)" }
+
+    /// Keys by name (Enter, Escape, C-j), one send-keys each, with an optional pause between.
+    func sendKeys(_ keys: [String], pause: Double? = nil) -> String {
+        keys.map { "\(tmux)send-keys -t \(shellQuoted(target)) \(shellQuoted($0))" }
+            .joined(separator: pause.map { " && sleep \($0) && " } ?? " && ")
+    }
+
+    func sendKey(_ key: String, times: Int) -> String {
+        "\(tmux)send-keys -t \(shellQuoted(target)) -N \(times) \(shellQuoted(key))"
+    }
+
+    /// Text typed literally, not read as key names.
+    func sendLiteral(_ text: String) -> String {
+        "\(tmux)send-keys -l -t \(shellQuoted(target)) -- \(shellQuoted(text))"
+    }
+
+    /// Text pasted as one bracketed block, so its newlines don't each submit. Each paste gets
+    /// its own buffer, so two devices pasting on one host at once can't swap messages.
+    func paste(_ text: String) -> String {
+        let b64 = Data(text.utf8).base64EncodedString()
+        let buffer = "swarm-\(UUID().uuidString.prefix(8))"
+        return "printf %s \(b64) | base64 -d | \(tmux)load-buffer -b \(buffer) - && "
+            + "\(tmux)paste-buffer -p -d -b \(buffer) -t \(shellQuoted(target))"
+    }
+
+    /// The pane's screen with wrapped lines joined, optionally styled and limited to the last lines.
+    func capturePane(styled: Bool = false, last: Int? = nil) -> String {
+        "\(homebrewPATH) \(tmux)capture-pane\(styled ? " -e" : "") -p -J -t \(shellQuoted(target)) 2>/dev/null"
+            + (last.map { " | tail -n \($0)" } ?? "")
+    }
+
+    var kill: String {
+        "\(homebrewPATH) \(tmux)kill-session -t \(shellQuoted("=" + sessionName))"
+    }
+
+    func rename(to newName: String) -> String {
+        "\(homebrewPATH) \(tmux)rename-session -t \(shellQuoted("=" + sessionName)) \(shellQuoted(newName)) 2>&1"
+    }
+
+    /// The pane's current working directory.
+    var currentPath: String {
+        "\(homebrewPATH) \(tmux)display-message -p -t \(shellQuoted(target)) '#{pane_current_path}'"
+    }
+
+    /// Attaches a terminal for as long as it's open, so plain tmux, never `tmuxWithTimeout`.
+    var attach: String {
+        "\(homebrewPATH) exec tmux -u \(flags)attach -t \(shellQuoted("=" + sessionName))"
+    }
+
+    /// Attaches if the name is taken, else creates the session and types `run` into its shell.
+    /// A leading `~` stays unquoted so the remote shell expands it.
+    static func newSession(name: String, directory: String?, run: String?) -> String {
+        var folder = ""
+        if let dir = directory?.trimmingCharacters(in: .whitespaces), !dir.isEmpty {
+            let d = dir.hasPrefix("~/") ? "~/" + shellQuoted(String(dir.dropFirst(2))) : (dir == "~" ? "~" : shellQuoted(dir))
+            folder = " -c \(d)"
+        }
+        if let run, !run.isEmpty {
+            let target = shellQuoted("=" + name)
+            return "export \(homebrewPATH); tmux has-session -t \(target) 2>/dev/null"
+                + " || { tmux new-session -d -s \(shellQuoted(name))\(folder) && tmux send-keys -t \(shellQuoted("=" + name + ":")) \(shellQuoted(run)) Enter; }"
+                + "; exec tmux -u attach -t \(target)"
+        }
+        return "\(homebrewPATH) exec tmux -u new-session -A -s \(shellQuoted(name))\(folder)"
+    }
+}

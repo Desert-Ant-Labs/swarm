@@ -1,0 +1,200 @@
+# Swarm
+
+One workspace on Mac, iPhone, and iPad for the coding agents on your machines. Control Claude Code, Codex, and Pi agents in one place, and switch between each agent's chat and its terminal, with images and files in both. Browse and preview the files on your machines, read and edit Markdown, and follow changes with git. Share a Mac's screen to take over the desktop or check what's on it.
+
+Every agent runs in a tmux session on your machines, so an agent keeps working when you close the app or switch devices. Swarm connects over SSH through Tailscale, and your machines run only tmux, your agents, and a few shell commands for Swarm.
+
+Swarm runs on iOS 26 and macOS 26 or later.
+
+## Screenshots
+
+### Mac
+
+<a href="design/readme/full/mac.png"><img src="design/readme/mac.png" alt="Sessions, a Claude Code conversation, and a Markdown file side by side on the Mac"></a>
+
+### iPad
+
+<a href="design/readme/full/ipad.png"><img src="design/readme/ipad.png" alt="Sessions, a Claude Code conversation, and a Markdown file side by side on iPad"></a>
+
+### iPhone
+
+<p>
+  <a href="design/readme/full/iphone-sessions.png"><img src="design/readme/iphone-sessions.png" width="24%" alt="Sessions on one Mac, with tags, icons, and a group"></a>
+  <a href="design/readme/full/iphone.png"><img src="design/readme/iphone.png" width="24%" alt="A Claude Code conversation"></a>
+  <a href="design/readme/full/iphone-files.png"><img src="design/readme/iphone-files.png" width="24%" alt="The session's folder"></a>
+  <a href="design/readme/full/iphone-markdown.png"><img src="design/readme/iphone-markdown.png" width="24%" alt="A Markdown file"></a>
+</p>
+
+The screenshots come from the app's demo mode, with made-up sessions and files: run `scripts/screenshots.sh`.
+
+## One Mac
+
+The simplest setup is one Mac and your iPhone or iPad. The Mac runs the agents, and the same Mac is the machine Swarm connects to. Run the setup script, pick your Mac as the only machine, and your iPhone or iPad follows every session the Mac runs. Add more machines later by running the script again.
+
+## Requirements
+
+### Your Mac
+
+- Xcode 27 or later, opened once.
+- [Homebrew](https://brew.sh), for XcodeGen.
+- A paid Apple developer account, signed in under Xcode › Settings › Accounts. Free provisioning can't use iCloud, a shared keychain, or Live Activities.
+- An SSH key with access to your machines. The setup script makes a key if your Mac has none.
+
+### Every device and machine
+
+- [Tailscale](https://tailscale.com/download), signed in to the same tailnet.
+- MagicDNS on, so a machine answers to `machine` instead of `machine.tail1234.ts.net`.
+
+### Each machine
+
+- Awake. A sleeping Mac drops off the tailnet: in System Settings › Energy, turn on "Prevent automatic sleeping when the display is off".
+- Remote Login: on a Mac, System Settings › General › Sharing › Remote Login. On Linux, `sudo apt install openssh-server`.
+- tmux: `brew install tmux` on a Mac, `sudo apt install tmux` on Linux.
+- Your agents (`claude`, `codex`, `pi`) on the PATH of your login shell.
+
+### Optional
+
+- VS Code, Cursor, or Zed, to open a session's folder. Pick the editor in Settings.
+- The Remote - SSH extension, for VS Code or Cursor to open a folder on another machine.
+- Your own monospaced font: set `SWARM_FONT` in `.env` to the font's folder. Git ignores the copy in the app. Without a font, Swarm uses SF Mono.
+
+## Installation
+
+1. Clone the repo and run the setup script:
+   ```sh
+   git clone https://github.com/Desert-Ant-Labs/swarm.git && cd swarm
+   scripts/configure.sh
+   ```
+   The script asks for your signing team, your machines, your SSH user, and a connected iPhone or iPad. Then the script:
+   - sets up each machine, and offers to add your SSH key where a machine refuses it
+   - installs the Mac app and adds the Mac's key to each machine
+   - installs Swarm on the iPhone or iPad
+2. Open Swarm on the iPhone or iPad.
+3. Within a minute, Swarm on your Mac asks to allow the new device. Click Allow.
+4. On the iPhone or iPad, tap Check Again.
+
+To change a setting, run `scripts/configure.sh` again. To install a new build on the iPhone or iPad, run `scripts/install.sh device`.
+
+## Sessions and agents
+
+Each session is a tmux session on one of your machines. Start one in the app, or with `tmux new -s name` in any terminal, and Swarm lists it. Sessions keep running when you close the app.
+
+### Sidebar
+
+- Drag a session to reorder the list.
+- Right-click or long-press a session to rename, tag, group, hide, or end it.
+- A new session opens below the selected session.
+
+### Chat
+
+- A session running Claude Code, Codex, or Pi shows as a chat.
+- Send messages and images, and queue messages while the agent works.
+
+### Files and git
+
+- Read files, Markdown, and images in the session's folder.
+- See uncommitted changes, a file's history, and the diff of every commit.
+
+### Keyboard shortcuts
+
+| Keys | Action |
+| --- | --- |
+| ⌘1 to ⌘9 | Open one of the first nine sessions |
+| ⌘T | Switch between the chat and the terminal |
+| ⌘O | Open the session's folder |
+| ⌘K | Open the command panel |
+| ⌘W | End the selected session |
+| ⌘/ | Show every shortcut |
+
+## Keys
+
+Each device signs in with its own key:
+
+- On iPhone, iPad, and Mac, the device makes the key in its Secure Enclave. The key can't be copied off the device.
+- On each machine, the key is one line in `~/.ssh/authorized_keys`, named after the device.
+- The key works only from your tailnet. The key can't forward your SSH agent, and can only open a tunnel to screen sharing.
+
+```
+from="100.64.0.0/10,…",no-agent-forwarding,… ecdsa-sha2-nistp256 AAAA… swarm 2026-12-01 Sam's iPhone
+```
+
+### Adding a device
+
+A new device puts its public key in iCloud Drive. A device with access asks you to allow the new device, then adds the key to every machine. Only public keys go to iCloud.
+
+If no other device has access yet, tap Add by hand and then Copy Key on the new device. Then run on your Mac:
+
+```sh
+scripts/keys.sh add "<key>"
+```
+
+To add this Mac's key to a new machine:
+
+```sh
+HOSTS=machine scripts/keys.sh add
+```
+
+### Listing and revoking
+
+Revoke a device in Settings › Devices, or on your Mac:
+
+```sh
+scripts/keys.sh list
+scripts/keys.sh revoke "Sam's iPhone"
+```
+
+### Host keys
+
+The setup script copies each machine's host key from your `known_hosts` into the build. The apps then refuse a machine whose host key changed. To copy the host keys again, run `scripts/keys.sh pin` and rebuild.
+
+For a machine without a copied host key, Swarm trusts the first host key the machine shows.
+
+## Machines
+
+The setup script sets up each machine you pick. To set up a machine later, or to check a machine:
+
+```sh
+scripts/install-host.sh you@machine   # adds the hook that reports Claude's usage
+scripts/check-host.sh you@machine     # checks a machine and changes nothing
+```
+
+Swarm keeps its files on each machine in `~/.cache/swarm`: the sessions you've read and tagged, Claude's usage reports, and the images you send. Swarm deletes images and usage reports after 30 days.
+
+To preview 3MF files, install `unzip` on the machine. To preview `.scad` files, install OpenSCAD.
+
+## Troubleshooting
+
+### Unreachable machine
+
+Run `ssh you@machine` on your Mac. If the command fails, check that Tailscale runs on both and that Remote Login is on. If ssh asks for a password, run `ssh-copy-id you@machine`.
+
+### "Allow this iPhone" after setup
+
+A machine doesn't have the iPhone's key yet. Allow the iPhone in Settings › Devices on your Mac, or add the key by hand, as in [Keys](#keys). To add your Mac's key, run `HOSTS=machine scripts/keys.sh add`.
+
+### No request on the Mac
+
+The Mac checks for new devices once a minute, while Swarm is open. Both devices need iCloud Drive on, signed in to the same Apple Account.
+
+### Unavailable device
+
+Unlock the device, trust this Mac, turn on Developer Mode, and open Xcode › Window › Devices and Simulators once.
+
+### Signing errors
+
+Run `scripts/configure.sh` and pick your team. For a team other than Desert Ant Labs, set your own `SWARM_BUNDLE_PREFIX` in `.env`, so the bundle IDs and the iCloud container belong to your team.
+
+## Setup without the setup script
+
+Copy `.env.example` to `.env`, fill in the values, and run `scripts/setup.sh --install`. Each setting in `.env.example` has a one-line comment.
+
+## Development
+
+```sh
+scripts/build.sh sim       # or ipad, device, mac
+scripts/install.sh mac     # builds, then replaces ~/Applications/Swarm.app
+```
+
+XcodeGen generates `Swarm.xcodeproj` from `project.yml`, so change the project in `project.yml`, not in Xcode. To run several builds at once, give each build its own folder: `DERIVED=.build/dd-mine scripts/build.sh mac`.
+
+Read [ARCHITECTURE.md](ARCHITECTURE.md) before you change the code. ARCHITECTURE.md describes the folders and how data moves between them. One tmux server on each machine runs every agent there, so a wrong tmux command can stop every session on that machine.

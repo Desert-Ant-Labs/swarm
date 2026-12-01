@@ -1,0 +1,79 @@
+import Foundation
+
+/// Sends keys to an agent's tmux pane: messages, sign-in codes, menu choices, queue
+/// recalls. Each call runs one command.
+struct PaneInput {
+    let host: Host
+    let tmux: TmuxCommand
+    let source: any TranscriptSource
+
+    /// Types or pastes the text, then Enter. A command is typed literally, with a short pause
+    /// so the agent's command menu can match it.
+    func send(_ text: String, isCommand: Bool) async throws {
+        let cmd: String
+        if isCommand {
+            cmd = TmuxCommand.script(tmux.sendLiteral(text), TmuxCommand.sleep(0.3), tmux.sendKeys(["Enter"]))
+        } else if let typed = typing(text, newline: source.newlineKey) {
+            cmd = TmuxCommand.script(typed, TmuxCommand.sleep(0.3), tmux.sendKeys(["Enter"]))
+        } else {
+            cmd = TmuxCommand.script(tmux.paste(text), TmuxCommand.sleep(0.15), tmux.sendKeys(["Enter"]))
+        }
+        _ = try await ConnectionPool.shared.run(cmd, on: host)
+    }
+
+    /// Types the message in 200-char pieces with a pause between, and the newline key (C-j for Claude)
+    /// between lines, because Claude Code treats bursts and bracketed paste as pasted content. Nil (paste
+    /// instead) for a long message, or text that starts with one of `!/#&` or holds a tab. A trailing @mention gets a space.
+    private func typing(_ text: String, newline: String?) -> String? {
+        var text = text.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
+        guard let newline, let first = text.first, !"!/#&".contains(first), !text.contains("\t") else { return nil }
+        if text.split(whereSeparator: \.isWhitespace).last?.hasPrefix("@") == true { text += " " }
+        var steps: [String] = []
+        for (i, line) in text.split(separator: "\n", omittingEmptySubsequences: false).enumerated() {
+            if i > 0 { steps.append(tmux.sendKeys([newline])) }
+            var rest = Substring(line)
+            while !rest.isEmpty {
+                let piece = rest.prefix(200)
+                rest = rest.dropFirst(piece.count)
+                steps.append(tmux.sendLiteral(String(piece)))
+            }
+        }
+        // Each step takes 30ms; past 120 steps a message would outlast the command's timeout
+        // and finish typing after the send was reported failed, so the message is pasted instead.
+        guard steps.count <= 120 else { return nil }
+        return steps.joined(separator: " && sleep 0.03 && ")
+    }
+
+    /// Enters a sign-in code into the agent's waiting field.
+    func enterCode(_ code: String) async throws {
+        let cmd = TmuxCommand.script(tmux.sendLiteral(code), TmuxCommand.sleep(0.2), tmux.sendKeys(["Enter"]))
+        _ = try await ConnectionPool.shared.run(cmd, on: host)
+    }
+
+    /// Moves to a free-text answer with `keys`, clears what's typed there, types the text and submits it.
+    func answer(_ text: String, moving keys: [String], erase: Int) async throws {
+        var steps: [String] = []
+        if !keys.isEmpty { steps += [tmux.sendKeys(keys, pause: 0.25), TmuxCommand.sleep(0.3)] }
+        if erase > 0 { steps.append(tmux.sendKey("BSpace", times: erase)) }
+        steps += [tmux.sendLiteral(text), TmuxCommand.sleep(0.2), tmux.sendKeys(["Enter"])]
+        _ = try await ConnectionPool.shared.run(TmuxCommand.script(steps.joined(separator: " && ")), on: host)
+    }
+
+    /// Presses keys in a row with a pause between each.
+    func press(_ keys: [String], pause: Double) async throws {
+        _ = try await ConnectionPool.shared.run(TmuxCommand.script(tmux.sendKeys(keys, pause: pause)), on: host)
+    }
+
+    func press(_ key: String) async throws {
+        _ = try await ConnectionPool.shared.run(TmuxCommand.script(tmux.sendKeys([key])), on: host)
+    }
+
+    /// Takes queued messages back and erases `length` characters. False when the agent
+    /// has no queue.
+    func recallQueue(length: Int) async throws -> Bool {
+        guard let recall = source.recallQueue(length: length) else { return false }
+        let cmd = TmuxCommand.script(tmux.sendKeys(recall.keys, pause: 0.4), tmux.sendKey("BSpace", times: recall.erase))
+        _ = try await ConnectionPool.shared.run(cmd, on: host)
+        return true
+    }
+}

@@ -1,0 +1,123 @@
+import SwiftUI
+import Observation
+
+/// Each session's files panel: its open folders and files, and a note when a link led nowhere.
+@MainActor
+@Observable
+final class FilePanels {
+    /// Each session's open files as a navigation stack; the first file is the root.
+    var docStacks: [String: [RemoteDocument]] = [:] { didSet { save() } }
+    /// The start folder of each session whose panel opens on the browser.
+    var browserRoots: [String: String] = [:] { didSet { save() } }
+    /// Folders opened past the start one; they precede any file in the stack.
+    var folderStacks: [String: [String]] = [:] { didSet { save() } }
+    /// A short note at the top of a session's panel; `FileInspector` clears it after 3s.
+    var panelNotice: [String: String] = [:]
+
+    /// Opens the panel on a folder in the browser.
+    func browseFiles(for id: String, from path: String) {
+        withAnimation(Motion.gentle) {
+            browserRoots[id] = path
+            folderStacks[id] = nil
+        }
+    }
+
+    /// Shows a folder in a session's panel, in place of whatever it showed.
+    func go(to folder: String, for id: String) {
+        withAnimation(Motion.gentle) {
+            docStacks[id] = nil
+            folderStacks[id] = folder == browserRoots[id] ? nil : [folder]
+        }
+    }
+
+    var topDocuments: [String: RemoteDocument] { docStacks.compactMapValues(\.last) }
+
+    func isOpen(_ id: String) -> Bool {
+        topDocuments[id] != nil || browserRoots[id] != nil
+    }
+
+    func open(file path: String, for terminalID: String, host: Host) {
+        if let doc = topDocuments[terminalID], doc.path == path, doc.host == host { return }
+        docStacks[terminalID, default: []].append(RemoteDocument(host: host, path: path))
+    }
+
+    /// Follows a relative link in a markdown file to another file on the same host.
+    func follow(link: String, from doc: RemoteDocument, for terminalID: String) {
+        let clean = link.components(separatedBy: "#").first ?? link
+        guard !clean.isEmpty else { return }
+        let dir = (doc.path as NSString).deletingLastPathComponent
+        let target = clean.hasPrefix("/") ? clean : (dir as NSString).appendingPathComponent(clean)
+        open(file: (target as NSString).standardizingPath, for: terminalID, host: doc.host)
+    }
+
+    /// Opens a path from an agent's message, resolving relative paths against `folders` in turn.
+    /// A missing path shows a notice and the nearest existing folder.
+    func openLink(_ path: String, from folders: [String], for session: TmuxSession, host: Host) async {
+        let fallback = path.hasPrefix("/") || path.hasPrefix("~")
+            ? path : ((folders.first ?? session.path) as NSString).appendingPathComponent(path)
+        let found = await RemoteFiles.resolve(path, from: folders, on: host)
+        if let found, found.isDirectory {
+            browseFiles(for: session.id, from: found.path)
+        } else if let found {
+            open(file: found.path, for: session.id, host: host)
+        } else {
+            let dir = await RemoteFiles.nearestFolder(of: fallback, on: host) ?? folders.first ?? session.path
+            browseFiles(for: session.id, from: dir)
+            panelNotice[session.id] = "Couldn't find \((path as NSString).lastPathComponent)"
+        }
+    }
+
+    // MARK: - Kept across launches
+
+    /// One session's panel as saved: its folders and files by path.
+    private struct Saved: Codable {
+        var root: String?
+        var folders: [String]?
+        var files: [String]?
+    }
+
+    private var restoring = false
+
+    /// Reopens each session's panel as the Mac app left it. Files are opened on the host
+    /// their session runs on, found by `host`.
+    func restore(host: (String) -> Host?) {
+        #if os(macOS)
+        guard let data = UserDefaults.standard.data(forKey: DefaultsKey.filePanels),
+              let saved = try? JSONDecoder().decode([String: Saved].self, from: data) else { return }
+        restoring = true
+        defer { restoring = false }
+        for (id, panel) in saved {
+            if let root = panel.root { browserRoots[id] = root }
+            if let folders = panel.folders, !folders.isEmpty { folderStacks[id] = folders }
+            if let files = panel.files, !files.isEmpty, let h = host(TmuxSession.host(ofID: id)) {
+                docStacks[id] = files.map { RemoteDocument(host: h, path: $0) }
+            }
+        }
+        #endif
+    }
+
+    private func save() {
+        #if os(macOS)
+        guard !restoring else { return }
+        let ids = Set(browserRoots.keys).union(folderStacks.keys).union(docStacks.keys)
+        var saved: [String: Saved] = [:]
+        for id in ids {
+            let panel = Saved(root: browserRoots[id], folders: folderStacks[id], files: docStacks[id]?.map(\.path))
+            if panel.root != nil || panel.files?.isEmpty == false { saved[id] = panel }
+        }
+        if let data = try? JSONEncoder().encode(saved) { UserDefaults.standard.set(data, forKey: DefaultsKey.filePanels) }
+        #endif
+    }
+
+    func closeFilesPanel(for terminalID: String) {
+        docStacks[terminalID] = nil
+        browserRoots[terminalID] = nil
+        folderStacks[terminalID] = nil
+    }
+
+    /// Drops everything kept for a session that's gone.
+    func discardState(for id: String) {
+        closeFilesPanel(for: id)
+        panelNotice[id] = nil
+    }
+}

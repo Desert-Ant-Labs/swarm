@@ -1,0 +1,358 @@
+import SwiftUI
+
+/// The whole window on every platform: the session list, the session and its side panel.
+struct RootView: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.scenePhase) private var scenePhase
+    #if os(macOS)
+    @Environment(\.openWindow) private var openWindow
+    @Environment(\.openSettings) private var openSettings
+    #endif
+    @Environment(\.isRegularWidth) private var isRegularWidth
+
+    var body: some View {
+        Group {
+            if !isRegularWidth { CompactRoot(session: { sessionStack }) } else { splitView }
+        }
+        .environment(\.listFillsWindow, !isRegularWidth)
+        #if DEBUG
+        .overlay {
+            if DebugFlag.showLoader.isSet {
+                Theme.canvas.ignoresSafeArea().overlay { Loading(size: .large) }
+            }
+        }
+        #endif
+        #if os(iOS)
+        .ignoresSafeArea(.keyboard)
+        #endif
+        .background(Theme.canvas.ignoresSafeArea())
+        .sheet(isPresented: Bindable(model).showNewSession) { NewSessionView().leadingSheet() }
+        .deviceRequests(model.access)
+        .confirmationDialog(model.confirmEnd.map { "End \($0.name)?" } ?? "",
+                            isPresented: Binding(get: { model.confirmEnd != nil }, set: { if !$0 { model.confirmEnd = nil } }),
+                            titleVisibility: .visible) {
+            Button("End Session", role: .destructive) {
+                if let s = model.confirmEnd { model.endSession(s) }
+                model.confirmEnd = nil
+            }
+            .keyboardShortcut(.defaultAction)
+        } message: {
+            Text("Everything running in it stops.")
+        }
+        .sheet(isPresented: Bindable(model).showShortcuts) { ShortcutsView().leadingSheet() }
+        .sheet(isPresented: Bindable(model).showCommands) { CommandPanel().leadingSheet() }
+        .overlay {
+            if let doc = model.fullImage {
+                FullScreenImage(doc: doc) { withAnimation(Motion.gentle) { model.fullImage = nil } }
+                    .transition(.opacity)
+            }
+        }
+        #if os(iOS)
+        .sheet(isPresented: Bindable(model).showSettings) { SettingsView().leadingSheet() }
+        .sheet(isPresented: Bindable(model).showPinned) { PinnedView().leadingSheet() }
+        #else
+        .onChange(of: model.showSettings) { _, show in
+            guard show else { return }
+            openSettings()
+            model.showSettings = false
+        }
+        .onChange(of: model.showPinned) { _, show in
+            guard show else { return }
+            openWindow(id: "pinned")
+            model.showPinned = false
+        }
+        #endif
+        #if os(macOS) && DEBUG
+        .task {
+            if let name = DebugFlag.screen.value {
+                openWindow(id: "screen", value: name)
+            }
+            if DebugFlag.newSession.isSet {
+                try? await Task.sleep(for: .seconds(1))
+                model.showNewSession = true
+            }
+        }
+        #endif
+        #if os(iOS)
+        .fullScreenCover(item: Bindable(model).screenHost) { host in
+            ScreenView(host: host, presentation: .fullScreen, onClose: { model.screenHost = nil },
+                       onResize: isRegularWidth ? { backToPanel(host) } : nil)
+        }
+        #endif
+        .onChange(of: scenePhase, initial: true) { old, phase in
+            if old == .active, phase != .active { model.leavingForeground() }
+            switch phase {
+            case .active:
+                model.backInForeground()
+                model.becameActive()
+            case .background: model.resignedActive()
+            default: break
+            }
+        }
+    }
+
+    /// The selected session's id when its side panel has something to show.
+    private var openFiles: String? { model.sessionWithPanel }
+
+    @ViewBuilder private func panel(_ id: String) -> some View {
+        if let host = model.screenInPanel[id] {
+            ScreenView(host: host, presentation: .panel,
+                       onClose: { withAnimation(Motion.gentle) { model.screenInPanel[id] = nil } },
+                       onResize: {
+                           model.screenHost = host
+                           model.screenInPanel[id] = nil
+                       })
+        } else {
+            FileInspector(id: id)
+        }
+    }
+
+    /// Moves the full-screen screen back into the selected session's side panel.
+    private func backToPanel(_ host: Host) {
+        if let id = model.selectedID { model.screenInPanel[id] = host }
+        model.screenHost = nil
+    }
+
+    /// A fold or a resize swaps the files sheet for the side column (or back) and dismisses the old
+    /// one; that dismissal moves the panel, so it only closes it when the width class hasn't changed.
+    private func stillRegular(_ regular: Bool) -> Bool {
+        #if os(iOS)
+        LiveWidth.isRegular == regular
+        #else
+        true
+        #endif
+    }
+
+    private func closePanel(_ id: String) {
+        model.files.closeFilesPanel(for: id)
+        model.screenInPanel[id] = nil
+    }
+
+    /// Sessions and session in a split view, with files or the screen in the inspector.
+    /// On the Mac both columns use fixed min and ideal widths, never content sizes, which sent AppKit into a size-constraint loop that crashed the app.
+    @ViewBuilder private var splitView: some View {
+        @Bindable var model = model
+        NavigationSplitView(columnVisibility: $model.columns) {
+            sessionList
+        } detail: {
+            sessionStack
+                #if os(macOS)
+                .frame(minWidth: ColumnLayout.detailMinWidth, idealWidth: ColumnLayout.detailIdealWidth, maxWidth: .infinity, maxHeight: .infinity)
+                #endif
+        }
+        .navigationSplitViewStyle(.balanced)
+        #if os(iOS)
+        .toolbar(removing: .sidebarToggle)
+        #endif
+        .inspector(isPresented: inspectorShown) {
+            if let id = openFiles {
+                panel(id)
+                    #if os(macOS)
+                    .frame(minWidth: ColumnLayout.panelMinWidth, idealWidth: ColumnLayout.panelIdealWidth, maxWidth: .infinity, maxHeight: .infinity)
+                    #endif
+                    .inspectorColumnWidth(min: ColumnLayout.panelMinWidth, ideal: panelOpenWidth, max: ColumnLayout.panelMaxWidth)
+                    .environment(\.panelShowsClose, false)
+
+            }
+        }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { windowWidth = $0 }
+        .onChange(of: openFiles) { old, new in
+            panelOpenWidth = PanelWidth.saved(for: new)
+            #if os(macOS)
+            guard old != nil, new != nil, old != new else { return }
+            var quiet = Transaction()
+            quiet.disablesAnimations = true
+            withTransaction(quiet) { panelReopening = true }
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(30))
+                withTransaction(quiet) { panelReopening = false }
+            }
+            #endif
+        }
+        .onChange(of: openFiles != nil) { _, open in
+            guard isRegularWidth else { return }
+            if open, model.columns != .detailOnly, windowWidth < ColumnLayout.sidebarTuckBreakpoint {
+                sidebarTuckedAway = true
+                withAnimation(Motion.gentle) { model.columns = .detailOnly }
+            } else if !open, sidebarTuckedAway {
+                sidebarTuckedAway = false
+                withAnimation(Motion.gentle) { model.columns = .all }
+            }
+        }
+        .onChange(of: model.selectedID, initial: true) { _, id in
+            if id == nil { withAnimation(Motion.quick) { model.columns = .all } }
+        }
+    }
+
+    @State private var windowWidth: CGFloat = 0
+    /// The saved panel width, read only on open or session change so the column never chases its own size.
+    @State private var panelOpenWidth: CGFloat = PanelWidth.saved(for: nil)
+    /// Closes the panel briefly when switching sessions, since the column only takes its width as it opens.
+    @State private var panelReopening = false
+    /// The panel hid the sidebar to make room, so closing it brings it back.
+    @State private var sidebarTuckedAway = false
+
+    private var inspectorShown: Binding<Bool> {
+        Binding(
+            get: { isRegularWidth && openFiles != nil && !panelReopening },
+            set: { if !$0, !panelReopening, stillRegular(true), let id = model.selectedID { closePanel(id) } })
+    }
+
+    private var sessionList: some View {
+        SessionListView()
+            .navigationSplitViewColumnWidth(min: ColumnLayout.sidebarMinWidth, ideal: ColumnLayout.sidebarIdealWidth, max: ColumnLayout.sidebarMaxWidth)
+            #if os(iOS)
+            .toolbar(removing: .sidebarToggle)
+            #endif
+    }
+
+    private var sessionStack: some View {
+        NavigationStack {
+            Group {
+                if let id = model.selectedID {
+                    WorkspaceView(id: id).id(id)
+                        .transition(.opacity)
+                } else {
+                    Group {
+                        if model.isRestoringSelection {
+                            Theme.canvas.ignoresSafeArea()
+                        } else {
+                            emptyDetail
+                        }
+                    }
+                    .transition(.opacity)
+                }
+            }
+            .animation(Motion.quick, value: model.selectedID)
+        }
+        .sheet(isPresented: Binding(
+            get: { !isRegularWidth && openFiles != nil },
+            set: { if !$0, stillRegular(false), let id = model.selectedID { closePanel(id) } })) {
+            if let id = model.selectedID {
+                panel(id)
+                    .presentationDetents([.medium, .large])
+                    .presentationBackgroundInteraction(.enabled(upThrough: .medium))
+                    .presentationBackground(Theme.canvas)
+            }
+        }
+    }
+
+    /// Shown with no session picked, on the same canvas as the list beside it.
+    private var emptyDetail: some View {
+        EmptyState(title: "Pick a session", icon: { MarkTile() }) {
+            EmptyStateButton(title: "New Session", symbol: "plus") { model.showNewSession = true }
+        }
+        .background(Theme.canvas.ignoresSafeArea())
+        #if os(iOS)
+        .containerBackground(Theme.canvas, for: .navigation)
+        #endif
+        .floatingChrome()
+    }
+}
+
+/// The phone-width layout: the session on top of the list, which a button or a leading-edge swipe slides out.
+/// The shadow sits on a plain shape behind the session, since shadowing the live view redraws it every frame.
+struct CompactRoot<Session: View>: View {
+    @ViewBuilder var session: () -> Session
+    @Environment(AppModel.self) private var model
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @GestureState private var drag: CGFloat = 0
+    /// How far the edge swipe has pulled the session aside.
+    @State private var edgeDrag: CGFloat = 0
+
+    var body: some View {
+        GeometryReader { geo in
+            let full = geo.size.width
+            let nothingOpen = model.selectedID == nil
+            let width = nothingOpen ? full : min(full - ColumnLayout.drawerSessionPeek, ColumnLayout.drawerMaxWidth)
+            let open = model.isSessionDrawerOpen || nothingOpen
+            let x = min(max((open ? width : 0) + drag + edgeDrag, 0), width)
+            let progress = width > 0 ? x / width : 0
+
+            ZStack(alignment: .topLeading) {
+                NavigationStack { SessionListView() }
+                    .frame(width: width)
+                    .offset(x: reduceMotion ? 0 : (progress - 1) * 40)
+                    .opacity(reduceMotion ? (progress > 0 ? 1 : 0) : 1)
+
+                if !nothingOpen {
+                    session()
+                        .clipShape(.rect(cornerRadius: progress > 0 ? Radius.l * 2 : 0, style: .continuous))
+                        .background {
+                            RoundedRectangle(cornerRadius: Radius.l * 2, style: .continuous)
+                                .fill(Theme.canvas)
+                                .shadow(color: .black.opacity(0.18 * progress), radius: 24, x: -4)
+                                .opacity(progress > 0 ? 1 : 0)
+                        }
+                        .overlay {
+                            if open {
+                                Color.clear.contentShape(Rectangle())
+                                    .onTapGesture { close() }
+                                    .accessibilityLabel("Back to Session")
+                            }
+                        }
+                        .offset(x: x)
+                        .ignoresSafeArea()
+                }
+            }
+            .background(Theme.sidebar.ignoresSafeArea())
+            .gesture(nothingOpen || !open ? nil : DragGesture(minimumDistance: 10)
+                .updating($drag) { v, state, _ in
+                    guard abs(v.translation.width) > abs(v.translation.height) * 1.5 else { return }
+                    state = v.translation.width
+                }
+                .onEnded { v in
+                    guard abs(v.translation.width) > abs(v.translation.height) * 1.5 else { return }
+                    let end = width + v.predictedEndTranslation.width
+                    withAnimation(Motion.gentle) { model.isSessionDrawerOpen = end > width / 2 }
+                })
+            #if os(iOS)
+            .gesture(EdgePan(
+                changed: { edgeDrag = max($0, 0) },
+                ended: { translation, velocity in
+                    let end = translation + velocity * 0.25
+                    withAnimation(Motion.gentle) {
+                        model.isSessionDrawerOpen = end > width / 2
+                        edgeDrag = 0
+                    }
+                },
+                enabled: !nothingOpen && !open))
+            #endif
+            .animation(reduceMotion ? .easeInOut(duration: 0.2) : Motion.gentle, value: open)
+        }
+    }
+
+    private func close() {
+        withAnimation(Motion.gentle) { model.isSessionDrawerOpen = false }
+    }
+}
+
+#if os(iOS)
+/// UIKit's leading-edge pan, which tracks from the first point and wins over the content's scrolling.
+private struct EdgePan: UIGestureRecognizerRepresentable {
+    var changed: (CGFloat) -> Void
+    var ended: (_ translation: CGFloat, _ velocity: CGFloat) -> Void
+    var enabled = true
+
+    func makeUIGestureRecognizer(context: Context) -> UIScreenEdgePanGestureRecognizer {
+        let pan = UIScreenEdgePanGestureRecognizer()
+        pan.edges = .left
+        pan.isEnabled = enabled
+        return pan
+    }
+
+    func updateUIGestureRecognizer(_ pan: UIScreenEdgePanGestureRecognizer, context: Context) {
+        pan.isEnabled = enabled
+    }
+
+    func handleUIGestureRecognizerAction(_ pan: UIScreenEdgePanGestureRecognizer, context: Context) {
+        let x = pan.translation(in: pan.view).x
+        switch pan.state {
+        case .began, .changed: changed(x)
+        case .ended: ended(x, pan.velocity(in: pan.view).x)
+        case .cancelled, .failed: ended(0, 0)
+        default: break
+        }
+    }
+}
+#endif

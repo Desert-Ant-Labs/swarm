@@ -1,0 +1,182 @@
+name: Swarm
+options:
+  bundleIdPrefix: com.desertant
+  deploymentTarget:
+    iOS: "26.0"
+    macOS: "26.0"
+  createIntermediateGroups: true
+packages:
+  Citadel:
+    path: Packages/Citadel
+  # Exact versions, so every clone builds the same thing.
+  SwiftTerm:
+    url: https://github.com/migueldeicaza/SwiftTerm.git
+    exactVersion: 1.99.4
+  MarkdownUI:
+    url: https://github.com/gonzalezreal/swift-markdown-ui.git
+    exactVersion: 2.4.1
+  # Brand kit: the loaders and the mark.
+  DesertAntUI:
+    url: https://github.com/Desert-Ant-Labs/desert-ant-swift.git
+    exactVersion: 2.1.3
+  # Voz, on-device speech to text for dictation. No MLX trait: Voz runs on Core ML.
+  DesertAntCore:
+    url: https://github.com/Desert-Ant-Labs/desert-ant-core.git
+    exactVersion: 6.0.0
+  # A host's screen (VNC). Vendored: its target uses unsafe flags, which Xcode only
+  # allows in a local package.
+  RoyalVNC:
+    path: Packages/RoyalVNC
+  # Citadel's own dependencies, declared so the app can import them directly.
+  swift-crypto:
+    url: https://github.com/apple/swift-crypto.git
+    exactVersion: 3.15.1
+  swift-nio:
+    url: https://github.com/apple/swift-nio.git
+    exactVersion: 2.105.2
+  swift-nio-ssh:
+    url: https://github.com/Wellz26/swift-nio-ssh.git
+    exactVersion: 0.3.7
+# Swarm.xcconfig holds the defaults and includes Local.xcconfig, which scripts/setup.sh
+# makes from your .env (both Local.xcconfig and .env stay out of git).
+configFiles:
+  Debug: Swarm.xcconfig
+  Release: Swarm.xcconfig
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    CODE_SIGN_STYLE: Automatic
+targets:
+  Swarm:
+    type: application
+    platform: iOS
+    sources:
+      - path: Swarm
+        excludes:
+          - Resources/AppIcon.icon
+          # The Mac app's own entry, settings and Mac-only features, and every
+          # file's Mac twin (X+Mac.swift beside X+iOS.swift).
+          - Mac
+          - "**/*+Mac.swift"
+      # Icon Composer document: one file reference so actool compiles it,
+      # not a group of loose icon.json/SVG resources.
+      - path: Swarm/Resources/AppIcon.icon
+        type: file
+        buildPhase: resources
+    dependencies:
+      - package: Citadel
+      - package: SwiftTerm
+      - package: MarkdownUI
+      - package: DesertAntUI
+      - package: DesertAntCore
+        product: Voz
+      - package: swift-crypto
+        product: Crypto
+      - package: swift-nio
+        product: NIOCore
+      - package: swift-nio
+        product: NIOPosix
+      - package: RoyalVNC
+        product: RoyalVNCKit
+      - package: swift-nio-ssh
+        product: NIOSSH
+      # The Live Activity (Lock Screen, Dynamic Island).
+      - target: SwarmWidgets
+    # Info.plist keys aren't expanded like values: name the iCloud Drive folder's
+    # container after your own prefix.
+    postBuildScripts:
+      - name: iCloud container in Info.plist
+        basedOnDependencyAnalysis: false
+        script: |
+          plist="$TARGET_BUILD_DIR/$INFOPLIST_PATH"
+          old=iCloud.com.desertant.swarm new="iCloud.$SWARM_BUNDLE_PREFIX.swarm"
+          if [ "$old" != "$new" ] && /usr/libexec/PlistBuddy -c "Print :NSUbiquitousContainers:$old" "$plist" >/dev/null 2>&1; then
+            /usr/libexec/PlistBuddy -c "Copy :NSUbiquitousContainers:$old :NSUbiquitousContainers:$new" -c "Delete :NSUbiquitousContainers:$old" "$plist"
+          fi
+    settings:
+      base:
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
+        PRODUCT_BUNDLE_IDENTIFIER: $(SWARM_BUNDLE_PREFIX).swarm
+        CODE_SIGN_ENTITLEMENTS: Swarm/Resources/Swarm.entitlements
+        TARGETED_DEVICE_FAMILY: "1,2"
+        INFOPLIST_FILE: Swarm/Resources/Info.plist
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        SWIFT_STRICT_CONCURRENCY: minimal
+
+  # The Live Activity's views: Lock Screen and Dynamic Island. Shares only the
+  # activity's description and the shared colors with the app.
+  SwarmWidgets:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: SwarmWidgets
+      - path: Swarm/Shared/SwarmActivity.swift
+      - path: Swarm/Shared/SharedColors.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(SWARM_BUNDLE_PREFIX).swarm.widgets
+        INFOPLIST_FILE: SwarmWidgets/Info.plist
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SKIP_INSTALL: YES
+
+  # The native Mac app. Shares everything platform-neutral in Swarm/ (stores, SSH,
+  # agents and conversations, files, DesignSystem, Voice, and the views that compile on
+  # both) and adds Swarm/Mac/ for what only the Mac has. Files named X+iOS.swift are
+  # iOS-only; where the shared views need one, X+Mac.swift beside it is the Mac's,
+  # with the same name and interface (TerminalHostView, SwarmTerminalView,
+  # ComposerTextView, ScreenCanvas).
+  SwarmMac:
+    type: application
+    platform: macOS
+    sources:
+      - path: Swarm
+        excludes:
+          - Resources/AppIcon.icon
+          - Resources/Info.plist
+          - Mac/Info.plist
+          - Mac/SwarmMac.entitlements
+          # iOS-only files, and the iOS twin of each Mac one.
+          - "**/*+iOS.swift"
+      - path: Swarm/Resources/AppIcon.icon
+        type: file
+        buildPhase: resources
+    dependencies:
+      - package: Citadel
+      - package: SwiftTerm
+      - package: MarkdownUI
+      - package: DesertAntUI
+      - package: DesertAntCore
+        product: Voz
+      - package: swift-crypto
+        product: Crypto
+      - package: swift-nio
+        product: NIOCore
+      - package: swift-nio
+        product: NIOPosix
+      - package: RoyalVNC
+        product: RoyalVNCKit
+      - package: swift-nio-ssh
+        product: NIOSSH
+    # Info.plist keys aren't expanded like values: name the iCloud Drive folder's
+    # container after your own prefix.
+    postBuildScripts:
+      - name: iCloud container in Info.plist
+        basedOnDependencyAnalysis: false
+        script: |
+          plist="$TARGET_BUILD_DIR/$INFOPLIST_PATH"
+          old=iCloud.com.desertant.swarm new="iCloud.$SWARM_BUNDLE_PREFIX.swarm"
+          if [ "$old" != "$new" ] && /usr/libexec/PlistBuddy -c "Print :NSUbiquitousContainers:$old" "$plist" >/dev/null 2>&1; then
+            /usr/libexec/PlistBuddy -c "Copy :NSUbiquitousContainers:$old :NSUbiquitousContainers:$new" -c "Delete :NSUbiquitousContainers:$old" "$plist"
+          fi
+    settings:
+      base:
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
+        PRODUCT_BUNDLE_IDENTIFIER: $(SWARM_BUNDLE_PREFIX).swarm.mac
+        PRODUCT_NAME: Swarm
+        INFOPLIST_FILE: Swarm/Mac/Info.plist
+        # Sandboxed, with network, the mic, and the iOS app's keychain group, so
+        # the SSH key added on the phone (iCloud Keychain) is there on the Mac too.
+        CODE_SIGN_ENTITLEMENTS: Swarm/Mac/SwarmMac.entitlements
+        ENABLE_HARDENED_RUNTIME: YES
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        SWIFT_STRICT_CONCURRENCY: minimal

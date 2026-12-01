@@ -1,0 +1,57 @@
+import Foundation
+
+/// Every UserDefaults key the app uses. Changing a string loses what was saved under it.
+enum DefaultsKey {
+    static let lastSession = "session.last"
+    static let textZoom = "text.zoom"
+    static let codeEditor = "mac.codeEditor"
+    static let deviceKeyCreated = "deviceKey.created"
+    static let gitSplit = "git.split"
+    static let gitWrap = "git.wrap"
+    static let filePanels = "files.panels"
+    static func draft(sessionID: String) -> String { "draft.\(sessionID)" }
+    static let sessionsOrder = "sessions.order"
+    static let sessionsPlaced = "sessions.placed"
+    static let sessionsOrderAt = "sessions.orderAt"
+    static let sessionsSeen = "sessions.seen"
+    static let sessionsSeenScreen = "sessions.seenScreen"
+    static let sessionsScreenMarks = "sessions.screenMarks"
+    static let sessionsHidden = "sessions.hidden"
+    static let sessionsHiddenAt = "sessions.hiddenAt"
+    static let sessionsTags = "sessions.tags"
+    static let sessionsTagsAt = "sessions.tagsAt"
+    static let sessionsIcons = "sessions.icons"
+    static let sessionsIconsAt = "sessions.iconsAt"
+    static let sessionsGroups = "sessions.groups"
+    static let sessionsGroupsAt = "sessions.groupsAt"
+    static let sessionsCollapsedGroups = "sessions.collapsedGroups"
+
+    static let newSessionAgent = "newSession.agent"
+    static func newSessionFolder(host: String) -> String { "newSession.folder.\(host)" }
+    static func newSessionRecentFolders(host: String) -> String { "newSession.recentFolders.\(host)" }
+    static let newSessionInstalledAgents = "newSession.installedAgents"
+
+    static let hosts = "hosts"
+    static let defaultHost = "hosts.default"
+    /// Default hosts already seen, so a new default joins once and a removed one stays removed.
+    static let seenDefaultHosts = "hosts.seenDefaults"
+    static let hostMachines = "hosts.machines"
+    static func hostKey(host: String) -> String { "hostkey." + host }
+
+    static let appearance = "appearance"
+    static let refreshInterval = "pref.refresh"
+    static let showKeyBar = "pref.keyBar"
+    /// Unused; removed on launch.
+    static let legacyFontSize = "pref.fontSize"
+
+    static let filesShowHidden = "files.showHidden"
+    static func fileWrap(ext: String) -> String { "files.wrap." + ext }
+    static let panelWidths = "panel.widths"
+    static let panelWidth = "panel.width"
+
+    static let screenCursorMode = "screen.cursorMode"
+    static let screenSecureKeys = "screen.secureKeys"
+    static func screenUser(host: String) -> String { "screen.user.\(host)" }
+
+    static let liveActivity = "live.activity"
+}

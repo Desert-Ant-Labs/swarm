@@ -1,0 +1,158 @@
+import SwiftUI
+import MarkdownUI
+
+/// A run of tool calls in words ("Ran a command, read a file"), expanding into each step and its output.
+struct StepsRow: View {
+    let calls: [ToolCall]
+    @State private var open = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: ChatStyle.space(Space.sm)) {
+            Button {
+                withAnimation(Motion.quick) { open.toggle() }
+            } label: {
+                HStack(spacing: ChatStyle.space(Space.s)) {
+                    Image(systemName: calls.count == 1 ? calls[0].symbol : "list.bullet")
+                        .font(.system(size: ChatStyle.size(12.5), weight: .regular))
+                        .frame(width: 16)
+                    Text(Self.describe(calls))
+                        .lineLimit(1)
+                    if calls.contains(where: \.isError) {
+                        Image(systemName: "exclamationmark.circle")
+                            .foregroundStyle(Theme.attention)
+                            .accessibilityLabel("A step failed")
+                    }
+                    Image(systemName: "chevron.right")
+                        .font(ChatStyle.font(.caption2, weight: .semibold))
+                        .rotationEffect(.degrees(open ? 90 : 0))
+                    Spacer(minLength: 0)
+                }
+                .font(.system(size: ChatStyle.bodySize - 3))
+                .foregroundStyle(.secondary)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            if open {
+                VStack(alignment: .leading, spacing: ChatStyle.space(Space.s)) {
+                    // One step's row above already names it, so its output shows without a second header.
+                    ForEach(calls, id: \.id) { StepDetail(call: $0, headless: calls.count == 1) }
+                }
+                .padding(.leading, ChatStyle.space(Space.xl) + ChatStyle.space(Space.xxs))
+                .transition(.opacity.combined(with: .offset(y: -4)))
+            }
+        }
+    }
+
+    /// One step reads as its own summary; several as counts by kind, in first-seen order.
+    static func describe(_ calls: [ToolCall]) -> String {
+        if calls.count == 1 { return calls[0].summary }
+        var order: [ToolCall.Category] = []
+        var counts: [ToolCall.Category: Int] = [:]
+        var files: [ToolCall.Category: Set<String>] = [:]
+        for call in calls {
+            let c = call.category
+            if counts[c] == nil { order.append(c) }
+            counts[c, default: 0] += 1
+            if c == .read || c == .edit, !call.detail.isEmpty { files[c, default: []].insert(call.detail) }
+        }
+        let parts = order.map { c -> String in
+            let n = files[c].map { max($0.count, 1) } ?? counts[c] ?? 1
+            return phrase(c, n)
+        }
+        guard let first = parts.first else { return "" }
+        let joined = ([first.prefix(1).uppercased() + first.dropFirst()] + parts.dropFirst()).joined(separator: ", ")
+        return joined
+    }
+
+    private static func phrase(_ c: ToolCall.Category, _ n: Int) -> String {
+        let one = n == 1
+        switch c {
+        case .command: return one ? "ran a command" : "ran \(n) commands"
+        case .read: return one ? "read a file" : "read \(n) files"
+        case .edit: return one ? "edited a file" : "edited \(n) files"
+        case .search: return one ? "searched" : "searched \(n) times"
+        case .web: return one ? "looked something up" : "looked up \(n) things"
+        case .agent: return one ? "ran an agent" : "ran \(n) agents"
+        case .plan: return "updated the plan"
+        case .question: return one ? "asked a question" : "asked \(n) questions"
+        case .other: return one ? "used a tool" : "used \(n) tools"
+        }
+    }
+}
+
+private struct StepDetail: View {
+    let call: ToolCall
+    var headless = false
+    @State private var expanded = false
+    private var open: Bool { headless || expanded }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: ChatStyle.space(Space.s)) {
+            if !headless { header }
+            if open { output }
+        }
+    }
+
+    private var header: some View {
+            Button {
+                withAnimation(Motion.quick) { expanded.toggle() }
+            } label: {
+                HStack(alignment: .firstTextBaseline, spacing: ChatStyle.space(Space.s)) {
+                    Image(systemName: call.symbol).frame(width: 16)
+                    Text(call.summary).lineLimit(open ? nil : 1)
+                    if !call.edits.isEmpty {
+                        let n = DiffView.counts(call.edits)
+                        HStack(spacing: ChatStyle.space(Space.xs)) {
+                            if n.added > 0 { Text("+\(n.added)").foregroundStyle(CodeHighlighter.string) }
+                            if n.removed > 0 { Text("−\(n.removed)").foregroundStyle(CodeHighlighter.number) }
+                        }
+                        .font(ChatStyle.font(.caption).monospacedDigit())
+                    }
+                    Spacer(minLength: 0)
+                }
+                .font(ChatStyle.font(.subheadline))
+                .foregroundStyle(call.isError ? Theme.attention : .secondary)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+    }
+
+    private var output: some View {
+                VStack(alignment: .leading, spacing: ChatStyle.space(Space.s)) {
+                    if !call.detail.isEmpty {
+                        if call.detailIsProse {
+                            StepProse(text: call.detail)
+                        } else {
+                            Text(call.detail).mono(ChatStyle.zoomed(12)).textSelection(.enabled).selectableTextTint()
+                        }
+                    }
+                    if !call.edits.isEmpty {
+                        DiffView(changes: call.edits, fileName: (call.detail as NSString).lastPathComponent)
+                    } else if let result = call.result, !result.isEmpty {
+                        Divider()
+                        if call.resultIsProse {
+                            StepProse(text: result)
+                        } else {
+                            Text(result).mono(ChatStyle.zoomed(11.5)).foregroundStyle(.secondary).lineLimit(16).textSelection(.enabled).selectableTextTint()
+                        }
+                    }
+                }
+                .padding(ChatStyle.space(Space.m))
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Theme.surface, in: RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
+                .transition(.opacity)
+    }
+}
+
+/// A step's writing, such as a prompt or an agent's report, as Markdown a size under replies.
+private struct StepProse: View {
+    let text: String
+
+    var body: some View {
+        Markdown(text)
+            .markdownTheme(.chat)
+            .markdownTextStyle { FontSize(ChatStyle.bodySize - 2) }
+            .textSelection(.enabled).selectableTextTint()
+    }
+}

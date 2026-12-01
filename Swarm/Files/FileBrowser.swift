@@ -1,0 +1,431 @@
+import SwiftUI
+
+/// One folder on a host as a page in the files panel. Rows use plain buttons, since
+/// a Mac list draws a gray card behind default ones.
+struct FileBrowser: View {
+    let host: Host
+    let sessionID: String
+    let path: String
+    let startPath: String
+    var onOpenFolder: (String) -> Void
+    /// Goes to the enclosing folder: back a page when that's where you came from.
+    var onUp: (String) -> Void
+    var onOpen: (String) -> Void
+    var onGo: (String) -> Void
+    var onClose: () -> Void
+
+    @State private var entries: [RemoteEntry] = []
+    /// The folder's git changes; nil outside a repository.
+    @State private var git: GitFolderStatus?
+    /// The file or folder whose history shows, on iOS.
+    @State private var historyOf: RemoteEntry?
+    @State private var changes: RemoteEntry?
+    @State private var showsRepository = false
+    @State private var loading = false
+    @State private var error: String?
+    @State private var query = ""
+    /// The filter field shows only when chosen from the menu, so pull to refresh
+    /// doesn't reveal it.
+    @State private var filtering = false
+    @AppStorage(DefaultsKey.filesShowHidden) private var showHidden = false
+    @Environment(\.panelShowsClose) private var hasClose
+    #if os(macOS)
+    @Environment(\.openWindow) private var openWindow
+    #endif
+
+    var body: some View {
+        List {
+            if path != "/" {
+                Button { onUp(parent) } label: { upRow }
+                    .buttonStyle(.plain)
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
+            }
+            ForEach(visible) { entry in
+            Button {
+                if entry.isDirectory { onOpenFolder(entry.path) }
+                else if change(entry)?.kind == .deleted { showChanges(entry) }
+                else { onOpen(entry.path) }
+            } label: {
+                row(entry)
+            }
+            .buttonStyle(.plain)
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
+            .contextMenu {
+                if change(entry) != nil {
+                    Button("Show Changes", systemImage: "plus.forwardslash.minus") { showChanges(entry) }
+                }
+                if let git, !git.root.isEmpty, change(entry)?.kind != .new {
+                    Button("History", systemImage: "clock.arrow.circlepath") { showHistory(entry) }
+                }
+                #if os(macOS)
+                Divider()
+                entryActions(entry)
+                #endif
+            }
+            }
+        }
+        .sheet(item: $changes) { entry in
+            if let git, let source = diffSource(entry, git) {
+                GitSheet { GitDiffPage(host: host, source: source) }
+            }
+        }
+        .sheet(item: $historyOf) { entry in
+            if let git, let path = relativePath(entry, git) {
+                GitSheet {
+                    GitHistoryView(host: host, root: git.root, path: path)
+                        .navigationDestination(for: GitRoute.self) { route in
+                            switch route {
+                            case .diff(let source): GitDiffPage(host: host, source: source)
+                            case .commit(let commit): GitCommitView(host: host, root: git.root, commit: commit)
+                            case .history(let p): GitHistoryView(host: host, root: git.root, path: p)
+                            }
+                        }
+                }
+            }
+        }
+        .sheet(isPresented: $showsRepository) {
+            if let git {
+                GitSheet { GitRepositoryView(host: host, status: git, onOpenFolder: onGo) }
+            }
+        }
+        #if os(macOS)
+        .contextMenu { folderActions }
+        #endif
+        .listStyle(.plain)
+        .environment(\.defaultMinListRowHeight, Self.rowHeight)
+        .scrollContentBackground(.hidden)
+        .background(Theme.canvas.ignoresSafeArea())
+        .overlay { emptyOverlay }
+        #if os(iOS)
+        .modifier(FilterField(on: $filtering, query: $query))
+        #endif
+        #if os(iOS)
+        .paneBar(title: title, isRoot: path == startPath, onClose: onClose) { EmptyView() }
+        .safeAreaInset(edge: .top, spacing: 0) { pathBar }
+        #else
+        // On the Mac the folder takes the panel's part of the window toolbar, as a file does.
+        .paneBar(title: title, subtitle: PathText.homeAbbreviated(path), isRoot: path == startPath, onClose: onClose) {
+            if let git, !git.branch.isEmpty {
+                GitBranchChip(status: git) { showRepository() }
+            }
+            menu
+        }
+        .background { upShortcuts }
+        #endif
+        .refreshable { await load() }
+        .task(id: path) { await load() }
+    }
+
+    private var parent: String {
+        let p = (path as NSString).deletingLastPathComponent
+        return p.isEmpty ? "/" : p
+    }
+
+    /// The path, the branch and the menu; on the Mac, Close on the first page.
+    private var pathBar: some View {
+        HStack(spacing: Space.m) {
+            #if os(macOS)
+            if hasClose, path == startPath {
+                Button(action: onClose) { Image(systemName: "xmark") }
+                    .help("Close")
+                    .accessibilityLabel("Close")
+            }
+            #endif
+            PathText(path)
+                .mono(12)
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .copiesOnTap(path)
+            if let git, !git.branch.isEmpty {
+                GitBranchChip(status: git) { showRepository() }
+            }
+            #if os(iOS)
+            menu
+            #endif
+        }
+        .background { upShortcuts }
+        .buttonStyle(.borderless)
+        .font(.system(size: 14))
+        .padding(.horizontal, Space.l)
+        .padding(.vertical, Space.s)
+        .background(Theme.canvas)
+        #if os(macOS)
+        .contentShape(Rectangle())
+        .contextMenu { folderActions }
+        #endif
+    }
+
+    /// ⌘↑ and ⌘[ go to the enclosing folder.
+    @ViewBuilder private var upShortcuts: some View {
+        if path != "/" {
+            Group {
+                Button("Enclosing Folder") { onUp(parent) }.keyboardShortcut(.upArrow, modifiers: .command)
+                Button("Back") { onUp(parent) }.keyboardShortcut("[", modifiers: .command)
+            }
+            .opacity(0)
+            .accessibilityHidden(true)
+        }
+    }
+
+    private var title: String {
+        let name = (path as NSString).lastPathComponent
+        return name.isEmpty ? "/" : name
+    }
+
+    private var emptyOverlay: some View {
+        Group {
+            if loading && entries.isEmpty {
+                Loading()
+            } else if let error {
+                LoadFailedState(name: "this folder", symbol: "folder.badge.questionmark", error: error) { await load() }
+            } else if !loading && visible.isEmpty {
+                EmptyState("Empty folder", symbol: "folder")
+            }
+        }
+        .transition(.opacity)
+    }
+
+    /// The folder's menu: a button on iOS, a right-click anywhere in the panel on the Mac.
+    private var menu: some View {
+        Menu {
+            #if os(iOS)
+            Button("Filter", systemImage: "line.3.horizontal.decrease") { filtering = true }
+            #endif
+            folderActions
+        } label: {
+            Image(systemName: "ellipsis")
+        }
+        .menuIndicator(.hidden)
+        .menuStyle(.button)
+        .fixedSize()
+        .accessibilityLabel("Folder")
+    }
+
+    #if os(macOS)
+    /// What a row offers: its file opened in the editor or shown in Finder, a folder opened in either.
+    @ViewBuilder private func entryActions(_ e: RemoteEntry) -> some View {
+        if let editor = CodeEditor.chosen, change(e)?.kind != .deleted {
+            Button("Open in \(editor.title)", systemImage: "chevron.left.forwardslash.chevron.right") {
+                editor.open(e.path, on: host, home: homePath, isDirectory: e.isDirectory)
+            }
+        }
+        if LocalFolders.reachable(host), change(e)?.kind != .deleted {
+            Button(e.isDirectory ? "Open in Finder" : "Show in Finder", systemImage: "folder") {
+                guard let url = LocalFolders.local(e.path, on: host, home: homePath, isDirectory: e.isDirectory) else {
+                    NSSound.beep()
+                    return
+                }
+                if e.isDirectory { LocalFolders.openInFinder(url) } else { LocalFolders.reveal(url) }
+            }
+        }
+        Button("Copy Path", systemImage: "doc.on.doc") { Pasteboard.string = e.path }
+    }
+    #endif
+
+    @ViewBuilder private var folderActions: some View {
+            Toggle("Hidden Files", systemImage: "eye", isOn: $showHidden)
+            Divider()
+            Button("Session Folder", systemImage: "terminal") { onGo(startPath) }
+            Button("Home", systemImage: "house") { onGo(homePath) }
+            Button("Copy Path", systemImage: "doc.on.doc") { Pasteboard.string = path }
+            #if os(macOS)
+            let editor = CodeEditor.chosen
+            if editor != nil || LocalFolders.reachable(host) { Divider() }
+            if let editor {
+                Button("Open in \(editor.title)", systemImage: "chevron.left.forwardslash.chevron.right") {
+                    editor.open(path, on: host, home: homePath)
+                }
+            }
+            if LocalFolders.reachable(host) {
+                Button("Open in Finder", systemImage: "folder") { openInFinder() }
+            }
+            #endif
+            if hasClose {
+                Divider()
+                Button("Close", systemImage: "xmark", action: onClose)
+            }
+    }
+
+    /// The enclosing folder, as `..` at the top of the list.
+    private var upRow: some View {
+        HStack(spacing: Space.m) {
+            Image(systemName: "arrow.turn.left.up")
+                .foregroundStyle(.secondary)
+                .frame(width: 22)
+            Text("..").mono(Self.nameSize)
+            Spacer(minLength: 0)
+        }
+        .padding(.vertical, Space.xxs)
+        .contentShape(Rectangle())
+        .accessibilityLabel("Enclosing Folder")
+    }
+
+    private func row(_ e: RemoteEntry) -> some View {
+        let change = change(e)
+        return HStack(spacing: Space.m) {
+            Image(systemName: icon(e))
+                .foregroundStyle(iconColor(e))
+                .frame(width: 22)
+            VStack(alignment: .leading, spacing: Space.xxs) {
+                Text(e.name).mono(Self.nameSize).lineLimit(1)
+                    .strikethrough(change?.kind == .deleted)
+                    .foregroundStyle(change?.color ?? .primary)
+                if change?.kind == .deleted {
+                    Text("Removed").font(.caption).foregroundStyle(.secondary)
+                } else if !e.isDirectory, let m = e.modified {
+                    Text("\(m, format: .relative(presentation: .named)) · \(ByteCountFormatter.string(fromByteCount: Int64(e.size), countStyle: .file))")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            Spacer(minLength: 0)
+            if let change {
+                GitBadge(change: change)
+            } else if e.isDirectory, let summary = git?.folders[e.name] {
+                GitFolderBadge(summary: summary)
+            }
+        }
+        .padding(.vertical, Space.xxs)
+        .contentShape(Rectangle())
+    }
+
+    private func icon(_ e: RemoteEntry) -> String {
+        if e.isDirectory { return "folder.fill" }
+        switch e.kind {
+        case .markdown: return "doc.richtext.fill"
+        case .image: return "photo"
+        case .pdf: return "doc.richtext"
+        case .model, .scad: return "cube"
+        case .text: return "doc.text"
+        case .binary: return "doc"
+        }
+    }
+
+    private func iconColor(_ e: RemoteEntry) -> Color {
+        e.isDirectory ? .secondary : (e.canOpen ? Theme.accent : Color.secondary.opacity(0.5))
+    }
+
+    private func change(_ e: RemoteEntry) -> GitChange? {
+        e.isDirectory ? nil : git?.files[e.name]
+    }
+
+    /// The repository: a window of its own on the Mac, a sheet on iOS.
+    private func showRepository(file: String? = nil) {
+        #if os(macOS)
+        openWindow(id: GitWindowTarget.windowID, value: GitWindowTarget(host: host.name, folder: path, session: sessionID, file: file))
+        #else
+        showsRepository = true
+        #endif
+    }
+
+    /// The entry's commits: in the repository window on the Mac, a sheet on iOS.
+    private func showHistory(_ entry: RemoteEntry) {
+        #if os(macOS)
+        openWindow(id: GitWindowTarget.windowID,
+                   value: GitWindowTarget(host: host.name, folder: path, session: sessionID, history: entry.path + (entry.isDirectory ? "/" : "")))
+        #else
+        historyOf = entry
+        #endif
+    }
+
+    /// The entry's path from the repository's root; a folder's ends in a slash.
+    private func relativePath(_ e: RemoteEntry, _ git: GitFolderStatus) -> String? {
+        guard e.path.hasPrefix(git.root + "/") else { return nil }
+        return String(e.path.dropFirst(git.root.count + 1)) + (e.isDirectory ? "/" : "")
+    }
+
+    private func showChanges(_ entry: RemoteEntry) {
+        #if os(macOS)
+        showRepository(file: entry.name)
+        #else
+        changes = entry
+        #endif
+    }
+
+    /// The entry's changes against the last commit, by its path from the repository's root.
+    private func diffSource(_ e: RemoteEntry, _ git: GitFolderStatus) -> GitDiffSource? {
+        guard let change = change(e), e.path.hasPrefix(git.root + "/") else { return nil }
+        return .working(root: git.root, file: GitFileChange(path: String(e.path.dropFirst(git.root.count + 1)), change: change))
+    }
+
+    /// The folder's entries, with files removed since the last commit among them.
+    private var withRemoved: [RemoteEntry] {
+        guard let git else { return entries }
+        let base = path.hasSuffix("/") ? path : path + "/"
+        let present = Set(entries.map(\.name))
+        let removed = git.deleted.filter { !present.contains($0) }
+            .map { RemoteEntry(name: $0, path: base + $0, isDirectory: false, size: 0, modified: nil) }
+        guard !removed.isEmpty else { return entries }
+        return (entries + removed).sorted { a, b in
+            if a.isDirectory != b.isDirectory { return a.isDirectory }
+            return a.name.localizedStandardCompare(b.name) == .orderedAscending
+        }
+    }
+
+    private var visible: [RemoteEntry] {
+        withRemoved.filter { e in
+            (showHidden || !e.isHidden)
+                && (query.isEmpty || e.name.localizedCaseInsensitiveContains(query))
+        }
+    }
+
+    private func load() async {
+        loading = true
+        defer { loading = false }
+        async let status = GitStatus.folder(path, on: host)
+        do {
+            entries = try await RemoteFiles.list(path, on: host)
+            error = nil
+            git = await status
+        } catch {
+            entries = []
+            self.error = error.localizedDescription
+        }
+    }
+
+    #if os(macOS)
+    /// Opens the folder on this Mac in Finder; beeps when it isn't under a home folder
+    /// shared to this Mac.
+    private func openInFinder() {
+        guard let url = LocalFolders.local(path, on: host, home: homePath) else {
+            NSSound.beep()
+            return
+        }
+        LocalFolders.openInFinder(url)
+    }
+    #endif
+
+    private var homePath: String {
+        let parts = startPath.split(separator: "/")
+        if parts.count >= 2, ["Users", "home"].contains(parts[0]) { return "/\(parts[0])/\(parts[1])" }
+        return "/"
+    }
+
+    #if os(macOS)
+    private static let nameSize: CGFloat = 13
+    private static let rowHeight: CGFloat = 30
+    #else
+    private static let nameSize: CGFloat = 15
+    private static let rowHeight: CGFloat = 52
+    #endif
+}
+
+#if os(iOS)
+/// A search field present only while filtering; Cancel clears and hides it.
+private struct FilterField: ViewModifier {
+    @Binding var on: Bool
+    @Binding var query: String
+
+    func body(content: Content) -> some View {
+        if on {
+            content
+                .searchable(text: $query,
+                            isPresented: Binding(get: { on }, set: { if !$0 { on = false; query = "" } }),
+                            placement: .navigationBarDrawer(displayMode: .always), prompt: "Filter")
+        } else {
+            content
+        }
+    }
+}
+#endif

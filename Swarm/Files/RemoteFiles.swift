@@ -1,0 +1,219 @@
+import Foundation
+import Citadel
+import NIOCore
+
+/// File access over SFTP on the pooled connection.
+enum RemoteFiles {
+    /// Folders first. A directory is S_IFDIR, or ls -l's leading "d" when the server
+    /// omits permissions.
+    static func list(_ path: String, on host: Host) async throws -> [RemoteEntry] {
+        #if DEBUG
+        if DemoMode.isOn { return DemoFiles.list(path) }
+        #endif
+        return try await withSFTP(host) { sftp in
+            let path = try await expand(path, sftp)
+            let names = try await sftp.listDirectory(atPath: path)
+            let base = path.hasSuffix("/") ? path : path + "/"
+            return names.flatMap(\.components).compactMap { c -> RemoteEntry? in
+                guard c.filename != ".", c.filename != ".." else { return nil }
+                let perms = c.attributes.permissions ?? 0
+                let isDir = (perms & 0o170000) == 0o040000 || c.longname.hasPrefix("d")
+                return RemoteEntry(name: c.filename, path: base + c.filename, isDirectory: isDir,
+                                   size: c.attributes.size ?? 0,
+                                   modified: c.attributes.accessModificationTime?.modificationTime)
+            }
+            .sorted { a, b in
+                if a.isDirectory != b.isDirectory { return a.isDirectory }
+                return a.name.localizedStandardCompare(b.name) == .orderedAscending
+            }
+        }
+    }
+
+    static func read(_ path: String, on host: Host) async throws -> (String, Date?) {
+        #if DEBUG
+        if DemoMode.isOn { return (DemoFiles.read(path) ?? "", Date.now.addingTimeInterval(-3600)) }
+        #endif
+        return try await withSFTP(host) { sftp in
+            let path = try await expand(path, sftp)
+            let file = try await sftp.openFile(filePath: path, flags: .read)
+            let attrs = try? await file.readAttributes()
+            let buffer = try await file.readAll()
+            try? await file.close()
+            guard let text = String(buffer: buffer).nilIfInvalid else { throw SwarmError.other("Not a text file.") }
+            return (text, attrs?.accessModificationTime?.modificationTime)
+        }
+    }
+
+    static func readData(_ path: String, on host: Host) async throws -> Data {
+        try await withSFTP(host) { sftp in
+            let path = try await expand(path, sftp)
+            let file = try await sftp.openFile(filePath: path, flags: .read)
+            let buffer = try await file.readAll()
+            try? await file.close()
+            return Data(buffer.readableBytesView)
+        }
+    }
+
+    /// Uploads an image fitted by `ImageFit` to ~/.cache/swarm under a timestamped,
+    /// randomly tagged name, and returns its absolute path.
+    static func upload(_ original: Data, ext originalExt: String, on host: Host) async throws -> String {
+        let (data, ext) = await Task.detached(priority: .userInitiated) { ImageFit.fitted(original, ext: originalExt) }.value
+        return try await withSFTP(host) { sftp in
+            let home = try await sftp.getRealPath(atPath: ".")
+            let dir = home + "/.cache/swarm"
+            try? await sftp.createDirectory(atPath: home + "/.cache")
+            try? await sftp.createDirectory(atPath: dir)
+            var privateDir = SFTPFileAttributes()
+            privateDir.permissions = 0o700
+            try? await sftp.setAttributes(at: dir, to: privateDir)
+            let stamp = Date.now.formatted(.iso8601.year().month().day().time(includingFractionalSeconds: false))
+                .replacingOccurrences(of: ":", with: "")
+            let path = "\(dir)/image-\(stamp)-\(UUID().uuidString.prefix(6).lowercased()).\(ext)"
+            var privateFile = SFTPFileAttributes()
+            privateFile.permissions = 0o600
+            let file = try await sftp.openFile(filePath: path, flags: [.write, .create, .truncate], attributes: privateFile)
+            try await file.write(ByteBuffer(bytes: data), at: 0)
+            try await file.close()
+            return path
+        }
+    }
+
+    static func modified(_ path: String, on host: Host) async throws -> Date? {
+        #if DEBUG
+        if DemoMode.isOn { return Date.now.addingTimeInterval(-3600) }
+        #endif
+        return try await withSFTP(host) { sftp in
+            try await sftp.getAttributes(at: try await expand(path, sftp)).accessModificationTime?.modificationTime
+        }
+    }
+
+    /// Saves through a sibling temp file with the original's permissions, moving the original aside
+    /// first since SFTP v3 rename won't replace a file. A failed swap restores the original.
+    /// A symlink is saved through to its target, so the link stays a link.
+    static func write(_ text: String, to path: String, on host: Host) async throws -> Date? {
+        try await withSFTP(host) { sftp in
+            let given = try await expand(path, sftp)
+            let path = (try? await sftp.getRealPath(atPath: given)) ?? given
+            let tag = UUID().uuidString.prefix(6)
+            let tmp = path + ".swarm-new-\(tag)"
+            let old = path + ".swarm-old-\(tag)"
+            // Created private, so the text is never readable by others before the original's permissions are copied.
+            var privateFile = SFTPFileAttributes()
+            privateFile.permissions = 0o600
+            let file = try await sftp.openFile(filePath: tmp, flags: [.write, .create, .truncate], attributes: privateFile)
+            do {
+                try await file.write(ByteBuffer(string: text), at: 0)
+                try await file.close()
+            } catch {
+                try? await file.close()
+                try? await sftp.remove(at: tmp)
+                throw error
+            }
+            let existing = try? await sftp.getAttributes(at: path)
+            if let perms = existing?.permissions {
+                var a = SFTPFileAttributes()
+                a.permissions = perms
+                try? await sftp.setAttributes(at: tmp, to: a)
+            }
+            if existing != nil {
+                try await sftp.rename(at: path, to: old)
+                do {
+                    try await sftp.rename(at: tmp, to: path)
+                } catch {
+                    try? await sftp.rename(at: old, to: path)
+                    try? await sftp.remove(at: tmp)
+                    throw error
+                }
+                try? await sftp.remove(at: old)
+            } else {
+                try await sftp.rename(at: tmp, to: path)
+            }
+            return try? await sftp.getAttributes(at: path).accessModificationTime?.modificationTime
+        }
+    }
+
+    /// The home folder on the host, where SFTP starts.
+    static func home(on host: Host) async throws -> String {
+        #if DEBUG
+        if DemoMode.isOn { return "/Users/you" }
+        #endif
+        return try await withSFTP(host) { try await $0.getRealPath(atPath: ".") }
+    }
+
+    /// Expands ~ through the server's "." since SFTP doesn't.
+    private static func expand(_ path: String, _ sftp: SFTPClient) async throws -> String {
+        guard path == "~" || path.hasPrefix("~/") else { return path }
+        let home = try await sftp.getRealPath(atPath: ".")
+        return path == "~" ? home : home + path.dropFirst(1)
+    }
+
+    /// The working directory of a session's active pane.
+    static func currentDirectory(of session: TmuxSession, on host: Host) async -> String {
+        #if DEBUG
+        if DemoMode.isOn { return session.path }
+        #endif
+        let out = (try? await ConnectionPool.shared.run(TmuxCommand(session).currentPath, on: host))?.trimmingCharacters(in: .whitespacesAndNewlines)
+        return (out?.isEmpty == false ? out : nil) ?? session.path
+    }
+
+    /// Finds a path from an agent's message on the host: as written, else relative to
+    /// each folder, else a match a few levels under the first, skipping dependencies.
+    static func resolve(_ path: String, from folders: [String], on host: Host) async -> (path: String, isDirectory: Bool)? {
+        let relative = !(path.hasPrefix("/") || path.hasPrefix("~"))
+        let candidates = relative ? folders.map { ($0 as NSString).appendingPathComponent(path) } : [path]
+        func expanded(_ p: String) -> String { p == "~" ? "$HOME" : p.hasPrefix("~/") ? "$HOME/" + shellQuoted(String(p.dropFirst(2))) : shellQuoted(p) }
+        var script = "for p in \(candidates.map(expanded).joined(separator: " ")); do "
+            + "if [ -e \"$p\" ]; then [ -d \"$p\" ] && echo \"D $p\" || echo \"F $p\"; exit 0; fi; done; "
+        if relative, let base = folders.first {
+            let clean = path.hasPrefix("./") ? String(path.dropFirst(2)) : path
+            script += "f=$(find \(expanded(base)) -maxdepth 6 \\( -name node_modules -o -name .git -o -name .build -o -name DerivedData -o -name Pods \\) -prune "
+                + "-o -path \(shellQuoted("*/" + clean)) -print 2>/dev/null | head -n 1); "
+                + "[ -n \"$f\" ] && { [ -d \"$f\" ] && echo \"D $f\" || echo \"F $f\"; }"
+        }
+        guard let out = try? await ConnectionPool.shared.run(script, on: host, timeout: 8) else { return nil }
+        guard let line = out.split(separator: "\n").last(where: { $0.hasPrefix("D ") || $0.hasPrefix("F ") }) else { return nil }
+        return (String(line.dropFirst(2)), line.hasPrefix("D "))
+    }
+    /// The deepest existing folder along the path.
+    static func nearestFolder(of path: String, on host: Host) async -> String? {
+        let start = path == "~" ? "$HOME" : path.hasPrefix("~/") ? "$HOME/" + shellQuoted(String(path.dropFirst(2))) : shellQuoted(path)
+        let script = "p=\(start); while [ ! -d \"$p\" ] && [ \"$p\" != / ] && [ -n \"$p\" ]; do p=$(dirname \"$p\"); done; echo \"@dir:$p\""
+        guard let out = try? await ConnectionPool.shared.run(script, on: host, timeout: 8),
+              let line = out.split(separator: "\n").last(where: { $0.hasPrefix("@dir:") }) else { return nil }
+        let dir = String(line.dropFirst(5))
+        return dir.isEmpty ? nil : dir
+    }
+
+    /// SFTP status codes as readable sentences.
+    static func describe(_ error: Error, path: String, host: Host) -> String {
+        guard let status = error as? SFTPMessage.Status else { return error.localizedDescription }
+        let name = (path as NSString).lastPathComponent
+        switch status.errorCode {
+        case .noSuchFile, .eof:
+            guard !name.isEmpty else { return "No file was given to open." }
+            return "There's no \(name) at \(path) on \(host.name). The path may be wrong, or the file moved."
+        case .permissionDenied:
+            return "You don't have permission to read \(path) on \(host.name)."
+        case .noConnection, .connectionLost:
+            return "Lost the connection to \(host.name). Try again."
+        default:
+            return status.message.isEmpty ? "Couldn't open \(path) on \(host.name)." : status.message
+        }
+    }
+
+    private static func withSFTP<T>(_ host: Host, _ body: (SFTPClient) async throws -> T) async throws -> T {
+        let sftp = try await ConnectionPool.shared.sftp(for: host)
+        do {
+            let result = try await body(sftp)
+            try? await sftp.close()
+            return result
+        } catch {
+            try? await sftp.close()
+            throw error
+        }
+    }
+}
+
+private extension String {
+    var nilIfInvalid: String? { contains("\u{0}") ? nil : self }
+}

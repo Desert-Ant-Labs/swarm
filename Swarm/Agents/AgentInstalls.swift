@@ -1,0 +1,31 @@
+import Foundation
+
+/// Which agents each machine can run, cached per machine so the New Session menu is
+/// correct right after the next launch.
+@MainActor
+enum AgentInstalls {
+    private static let key = DefaultsKey.newSessionInstalledAgents
+
+    /// Per host name, the kinds (raw values) of the agents found there last time.
+    static var cached: [String: [String]] {
+        UserDefaults.standard.dictionary(forKey: key) as? [String: [String]] ?? [:]
+    }
+
+    /// Asks the machine's login shell (for the user's real PATH) which agents it can
+    /// run. Nil when the machine doesn't answer.
+    static func find(on host: Host) async -> [String]? {
+        let names = Agents.all.map { shellQuoted($0.command) }.joined(separator: " ")
+        let script = "for c in \(names); do command -v \"$c\" >/dev/null 2>&1 && echo \"@agent:$c\"; done"
+        let cmd = "\"${SHELL:-/bin/sh}\" -lic \(shellQuoted(script)) </dev/null 2>/dev/null"
+        guard let out = try? await ConnectionPool.shared.run(cmd, on: host, timeout: 15) else { return nil }
+        let commands = Set(out.split(whereSeparator: \.isNewline).compactMap { line -> String? in
+            let l = line.trimmingCharacters(in: .whitespaces)
+            return l.hasPrefix("@agent:") ? String(l.dropFirst(7)) : nil
+        })
+        let kinds = Agents.all.filter { commands.contains($0.command) }.map(\.kind.rawValue)
+        var all = cached
+        all[host.name] = kinds
+        UserDefaults.standard.set(all, forKey: key)
+        return kinds
+    }
+}

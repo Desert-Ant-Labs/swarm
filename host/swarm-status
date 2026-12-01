@@ -1,0 +1,24 @@
+#!/bin/sh
+# Claude Code status line hook for Swarm. Saves the status JSON (model, context,
+# plan usage) to ~/.cache/swarm/usage/<session_id>.json, then passes it unchanged
+# to the command in its arguments, if any.
+#
+# Plan limits belong to the account, and a session on an older login keeps
+# repeating that login's numbers. So limits.json only takes a report whose limits
+# changed since that session's last one.
+umask 077
+in=$(cat)
+id=$(printf '%s' "$in" | sed -n 's/.*"session_id"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1)
+if [ -n "$id" ]; then
+  dir="$HOME/.cache/swarm/usage"
+  mkdir -p "$dir"
+  limits() { grep -oE '"rate_limits":[[:space:]]*\{("[a-z_]+":[[:space:]]*\{[^{}]*\},?[[:space:]]*)*\}' | head -n 1; }
+  new=$(printf '%s' "$in" | limits)
+  old=$([ -f "$dir/$id.json" ] && limits < "$dir/$id.json")
+  printf '%s' "$in" > "$dir/.$id.tmp" && mv "$dir/.$id.tmp" "$dir/$id.json"
+  if [ -n "$new" ] && [ "$new" != "$old" ]; then
+    printf '%s' "$in" > "$dir/.limits.$id.tmp" && mv "$dir/.limits.$id.tmp" "$dir/limits.json"
+  fi
+fi
+[ $# -gt 0 ] && printf '%s' "$in" | "$@"
+exit 0

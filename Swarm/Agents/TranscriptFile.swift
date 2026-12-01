@@ -1,0 +1,45 @@
+import Foundation
+
+/// Whole-line byte ranges of a transcript on its host, read by perl in one round trip.
+/// Used over SFTP's 32 KB packets because one line can be most of a megabyte (an image).
+enum TranscriptFile {
+    private static let readTimeout: Double = 30
+
+    /// The whole lines from byte `start`, about `limit` bytes at most (more when one line is longer), their byte count, and the file's size.
+    /// A capped read leaves the rest for the next read, so a big backlog arrives in steps instead of timing out every time.
+    /// The byte count comes from the host; UTF-8 transfer keeps it valid.
+    static func wholeLines(in path: String, from start: UInt64, limit: UInt64 = 4 << 20, on host: Host) async throws -> (size: UInt64, count: UInt64, data: Data)? {
+        let script = #"my ($f, $o, $e) = @ARGV; open(my $h, "<:raw", $f) or exit 1; my $s = -s $h; $e = $s if $e < 0 || $e > $s; my $b = ""; if ($e > $o) { seek($h, $o, 0); read($h, $b, $e - $o); } my $i = rindex($b, "\n"); while ($i < 0 && $e < $s) { my $n = read($h, my $c, 1048576); last unless $n; $b .= $c; $e += $n; $i = rindex($b, "\n"); } $b = $i < 0 ? "" : substr($b, 0, $i + 1); print "$s\n", length($b), "\n", $b;"#
+        let out = try await ConnectionPool.shared.run(
+            "perl -e \(shellQuoted(script)) \(shellQuoted(path)) \(start) \(start + limit)", on: host, timeout: readTimeout)
+        let parts = out.split(separator: "\n", maxSplits: 2, omittingEmptySubsequences: false)
+        guard parts.count >= 2, let size = UInt64(parts[0]), let count = UInt64(parts[1]) else { return nil }
+        let body = parts.count == 3 ? Data(parts[2].utf8) : Data()
+        return (size, count, count == 0 ? Data() : body.prefix(Int(count)))
+    }
+
+    /// The whole lines before byte `end`: about a window's worth of text, not counting image
+    /// data, so a stretch of screenshots still brings messages. Never more than 8 windows.
+    /// Returns where they start and the lines.
+    static func wholeLines(in path: String, before end: UInt64, window: UInt64, on host: Host) async throws -> (start: UInt64, data: Data)? {
+        let script = #"my ($f, $e, $w) = @ARGV; open(my $h, "<:raw", $f) or exit 1; my $o = $e; my $b = ""; while (1) { my $n = $o > $w ? $w : $o; $o -= $n; seek($h, $o, 0); read($h, my $c, $n); $b = $c . $b; last if $o == 0; my $i = index($b, "\n"); next if $i < 0 || $i >= length($b) - 1; (my $t = substr($b, $i + 1)) =~ s{[A-Za-z0-9+/=]{2000,}}{}g; if (length($t) >= $w || length($b) >= 8 * $w) { $o += $i + 1; $b = substr($b, $i + 1); last; } } print "$o\n", $b;"#
+        let out = try await ConnectionPool.shared.run(
+            "perl -e \(shellQuoted(script)) \(shellQuoted(path)) \(end) \(window)", on: host, timeout: readTimeout)
+        guard let nl = out.firstIndex(of: "\n"), let start = UInt64(out[..<nl]) else { return nil }
+        return (start, Data(out[out.index(after: nl)...].utf8))
+    }
+
+    /// The whole lines at the end: about a window's worth of text, not counting image data,
+    /// so a run of screenshots still brings messages, and never more than 8 windows. Returns
+    /// where they start, their byte count and the lines. A window that is all one line comes back empty.
+    static func recentEnd(of path: String, window: UInt64, on host: Host) async throws -> (start: UInt64, count: UInt64, data: Data)? {
+        let script = #"my ($f, $w) = @ARGV; open(my $h, "<:raw", $f) or exit 1; my $s = -s $h; my $o = $s; my $b = ""; while ($o > 0) { my $n = $o > $w ? $w : $o; $o -= $n; seek($h, $o, 0); read($h, my $c, $n); $b = $c . $b; last if $o == 0; my $i = index($b, "\n"); next if $i < 0; (my $t = substr($b, $i + 1)) =~ s{[A-Za-z0-9+/=]{2000,}}{}g; if (length($t) >= $w || length($b) >= 8 * $w) { $o += $i + 1; $b = substr($b, $i + 1); last; } } my $j = rindex($b, "\n"); $b = $j < 0 ? "" : substr($b, 0, $j + 1); $o = $s if $b eq ""; print "$s\n$o\n", length($b), "\n", $b;"#
+        let out = try await ConnectionPool.shared.run(
+            "perl -e \(shellQuoted(script)) \(shellQuoted(path)) \(window)", on: host, timeout: readTimeout)
+        let parts = out.split(separator: "\n", maxSplits: 3, omittingEmptySubsequences: false)
+        guard parts.count >= 3, UInt64(parts[0]) != nil,
+              let start = UInt64(parts[1]), let count = UInt64(parts[2]) else { return nil }
+        let body = parts.count == 4 ? Data(parts[3].utf8) : Data()
+        return (start, count, count == 0 ? Data() : body.prefix(Int(count)))
+    }
+}

@@ -1,0 +1,35 @@
+# Build output and generated project (xcodegen makes it from project.yml)
+.build/
+Swarm.xcodeproj/
+DerivedData/
+*.xcuserstate
+xcuserdata/
+.DS_Store
+
+# Screenshots of real sessions: people's names, IPs, work in progress.
+design/screens/
+
+# Upstream test fixtures with sample private keys (not ours, but secret scanners flag them).
+Packages/Citadel/Tests/
+
+# Keys and local config, should any ever land here.
+*.p8
+*.p12
+*.pem
+*_key
+.env*
+!.env.example
+
+# Upstream example app, not used.
+Packages/Citadel/Examples/
+
+# Your own setup: .env (the template is .env.example) and the Local.xcconfig
+# scripts/setup.sh makes from it.
+.env
+Local.xcconfig
+
+# Your own font, copied in from SWARM_FONT by scripts/fonts.sh: most font licenses forbid sharing.
+Swarm/Resources/Fonts/
+
+# Host keys pinned by scripts/keys.sh pin, from your known_hosts.
+Swarm/Resources/HostKeys.txt

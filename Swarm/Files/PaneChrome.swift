@@ -1,0 +1,159 @@
+import SwiftUI
+
+extension EnvironmentValues {
+    /// Whether the files panel draws its own close button: yes as a sheet, no as an
+    /// inspector, which the session's files button closes.
+    @Entry var panelShowsClose = true
+
+    /// The panel's own Back on the Mac, whose inspector has no system Back. Nil at the
+    /// first page and on iOS.
+    @Entry var panelBack: (() -> Void)? = nil
+
+    /// Shows another file in place of the open one.
+    @Entry var replacePanelFile: ((String) -> Void)? = nil
+}
+
+extension View {
+    /// A file pane's bar: title, subtitle, actions, and Close at the first page.
+    func paneBar<Actions: View>(title: String, subtitle: String = "", isRoot: Bool, onClose: @escaping () -> Void,
+                                @ViewBuilder actions: () -> Actions) -> some View {
+        modifier(PaneBar(title: title, subtitle: subtitle, isRoot: isRoot, onClose: onClose, actions: actions()))
+    }
+}
+
+/// On the Mac the bar is part of the panel, not the window toolbar: in the toolbar, AppKit
+/// rebuilt the items on every focus change and the app hung.
+struct PaneBar<Actions: View>: ViewModifier {
+    @Environment(\.panelShowsClose) private var hasClose
+    @Environment(\.panelBack) private var panelBack
+    let title: String
+    let subtitle: String
+    let isRoot: Bool
+    let onClose: () -> Void
+    let actions: Actions
+    #if os(macOS)
+    @State private var scrolledUnder = false
+    #endif
+
+    func body(content: Content) -> some View {
+        #if os(macOS)
+        // The header goes in the panel's section of the window toolbar, beside the session's buttons.
+        content
+            .toolbar {
+                ToolbarItem(placement: .automatic) {
+                    PanelHeader(title: title, subtitle: subtitle, back: panelBack,
+                                onClose: isRoot && hasClose && panelBack == nil ? onClose : nil) { EmptyView() }
+                }
+                .sharedBackgroundVisibility(.hidden)
+                ToolbarSpacer(.flexible)
+                if Actions.self != EmptyView.self {
+                    ToolbarItemGroup(placement: .automatic) { actions }
+                }
+            }
+        #else
+        content
+            .navigationTitle(title)
+            .navigationSubtitle(subtitle)
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+            .toolbar {
+                if isRoot, hasClose, panelBack == nil {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button(action: onClose) { Image(systemName: "xmark") }
+                            .keyboardShortcut(.cancelAction)
+                            .help("Close")
+                            .accessibilityLabel("Close")
+                    }
+                }
+                ToolbarItemGroup(placement: .primaryAction) {
+                    if let back = panelBack { PanelBackButton(back: back) }
+                    actions
+                }
+            }
+        #endif
+    }
+}
+
+/// The panel's Back button.
+struct PanelBackButton: View {
+    let back: () -> Void
+    var body: some View {
+        Button(action: back) { Image(systemName: "chevron.left").frame(width: 20, height: 20) }
+            .help("Back")
+            .accessibilityLabel("Back")
+            .keyboardShortcut("[", modifiers: .command)
+    }
+}
+
+#if os(macOS)
+/// A panel page's own bar on the Mac: Back or Close, title, and actions in one glass
+/// group. Buttons use plain glass, since the app's tint made Back a black disc.
+struct PanelHeader<Actions: View>: View {
+    let title: String
+    var subtitle: String = ""
+    var back: (() -> Void)?
+    var onClose: (() -> Void)?
+    @ViewBuilder var actions: Actions
+
+    var body: some View {
+        HStack(spacing: Space.m) {
+            if let back {
+                Button(action: back) { icon("chevron.left") }
+                    .buttonStyle(.plain)
+                    .glassEffect(.regular.interactive(), in: .circle)
+                    .help("Back")
+                    .accessibilityLabel("Back")
+                    .keyboardShortcut("[", modifiers: .command)
+            } else if let onClose {
+                Button(action: onClose) { icon("xmark") }
+                    .buttonStyle(.plain)
+                    .glassEffect(.regular.interactive(), in: .circle)
+                    .keyboardShortcut(.cancelAction)
+                    .help("Close")
+                    .accessibilityLabel("Close")
+            }
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title).font(.headline).lineLimit(1).truncationMode(.middle)
+                if !subtitle.isEmpty {
+                    Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.head)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if Actions.self != EmptyView.self {
+                HStack(spacing: 0) { actions }
+                    .buttonStyle(PanelIconStyle())
+                    .menuStyle(.button)
+                    .menuIndicator(.hidden)
+                    .padding(.horizontal, Space.xs)
+                    .glassEffect(.regular.interactive(), in: .capsule)
+            }
+        }
+        .foregroundStyle(.primary)
+        .tint(.primary)
+        .padding(.horizontal, Space.l)
+        .padding(.vertical, Space.s)
+    }
+
+    private func icon(_ name: String) -> some View {
+        Image(systemName: name)
+            .font(.system(size: Size.iconFont, weight: .regular))
+            .frame(width: Size.iconButton, height: Size.iconButton)
+            .contentShape(.circle)
+    }
+}
+
+/// An icon button in a panel header, sized like toolbar buttons.
+struct PanelIconStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var enabled
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: Size.iconFont, weight: .regular))
+            .labelStyle(.iconOnly)
+            .frame(width: Size.iconButton, height: Size.iconButton)
+            .contentShape(.rect)
+            .foregroundStyle(enabled ? AnyShapeStyle(.primary) : AnyShapeStyle(.tertiary))
+            .opacity(configuration.isPressed ? 0.5 : 1)
+    }
+}
+#endif

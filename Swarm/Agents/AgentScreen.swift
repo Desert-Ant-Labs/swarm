@@ -1,0 +1,182 @@
+import Foundation
+
+/// What a plugin reads off an agent's screen.
+struct AgentScreen: Hashable, Codable, Sendable {
+    var working = false
+    /// The agent's latest message, shown under the session's name.
+    var headline: String?
+    /// What the agent is doing right now ("Running the tests").
+    var status: String?
+    var prompt: AgentPrompt?
+    var signIn: AgentSignIn?
+    /// Subagents running now, as the agent's footer lists them ("Reading the runtime · 4m 25s").
+    var activeAgents: [String] = []
+    /// How many tasks run in the background, by the agent's own count.
+    var backgroundCount = 0
+    /// The lines under the agent's input box, as it prints them: progress, subagents, background work.
+    var footer: [String] = []
+    /// How freely the agent acts, from its footer; nil when it doesn't say.
+    var mode: AgentMode?
+    /// The model and effort the footer shows, for agents without a status line.
+    var model: String?
+    var effort: String?
+}
+
+/// How freely an agent acts, as Claude Code cycles through with Shift-Tab.
+enum AgentMode: String, Hashable, Codable, Sendable, CaseIterable {
+    case standard, acceptEdits, plan, auto, bypass
+
+    var title: String {
+        switch self {
+        case .standard: "Ask Before Edits"
+        case .acceptEdits: "Accept Edits"
+        case .plan: "Plan"
+        case .auto: "Auto"
+        case .bypass: "Bypass Permissions"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .standard: "hand.raised"
+        case .acceptEdits: "pencil"
+        case .plan: "list.bullet.clipboard"
+        case .auto: "forward"
+        case .bypass: "exclamationmark.shield"
+        }
+    }
+}
+
+/// A sign-in the agent asks for, read off its screen: a link, a one-time code, or a
+/// field waiting for a code pasted back. `command` starts it when only mentioned.
+struct AgentSignIn: Hashable, Codable, Sendable {
+    var message: String
+    var url: URL?
+    /// A device code to type on the sign-in page.
+    var code: String?
+    /// Waiting for a code pasted back from the sign-in page.
+    var asksForCode = false
+    var command: String?
+}
+
+/// A question with numbered choices the agent waits on, answered by sending a choice's key.
+struct AgentPrompt: Hashable, Codable, Sendable {
+    struct Option: Hashable, Codable, Sendable {
+        var key: String
+        var label: String
+        var detail: String?
+        /// Claude's "Type something." row: a text field, so its number only moves there.
+        var isFreeText = false
+        /// What's typed in it so far, when anything is.
+        var typed: String? { isFreeText && label != "Type something." ? label : nil }
+    }
+    var question: String
+    var options: [Option]
+    /// The choice under the menu's cursor, if shown.
+    var selected: Int?
+    /// One of several questions asked together, after the first: Left goes back to the one before.
+    var canGoBack = false
+    /// What a permission dialog asks about, above its question: "Bash command", what it's
+    /// for, the command itself and any hook's reason.
+    var context: [String] = []
+    /// The folder outside the session's that a permission dialog asks Claude may use.
+    var folder: String?
+
+    /// Whether the cursor is in the free-text row, where number keys type instead of choose.
+    var cursorInField: Bool { selected.map { options.indices.contains($0) && options[$0].isFreeText } ?? false }
+
+    /// For a menu without numbers (an empty key): arrows from the cursor to `option`, then Enter.
+    func arrowKeys(to option: Option) -> [String] {
+        guard let target = options.firstIndex(of: option) else { return [] }
+        let from = selected ?? 0
+        let moves = Array(repeating: target > from ? "Down" : "Up", count: abs(target - from))
+        return moves + ["Enter"]
+    }
+}
+
+/// Reading prose out of a terminal screen, for any agent.
+enum ScreenText {
+    private static let chrome = CharacterSet(charactersIn: "─━│┃╭╮╰╯┌┐└┘├┤┬┴┼═║╔╗╚╝▔▁ \t")
+
+    /// A line that's only borders, rules or a prompt.
+    static func isChrome(_ s: String) -> Bool {
+        if s.isEmpty { return true }
+        if s.unicodeScalars.allSatisfy({ chrome.contains($0) }) { return true }
+        if s.hasPrefix("⏵⏵") || s.hasPrefix("? for shortcuts") || s.contains("to manage") { return true }
+        if s.hasPrefix("❯") || s.hasPrefix(">") && s.count < 3 { return true }
+        if s.hasPrefix("✓ ") || s.hasPrefix("↓ ") || s.hasPrefix("◯ ") { return true }
+        return false
+    }
+
+    /// A line worth showing as news: a sentence of several words, not a heading, table
+    /// row, border or rule.
+    static func isProse(_ s: String) -> Bool {
+        if isChrome(s) { return false }
+        let bars = s.filter { $0 == "│" || $0 == "|" || $0 == "┃" }.count
+        if bars >= 2 { return false }
+        let letters = s.unicodeScalars.filter { CharacterSet.letters.contains($0) }.count
+        return letters >= 12 && s.split(separator: " ").count >= 4
+    }
+
+    /// The screen's latest real line: prose if there is any, else anything but chrome.
+    static func lastProse(_ lines: [String]) -> String? {
+        let cleaned = lines.map { $0.trimmingCharacters(in: .whitespaces) }
+        return cleaned.last(where: isProse) ?? cleaned.last(where: { !isChrome($0) })
+    }
+
+    /// A numbered menu of "› 1. Yes" lines, the current one marked with one of `cursors`,
+    /// under its question. Text under a choice describes it; the menu's hint ends it.
+    static func menu(in lines: [String], cursors: String) -> AgentPrompt? {
+        let marks = Set(cursors)
+        var options: [AgentPrompt.Option] = []
+        var first: Int?
+        var marked = false
+        var selected: Int?
+        for (i, raw) in lines.enumerated() {
+            var line = raw.trimmingCharacters(in: .whitespaces)
+            var mark = false
+            if let c = line.first, marks.contains(c) {
+                mark = true
+                line = String(line.dropFirst()).trimmingCharacters(in: .whitespaces)
+            }
+            if let m = line.firstMatch(of: #/^(\d{1,2})\.\s+(.+)$/#) {
+                if first == nil { first = i }
+                if mark { marked = true; selected = options.count }
+                options.append(.init(key: String(m.output.1), label: String(m.output.2)))
+            } else if first != nil, !line.isEmpty {
+                let lower = line.lowercased()
+                if ["press enter", "enter to", "esc to", "to navigate"].contains(where: lower.contains) { break }
+                let last = options.count - 1
+                options[last].detail = [options[last].detail, line].compactMap { $0 }.joined(separator: " ")
+            }
+        }
+        guard options.count >= 2, marked, let first else { return nil }
+        let question = lines[..<first].reversed()
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .drop { $0.isEmpty }
+            .prefix { !$0.isEmpty && !isChrome($0) }
+            .reversed().joined(separator: " ")
+        guard !question.isEmpty else { return nil }
+        return AgentPrompt(question: question, options: options, selected: selected)
+    }
+
+    /// A sign-in flow in the screen's last lines, once `marker` starts or ends a line:
+    /// a bare URL line, a bare one-time code line, and whether `pastePrompt` shows.
+    static func signIn(in lines: [String], marker: String, pastePrompt: String? = nil, message: String) -> AgentSignIn? {
+        let recent = lines.suffix(30).map { $0.trimmingCharacters(in: .whitespaces) }
+        guard recent.contains(where: { $0.hasPrefix(marker) || $0.hasSuffix(marker) }) else { return nil }
+        let asks = pastePrompt.map { p in recent.contains { $0.hasPrefix(p) } } ?? false
+        let url = recent.lazy.compactMap { l -> URL? in
+            guard l.hasPrefix("https://"), !l.contains(" ") else { return nil }
+            return URL(string: l)
+        }.first
+        let code = recent.first { $0.wholeMatch(of: #/[A-Z0-9]{4}-[A-Z0-9]{4,5}/#) != nil }
+        return AgentSignIn(message: message, url: url, code: code, asksForCode: asks)
+    }
+
+    /// The text without styling codes or link markers (OSC 8, which wraps a link's label).
+    static func plain(_ s: String) -> String {
+        s.replacingOccurrences(of: #"\x1B\[[0-9;:]*[A-Za-z]"#, with: "", options: .regularExpression)
+            .replacingOccurrences(of: #"\x1B\][^\x07\x1B]*(\x07|\x1B\\)"#, with: "", options: .regularExpression)
+    }
+}

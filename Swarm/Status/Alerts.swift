@@ -1,0 +1,49 @@
+import Foundation
+import UserNotifications
+
+/// Local notifications when a session starts waiting on you; tapping one opens the session.
+@MainActor
+final class Alerts: NSObject, UNUserNotificationCenterDelegate {
+    static let shared = Alerts()
+    var open: ((String) -> Void)?
+    var current: () -> String? = { nil }
+    private var waiting: Set<String> = []
+    private var primed = false
+    /// Set for test launches, so no permission prompt holds the app inactive.
+    var disabled = false
+
+    func start() {
+        let center = UNUserNotificationCenter.current()
+        center.delegate = self
+        center.requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in }
+    }
+
+    /// Notifies about sessions that just started needing you and removes notifications for answered ones.
+    /// The first scan only records what's already waiting, so launch sends no burst of notifications.
+    func update(_ sessions: [TmuxSession]) {
+        guard !disabled else { return }
+        let now = Set(sessions.filter { $0.state == .needsYou }.map(\.id))
+        defer { waiting = now; primed = true }
+        guard primed else { return }
+        for s in sessions where now.contains(s.id) && !waiting.contains(s.id) && s.id != current() {
+            let content = UNMutableNotificationContent()
+            content.title = "\(s.name) needs you"
+            content.body = s.screen.prompt?.question ?? "\(s.agent?.shortName ?? "It") is waiting for your answer."
+            content.sound = .default
+            content.threadIdentifier = s.id
+            content.userInfo = ["session": s.id]
+            UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "needs-\(s.id)", content: content, trigger: nil))
+        }
+        let answered = waiting.subtracting(now).map { "needs-\($0)" }
+        if !answered.isEmpty { UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: answered) }
+    }
+
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
+        [.banner, .sound]
+    }
+
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
+        guard let id = response.notification.request.content.userInfo["session"] as? String else { return }
+        await MainActor.run { Alerts.shared.open?(id) }
+    }
+}

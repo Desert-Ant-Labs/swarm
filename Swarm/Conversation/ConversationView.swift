@@ -1,0 +1,458 @@
+import SwiftUI
+import MarkdownUI
+
+/// An agent's session as a conversation: messages, replies, the steps between, and a reply field.
+struct ConversationView: View {
+    @Environment(AppModel.self) private var model
+    let conversation: Conversation
+    /// Where the composer goes on a folded Duo, so it never sits on the crease.
+    @State private var crease = CreaseFit()
+    /// How many blocks are laid out, counted from the recent end.
+    @State private var shownBlocks = Self.blockPage
+    /// Blocks laid out at a time: the stack isn't lazy, so a session switch lays out all of them.
+    private static let blockPage = 40
+    @State private var sendNow: PendingMessage?
+    @State private var loadingMore = false
+    /// Set once you scroll yourself, so reaching the top asks for more.
+    @State private var scrolledByYou = false
+    /// Whether the top of the list is on screen, so loading goes on until earlier messages fill it.
+    @State private var topVisible = false
+    /// Older messages being prepended: they appear without the arrival fade.
+    @State private var prepending = false
+
+    @State private var position = ScrollPosition(edge: .bottom)
+    /// The room on each side of the reading column, out to the window's margins.
+    @State private var overhang: CGFloat = 0
+    /// Whether the view is at the bottom, so new messages are followed.
+    @State private var atBottom = true
+    /// Off for the first load, so history appears at once instead of fading in.
+    @State private var animateArrivals = false
+    /// Find in the conversation: shown, what's typed, which match is current, and reading further back.
+    @State private var finding = false
+    @State private var findQuery = ""
+    @State private var findIndex = 0
+    @State private var searchingEarlier = false
+
+    private var state: AgentState {
+        conversation.agent.state(status: nil, screen: AgentScreen(working: conversation.working, prompt: conversation.prompt))
+    }
+
+    /// Paths in messages open in the session's file panel after the click, since resizing the window
+    /// mid-click loops AppKit layout and aborts; on Mac the link resigns focus first for the same reason.
+    var body: some View {
+        messages
+            .overlay(alignment: .top) {
+                if finding {
+                    let matches = self.matches
+                    FindBar(query: $findQuery, count: matches.count, current: min(findIndex, max(matches.count - 1, 0)),
+                            canSearchEarlier: conversation.hasEarlier, searchingEarlier: searchingEarlier,
+                            onStep: { step($0) }, onSearchEarlier: { searchEarlier() },
+                            onClose: { withAnimation(Motion.quick) { finding = false; findQuery = "" } })
+                        .padding(.top, Space.s)
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                }
+            }
+            #if os(iOS)
+            .sheet(item: Bindable(conversation).sheet) { sheet in
+                Group {
+                    switch sheet {
+                    case .settings: AgentSettingsSheet(conversation: conversation)
+                    case .background: BackgroundTasksSheet(conversation: conversation)
+                    }
+                }
+                .leadingSheet()
+            }
+            #endif
+            .onChange(of: model.findInConversation) { withAnimation(Motion.quick) { finding = true } }
+            .onChange(of: findQuery) {
+                findIndex = max(matches.count - 1, 0)
+                if let id = matches.last { jump(to: id) }
+            }
+            .environment(\.openURL, OpenURLAction { url in
+                guard let path = FileLinks.path(of: url) else { return url.isSafeToOpenExternally ? .systemAction : .discarded }
+                let folders = [conversation.agentFolder, conversation.session.path].compactMap { $0 }
+                Task { @MainActor in
+                    #if os(macOS)
+                    NSApp.keyWindow?.makeFirstResponder(nil)
+                    #endif
+                    await model.files.openLink(path, from: folders, for: conversation.session, host: conversation.host)
+                }
+                return .handled
+            })
+    }
+
+    /// A plain stack, not a lazy one: exact heights keep the view pinned to the end as messages arrive.
+    /// On Mac a gradient stands in for the scroll edge effect, which doesn't reach a split view's detail column.
+    private var messages: some View {
+        let blocks = self.blocks
+        let sent = sentImagePaths
+        let found = matches
+        return ScrollView {
+            VStack(alignment: .leading, spacing: ChatStyle.space(Space.xl)) {
+                if hasEarlier(blocks) {
+                    earlierHint
+                } else if let title = conversation.title {
+                    Text(title)
+                        .font(ChatStyle.font(.footnote, weight: .medium))
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: .infinity)
+                        .padding(.bottom, ChatStyle.space(Space.s))
+                }
+                ForEach(blocks.suffix(shownBlocks)) { block in
+                    row(block, sent: sent)
+                        .environment(\.findWord, found.indices.contains(findIndex) && found[findIndex] == block.id
+                                     ? findQuery.trimmingCharacters(in: .whitespaces) : nil)
+                        .background { findHighlight(block.id, in: found) }
+                        .transition(Motion.appear)
+                        .id(block.id)
+                }
+                ForEach(conversation.pending) { message in
+                    QueuedMessageRow(message: message, conversation: conversation,
+                                     working: state == .working, sendNow: $sendNow)
+                        .transition(Motion.appear)
+                }
+                if !conversation.pending.isEmpty, state == .working {
+                    Button("Send Now") { Task { await conversation.sendQueuedNow() } }
+                        .keyboardShortcut(.return, modifiers: [.command, .shift])
+                        .opacity(0)
+                        .frame(width: 0, height: 0)
+                        .accessibilityHidden(true)
+                }
+                if let signIn = conversation.signIn {
+                    SignInCard(signIn: signIn,
+                               enterCode: { code in Task { await conversation.enterCode(code) } },
+                               run: { command in Task { try? await conversation.send(command) } },
+                               openTerminal: { withAnimation(Motion.gentle) { model.chosenModes[conversation.session.id] = .terminal } })
+                        .transition(Motion.appear)
+                } else if let prompt = conversation.prompt {
+                    PromptCard(prompt: prompt,
+                               choose: { option in Task { await conversation.choose(option) } },
+                               cancel: { Task { await conversation.press("Escape") } },
+                               back: { Task { await conversation.press("Left") } },
+                               answer: { option, text in Task { await conversation.answer(text, in: option) } })
+                        .transition(Motion.appear)
+                } else if model.session(id: conversation.session.id)?.state == .needsYou, !conversation.screenTail.isEmpty {
+                    WaitingCard(agent: conversation.agent.shortName, lines: conversation.screenTail) {
+                        withAnimation(Motion.gentle) { model.chosenModes[conversation.session.id] = .terminal }
+                    }
+                    .transition(Motion.appear)
+                }
+                if state == .working || state == .needsYou {
+                    StatusBadge(state: state)
+                        .padding(.top, ChatStyle.space(Space.xxs))
+                        .id("status")
+                }
+            }
+            .animation(animateArrivals && !prepending ? Motion.gentle : nil, value: conversation.items.count)
+            .animation(Motion.quick, value: state)
+            .frame(maxWidth: ChatStyle.space(Space.readable), alignment: .leading)
+            .environment(\.chatOverhang, overhang)
+            .padding(.horizontal, ChatStyle.space(Space.gutter))
+            .padding(.top, ChatStyle.space(Space.l))
+            .padding(.bottom, ChatStyle.space(Space.xl))
+            .frame(maxWidth: .infinity)
+        }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
+            let room = max((width - ChatStyle.space(Space.gutter) * 2 - ChatStyle.space(Space.readable)) / 2, 0)
+            if abs(room - overhang) >= 1 { overhang = room }
+        }
+        .scrollPosition($position)
+        #if os(iOS)
+        .refreshable { await loadEarlier() }
+        #endif
+        .defaultScrollAnchor(.bottom)
+        .onScrollPhaseChange { _, phase in
+            if phase == .interacting || phase == .tracking || phase == .decelerating { scrolledByYou = true }
+        }
+        #if os(iOS)
+        .simultaneousGesture(TapGesture().onEnded {
+            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        })
+        #endif
+        .defaultScrollAnchor(.bottom, for: .sizeChanges)
+        .onScrollGeometryChange(for: Bool.self) { geo in
+            geo.visibleRect.maxY >= geo.contentSize.height - 80
+        } action: { _, isAtBottom in
+            atBottom = isAtBottom
+        }
+        .onChange(of: conversation.items.count) { old, _ in
+            if old == 0 {
+                position.scrollTo(edge: .bottom)
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(400))
+                    animateArrivals = true
+                    #if DEBUG && targetEnvironment(simulator)
+                    if DebugFlag.scrollTop.isSet {
+                        try? await Task.sleep(for: .seconds(2))
+                        position.scrollTo(point: .zero)
+                    }
+                    #endif
+                }
+            }
+        }
+        .onChange(of: conversation.pending.count) { old, new in
+            if new > old, !atBottom { withAnimation(Motion.gentle) { position.scrollTo(edge: .bottom) } }
+        }
+
+        .scrollDismissesKeyboard(.interactively)
+        .floatingChrome()
+        #if os(macOS)
+        .scrollTopFade()
+        #endif
+        .background(Theme.canvas.ignoresSafeArea())
+        .overlay {
+            if conversation.loading && conversation.items.isEmpty {
+                Loading(size: .small)
+            } else if conversation.error != nil, conversation.items.isEmpty, conversation.signIn == nil {
+                EmptyConversation(reason: conversation.error) {
+                    withAnimation(Motion.gentle) { model.chosenModes[conversation.session.id] = .terminal }
+                }
+                .transition(.opacity)
+            } else if conversation.items.isEmpty, conversation.pending.isEmpty, conversation.prompt == nil,
+                      conversation.signIn == nil, !conversation.working {
+                NewConversation(agent: conversation.agent.shortName)
+                    .transition(.opacity)
+            }
+        }
+        .overlay(alignment: .bottom) {
+            Group {
+                if !atBottom && !conversation.items.isEmpty {
+                    Button {
+                        withAnimation(Motion.gentle) { position.scrollTo(edge: .bottom) }
+                    } label: {
+                        Image(systemName: "arrow.down")
+                            .font(.system(size: ChatStyle.size(17), weight: .semibold))
+                            .foregroundStyle(.primary)
+                            .frame(width: ChatStyle.control, height: ChatStyle.control)
+                            .background(ChatStyle.elevated, in: Circle())
+                            .floatingShadow()
+                            .contentShape(Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Scroll to Bottom")
+                    .transition(.opacity.combined(with: .scale(scale: 0.8)))
+                }
+            }
+            .padding(.bottom, ChatStyle.space(Space.m))
+            .animation(Motion.quick, value: atBottom)
+        }
+        .composerBar {
+            ConversationComposerBar(conversation: conversation, crease: crease)
+        }
+        .sensoryFeedback(.impact(weight: .light), trigger: conversation.prompt != nil)
+        #if os(iOS)
+        .onGeometryChange(for: CreaseFit.self) { CreaseFit($0) } action: { new in
+            withAnimation(Motion.gentle) { crease = new }
+        }
+        #endif
+
+        .onAppear {
+            conversation.start()
+            if !conversation.items.isEmpty {
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(400))
+                    animateArrivals = true
+                }
+            }
+        }
+        .onDisappear { conversation.stop() }
+    }
+
+    /// Images you sent, by path: an agent reading one doesn't show it a second time.
+    private var sentImagePaths: Set<String> {
+        var paths = Set(conversation.pending.flatMap { MediaItem.paths(in: $0.text) })
+        for item in conversation.items {
+            if case .user(let text, _) = item.kind { paths.formUnion(MediaItem.paths(in: text)) }
+        }
+        return paths
+    }
+
+    /// One block of the conversation, with what a long-press offers for it.
+    @ViewBuilder private func row(_ block: ChatBlock, sent: Set<String>) -> some View {
+        switch block.content {
+        case .user(let text, let images):
+            UserBubble(text: text, images: images, host: conversation.host)
+                .contextMenu {
+                    CopyButton(text: text)
+                    pinButton(text, id: block.id)
+                }
+        case .assistant(let text):
+            AssistantText(text: text, conversation: conversation)
+                .contextMenu {
+                    CopyButton(text: text)
+                    Button("Quote in Reply", systemImage: "text.quote") {
+                        conversation.replyWith = ReplyMaterial(kind: .quote(text))
+                    }
+                    pinButton(text, id: block.id)
+                }
+        case .tools(let calls):
+            let images = calls.filter { !($0.category == .read && sent.contains($0.detail)) }.flatMap { call in
+                call.images.enumerated().map { i, data in
+                    let read = call.category == .read && call.images.count == 1 && !MediaItem.paths(in: call.detail).isEmpty
+                    return MediaItem(id: "\(call.id)-\(i)", direction: .received,
+                                     source: read ? .original(path: call.detail, copy: data) : .inline(data))
+                }
+            }
+            VStack(alignment: .leading, spacing: ChatStyle.space(Space.s)) {
+                StepsRow(calls: calls)
+                if !images.isEmpty {
+                    ImageStrip(items: images, direction: .received, host: conversation.host,
+                               onReply: { conversation.replyWith = ReplyMaterial(kind: .image($0, ext: $1, markUp: $2)) })
+                }
+            }
+        case .event(let text): EventLine(text: text)
+        case .summary(let text):
+            SummaryRow(text: text)
+                .contextMenu { CopyButton(text: text) }
+        case .skill(let name, let text):
+            SummaryRow(text: text, title: "Skill: \(name)", symbol: "book.pages")
+                .contextMenu { CopyButton(text: text) }
+        case .report(let text):
+            SummaryRow(text: text, title: "Report from an agent", symbol: "person.2")
+                .contextMenu { CopyButton(text: text) }
+        }
+    }
+
+    // MARK: - Find
+
+    /// The blocks that contain what's typed, oldest first.
+    private var matches: [String] {
+        let q = findQuery.trimmingCharacters(in: .whitespaces)
+        guard finding, !q.isEmpty else { return [] }
+        return blocks.filter { $0.searchText.localizedCaseInsensitiveContains(q) }.map(\.id)
+    }
+
+    @ViewBuilder private func findHighlight(_ id: String, in matches: [String]) -> some View {
+        if !matches.isEmpty {
+            if let i = matches.firstIndex(of: id) {
+                RoundedRectangle(cornerRadius: Radius.s, style: .continuous)
+                    .fill(Theme.attention.opacity(i == findIndex ? 0.16 : 0.06))
+                    .padding(-Space.s)
+            }
+        }
+    }
+
+    private func step(_ by: Int) {
+        let matches = self.matches
+        guard !matches.isEmpty else { return }
+        findIndex = (findIndex + by + matches.count) % matches.count
+        jump(to: matches[findIndex])
+    }
+
+    /// Lays the block out if it's above what's shown, then scrolls it to the middle.
+    private func jump(to id: String) {
+        let blocks = self.blocks
+        if let i = blocks.firstIndex(where: { $0.id == id }), blocks.count - i > shownBlocks {
+            shownBlocks = blocks.count - i + Self.blockPage / 4
+        }
+        Task { @MainActor in
+            withAnimation(Motion.gentle) { position.scrollTo(id: id, anchor: .center) }
+        }
+    }
+
+    /// Reads earlier parts of the transcript until a new match turns up or it reaches the start.
+    private func searchEarlier() {
+        guard !searchingEarlier else { return }
+        searchingEarlier = true
+        Task {
+            let before = matches.count
+            for _ in 0..<12 {
+                guard conversation.hasEarlier else { break }
+                await conversation.loadEarlier()
+                if matches.count > before { break }
+            }
+            let found = matches.count - before
+            if found > 0 {
+                findIndex = found - 1
+                jump(to: matches[findIndex])
+            }
+            searchingEarlier = false
+        }
+    }
+
+    // MARK: - Earlier messages
+
+    /// Whether there's more above: blocks not laid out yet, or more of the transcript file.
+    private func hasEarlier(_ blocks: [ChatBlock]) -> Bool { blocks.count > shownBlocks || conversation.hasEarlier }
+
+    /// The top of the list while there's more above: pull to load on iOS; on the Mac, scroll up or click.
+    @ViewBuilder private var earlierHint: some View {
+        Group {
+            #if os(iOS)
+            Color.clear.frame(height: 1)
+            #else
+            if loadingMore {
+                Loading(size: .small)
+            } else {
+                Button {
+                    scrolledByYou = true
+                    Task { await loadEarlier() }
+                } label: {
+                    Label("Earlier Messages", systemImage: "arrow.clockwise")
+                        .font(ChatStyle.font(.footnote))
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, ChatStyle.space(Space.m))
+                        .padding(.vertical, ChatStyle.space(Space.xs))
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .help("Load earlier messages")
+            }
+            #endif
+        }
+        .frame(maxWidth: .infinity)
+        #if os(macOS)
+        .onScrollVisibilityChange(threshold: 0.5) { visible in
+            topVisible = visible
+            if visible && scrolledByYou { Task { await loadEarlier() } }
+        }
+        #endif
+    }
+
+    /// Lays out or reads the stretch above, keeping the first shown message in place.
+    /// Only on request, so loading can't feed itself.
+    private func loadEarlier() async {
+        guard hasEarlier(blocks), !loadingMore else { return }
+        loadingMore = true
+        defer { loadingMore = false }
+        let first = blocks.suffix(shownBlocks).first?.id
+        if blocks.count > shownBlocks {
+            shownBlocks += Self.blockPage
+        } else {
+            let before = blocks.count
+            prepending = true
+            await conversation.loadEarlier()
+            shownBlocks += blocks.count - before
+        }
+        if let first {
+            var t = Transaction(); t.disablesAnimations = true
+            withTransaction(t) { position.scrollTo(id: first, anchor: .top) }
+        }
+        try? await Task.sleep(for: .milliseconds(300))
+        prepending = false
+        #if os(macOS)
+        if topVisible, scrolledByYou, hasEarlier(blocks) { await loadEarlier() }
+        #endif
+    }
+
+    private var blocks: [ChatBlock] { ChatBlock.group(conversation.items) }
+}
+
+// MARK: - Rows
+
+extension ConversationView {
+    /// Pins or unpins the message, with where it came from.
+    @ViewBuilder func pinButton(_ text: String, id: String) -> some View {
+        if model.pins.isPinned(message: id) {
+            Button("Unpin", systemImage: "pin.slash") { model.pins.unpin(message: id) }
+        } else {
+            Button("Pin", systemImage: "pin") {
+                let session = conversation.session
+                model.pins.pin(text, source: .init(session: session.name, host: session.host, folder: session.path,
+                                                   conversation: conversation.conversationID, message: id))
+                Haptics.selection()
+            }
+        }
+    }
+}

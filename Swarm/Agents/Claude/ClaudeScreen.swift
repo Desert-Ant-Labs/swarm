@@ -1,0 +1,265 @@
+import Foundation
+
+/// Reads Claude Code's terminal: choice menus, sign-in and the suggested reply.
+enum ClaudeScreen {
+    /// The input box (❯ and a no-break space) holding only dim text: a suggestion, not
+    /// typed text. Menus use ❯ with a plain space, so they never match.
+    static func suggestion(in styled: [String]) -> String? {
+        guard let line = styled.last(where: { ScreenText.plain($0).contains("❯\u{00A0}") }),
+              let mark = line.range(of: "❯\u{00A0}") else { return nil }
+        let rest = String(line[mark.upperBound...])
+        let text = ScreenText.plain(rest).trimmingCharacters(in: .whitespaces)
+        guard !text.isEmpty, rest.contains("\u{1B}[2m") else { return nil }
+        let undimmed = rest.replacingOccurrences(of: #"\x1B\[2m[^\x1B]*"#, with: "", options: .regularExpression)
+        guard ScreenText.plain(undimmed).trimmingCharacters(in: .whitespaces).isEmpty else { return nil }
+        return text
+    }
+
+    /// The /login flow, or an expired login reported on an ⎿ error line. Words in
+    /// messages don't count, since a conversation can be about logins.
+    static func signIn(in lines: [String]) -> AgentSignIn? {
+        if let flow = ScreenText.signIn(in: lines, marker: "Browser didn't open? Use the url below to sign in",
+                                        pastePrompt: "Paste code here if prompted", message: "Sign in to Claude") {
+            return flow
+        }
+        guard let line = lines.suffix(15).last(where: { l in
+            let t = l.trimmingCharacters(in: .whitespaces)
+            guard t.hasPrefix("⎿") else { return false }
+            return ["please run /login", "oauth token has expired", "invalid api key"].contains(where: t.lowercased().contains)
+        }) else { return nil }
+        let message = line.trimmingCharacters(in: .whitespaces.union(CharacterSet(charactersIn: "⎿ ")))
+        return AgentSignIn(message: message, command: "/login")
+    }
+
+    /// A permission prompt or multiple-choice question. Not a menu when the input box
+    /// shows below the choices (it hides while a menu is up), or without a cursor or "?".
+    static func prompt(in screen: [String]) -> AgentPrompt? {
+        numberedPrompt(in: screen) ?? cursorMenu(in: screen)
+    }
+
+    /// A menu without numbers, walked with the arrows, such as the folder trust check:
+    /// the lines just above "Enter to confirm" with the `❯` cursor on one, and the
+    /// question above them back to the rule.
+    static func cursorMenu(in screen: [String]) -> AgentPrompt? {
+        guard let enter = screen.lastIndex(where: { $0.trimmingCharacters(in: .whitespaces).hasPrefix("Enter to confirm") }) else { return nil }
+        var end = enter - 1
+        while end >= 0, screen[end].trimmingCharacters(in: .whitespaces).isEmpty { end -= 1 }
+        var start = end
+        while start > 0, !screen[start - 1].trimmingCharacters(in: .whitespaces).isEmpty { start -= 1 }
+        guard end >= 0, start <= end else { return nil }
+        let block = Array(screen[start...end])
+        guard let cursor = block.firstIndex(where: { $0.trimmingCharacters(in: .whitespaces).hasPrefix("❯") }) else { return nil }
+        let labels = block.map { $0.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: #"^❯\s*"#, with: "", options: .regularExpression) }
+        guard labels.count >= 2, labels.allSatisfy({ !$0.isEmpty && $0.count < 80 }) else { return nil }
+
+        var question: [String] = []
+        var k = start - 1
+        while k >= 0 {
+            let t = screen[k].trimmingCharacters(in: .whitespaces)
+            if !t.isEmpty, t.unicodeScalars.allSatisfy({ "─━═".unicodeScalars.contains($0) }) { break }
+            if !t.isEmpty { question.insert(t, at: 0) }
+            k -= 1
+        }
+        let text = question.joined(separator: " ")
+        guard !text.isEmpty else { return nil }
+        return AgentPrompt(question: text, options: labels.map { .init(key: "", label: $0) }, selected: cursor)
+    }
+
+    private static func numberedPrompt(in screen: [String]) -> AgentPrompt? {
+        let lines = withoutPreview(screen)
+        let bars = CharacterSet(charactersIn: "│|┃╭╮╰╯─━")
+        func strip(_ s: String) -> String { s.trimmingCharacters(in: .whitespaces.union(bars)) }
+        func isRule(_ s: String) -> Bool {
+            let t = s.trimmingCharacters(in: .whitespaces)
+            return !t.isEmpty && t.unicodeScalars.allSatisfy { "─━═╌┄-".unicodeScalars.contains($0) }
+        }
+        func indent(_ s: String) -> Int { s.prefix { $0 == " " }.count }
+        let option = #/^\s*[│|]?\s*([❯>]\s*)?(\d{1,2})\.\s+(.+?)\s*[│|]?\s*$/#
+
+        var options: [AgentPrompt.Option] = []
+        var firstOption: Int?
+        var marked = false
+        var selected: Int?
+        var labelIndent = 0
+        for (i, line) in lines.enumerated() {
+            if let m = line.firstMatch(of: option) {
+                if firstOption == nil { firstOption = i }
+                if m.output.1 != nil { marked = true; selected = options.count }
+                options.append(.init(key: String(m.output.2), label: String(m.output.3)))
+                labelIndent = line.distance(from: line.startIndex, to: m.output.3.startIndex)
+                continue
+            }
+            guard firstOption != nil else { continue }
+            let t = strip(line)
+            if t.isEmpty || isRule(line) { continue }
+            if t.hasPrefix("Enter to") || t.contains("Esc to") || t.contains("to navigate") { break }
+            if t.hasPrefix("Notes:") { continue }
+            if !options.isEmpty, indent(line) >= labelIndent - 1 {
+                let last = options.count - 1
+                options[last].detail = [options[last].detail, t].compactMap { $0 }.joined(separator: " ")
+                continue
+            }
+            break
+        }
+        guard options.count >= 2, let first = firstOption else { return nil }
+        for i in options.indices where options[i].label == "Type something."
+            || (i == options.count - 2 && options.count >= 3 && options[i + 1].label == "Chat about this") {
+            options[i].isFreeText = true
+        }
+        if lines.indices.contains(where: { i in
+            i >= first && (
+                lines[i].contains("❯\u{00A0}")
+                || (i > first && i > 0 && isRule(lines[i - 1])
+                    && lines[i].trimmingCharacters(in: .whitespaces).hasPrefix("❯")))
+        }) { return nil }
+
+        var question: [String] = []
+        var tabs: String?
+        var k = first - 1
+        while k >= 0 {
+            let raw = lines[k]
+            let t = strip(raw)
+            if t.isEmpty { if question.isEmpty { k -= 1; continue } else { break } }
+            if isRule(raw) || t.contains("☐") || t.contains("✔") || t.hasPrefix("←") {
+                if t.hasPrefix("←") { tabs = t }
+                break
+            }
+            question.insert(t, at: 0)
+            k -= 1
+        }
+        let text = question.joined(separator: " ")
+        guard !text.isEmpty else { return nil }
+        guard marked || text.hasSuffix("?") else { return nil }
+        var prompt = AgentPrompt(question: text, options: options, selected: selected)
+        prompt.canGoBack = tabs.map(isPastFirst) ?? false
+        if tabs == nil {
+            prompt.context = context(in: lines, above: k + 1)
+            prompt.folder = options.contains(where: { $0.label.range(of: #"allow (reading from|writing to|editing|access to|all edits in)|working director"#, options: .regularExpression) != nil })
+                || prompt.context.contains(where: { $0.contains("requested permissions") })
+                ? folder(in: prompt.context + options.map(\.label)) : nil
+        }
+        return prompt
+    }
+
+    /// A permission dialog's body, between the rule that opens it and its question:
+    /// box edges and dashed rules dropped, at most 16 lines.
+    private static func context(in lines: [String], above top: Int) -> [String] {
+        let end = min(max(top, 0), lines.count)
+        // A plain rule opens the dialog, or a box's top edge (╭───╮).
+        guard let rule = lines[..<end].lastIndex(where: { line in
+            var t = line.trimmingCharacters(in: .whitespaces)
+            if t.hasPrefix("╭"), t.hasSuffix("╮") { t = String(t.dropFirst().dropLast()) }
+            return t.count > 20 && t.allSatisfy { $0 == "─" || $0 == "━" }
+        }), end - rule <= 60 else { return [] }
+        let body = lines[(rule + 1)..<end].compactMap { line -> String? in
+            var t = line.trimmingCharacters(in: .whitespaces)
+            if t.hasPrefix("│") { t = String(t.dropFirst()).trimmingCharacters(in: .whitespaces) }
+            if t.hasSuffix("│") { t = String(t.dropLast()).trimmingCharacters(in: .whitespaces) }
+            if t.isEmpty || t.allSatisfy({ "─━═╌┄-".contains($0) }) { return nil }
+            return t
+        }
+        guard !body.contains(where: { $0.contains("☐") || $0.contains("✔") }) else { return [] }
+        return Array(body.prefix(16))
+    }
+
+    /// The folder a permission dialog is about, when Claude asks to go outside the session's:
+    /// from "…permissions to read from /x/y…" or the tool call `Read(/x/y)`, and an option such
+    /// as "Yes, allow reading from y/ during this session".
+    static func folder(in lines: [String]) -> String? {
+        var path: String?, named: String?
+        for line in lines {
+            if path == nil, let m = line.firstMatch(of: #/(?:permissions? to (?:read from|write to|edit|access|use) |^[A-Z][A-Za-z]*\()(?<p>[~/][^\s,)]+)/#) {
+                path = String(m.output.p).trimmingCharacters(in: CharacterSet(charactersIn: ".:"))
+            }
+            if named == nil, let m = line.firstMatch(of: #/(?:allow (?:reading from|writing to|editing|access to|all edits in)|add) (?<p>[^\s,]+)/#) {
+                named = String(m.output.p)
+            }
+        }
+        // A folder named by the option, placed in the full path when the dialog names one.
+        if let named, let path {
+            let name = named.hasSuffix("/") ? String(named.dropLast()) : named
+            if name.hasPrefix("/") || name.hasPrefix("~") { return name }
+            if let r = path.range(of: "/" + name, options: .backwards) { return String(path[..<r.upperBound]) }
+            return named
+        }
+        if let named { return named }
+        guard let path else { return nil }
+        // A file's folder: the dialog names the file Claude asks for.
+        let last = (path as NSString).lastPathComponent
+        return last.contains(".") ? (path as NSString).deletingLastPathComponent : path
+    }
+
+    /// The tab bar over questions asked together, "←  ☒ Auth  ☐ Scope  ✔ Submit  →",
+    /// once one is answered; on the first, before any is, Left goes nowhere.
+    private static func isPastFirst(_ tabs: String) -> Bool {
+        tabs.contains { "☒☑✓■".contains($0) }
+    }
+
+    /// Claude draws a question with previews as choices on the left and the focused choice's preview in a box on the same rows.
+    /// From the first choice down, cuts each line at the box's left edge so the preview
+    /// isn't read as the choices' labels and descriptions.
+    static func withoutPreview(_ lines: [String]) -> [String] {
+        let choice = #/^\s*[│|]?\s*([❯>]\s*)?\d{1,2}\.\s+\S/#
+        guard let first = lines.firstIndex(where: { $0.firstMatch(of: choice) != nil }) else { return lines }
+        let corner = #/\S {2,}([┌╭│])/#
+        var edge: Int?
+        for line in lines[first...] {
+            guard let m = line.firstMatch(of: corner) else { continue }
+            let col = line.distance(from: line.startIndex, to: m.output.1.startIndex)
+            if col > 8 { edge = min(edge ?? col, col) }
+        }
+        guard let edge else { return lines }
+        return lines.enumerated().map { i, line in
+            i >= first && line.count > edge ? String(line.prefix(edge)) : line
+        }
+    }
+
+    /// Forks and subagents listed under the input box: "◯ fork  Reading tagrt.c   4m 25s · ↓ 362.7k tokens".
+    static func activeAgents(in lines: [String]) -> [String] {
+        lines.compactMap { line in
+            guard line.hasPrefix("◯ ") || line.hasPrefix("◉ ") else { return nil }
+            let parts = line.dropFirst(2).components(separatedBy: "  ").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+            guard parts.count >= 2 else { return nil }
+            guard parts.count >= 3 else { return parts[1] }
+            let elapsed = parts.last?.components(separatedBy: " · ").first ?? ""
+            return elapsed.isEmpty ? parts[1] : "\(parts[1]) · \(elapsed)"
+        }
+    }
+
+    /// "3 background tasks" in the footer.
+    static func backgroundCount(in lines: [String]) -> Int {
+        for line in lines.reversed() {
+            guard let r = line.range(of: #"(\d+) background tasks?"#, options: .regularExpression) else { continue }
+            return Int(line[r].prefix { $0.isNumber }) ?? 0
+        }
+        return 0
+    }
+
+    /// The lines under the input box, tidied: the mode line and the main thread's label
+    /// dropped, token counts cut, wide gaps narrowed, and the background count last as
+    /// Claude words it.
+    static func footer(in lines: [String], backgroundCount: Int) -> [String] {
+        guard let border = lines.lastIndex(where: { !$0.isEmpty && $0.allSatisfy { $0 == "─" || $0 == "━" } }) else { return [] }
+        var result = lines[(border + 1)...].compactMap { line -> String? in
+            if line.isEmpty || line.hasPrefix("⏵⏵") || line.hasPrefix("⏸") || line.contains("for shortcuts") || line == "⏺ main" { return nil }
+            var tidy = line.replacingOccurrences(of: #"\s*·\s*[↓↑]\s*[\d.]+k? tokens"#, with: "", options: .regularExpression)
+            tidy = tidy.replacingOccurrences(of: #"\s{3,}"#, with: "  ", options: .regularExpression)
+            return tidy.isEmpty ? nil : tidy
+        }
+        if backgroundCount > 0 { result.append(backgroundCount == 1 ? "1 background task" : "\(backgroundCount) background tasks") }
+        return result
+    }
+
+    /// The mode from the footer's mode line; standard when the box is there without one.
+    static func mode(in lines: [String]) -> AgentMode? {
+        guard let border = lines.lastIndex(where: { !$0.isEmpty && $0.allSatisfy { $0 == "─" || $0 == "━" } }) else { return nil }
+        for line in lines[(border + 1)...] {
+            let l = line.lowercased()
+            if l.contains("auto mode on") { return .auto }
+            if l.contains("accept edits on") { return .acceptEdits }
+            if l.contains("plan mode on") { return .plan }
+            if l.contains("bypass permissions") { return .bypass }
+        }
+        return .standard
+    }
+}

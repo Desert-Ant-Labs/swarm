@@ -1,0 +1,651 @@
+import Foundation
+import Observation
+
+/// An agent's conversation in a tmux session, read from its transcript on the host.
+/// Follows the file, pages back through history, and sends through the pane.
+@MainActor
+@Observable
+final class Conversation: TranscriptBuilder {
+    private enum Timing {
+        static let pollInterval: Duration = .milliseconds(1500)
+        static let relocateInterval: TimeInterval = 8
+        static let usageInterval: TimeInterval = 10
+        static let accountInterval: TimeInterval = 600
+        static let commandsInterval: TimeInterval = 60
+        static let newConversationWindow: TimeInterval = 30
+        static let pendingExpiry: TimeInterval = 30 * 60
+        static let pendingStuckAfter: TimeInterval = 15
+        static let afterCode: Duration = .milliseconds(500)
+        static let afterInterrupt: Duration = .milliseconds(700)
+        static let afterChoice: Duration = .milliseconds(400)
+        static let afterKey: Duration = .milliseconds(300)
+        static let menuKeyPause: Double = 0.1
+    }
+
+    private enum Limits {
+        static let imagesPerStep = 4
+        static let toolResultCharacters = 6000
+        static let screenLinesRead = 30
+        static let screenTailLines = 10
+        /// Text read when a conversation opens: enough to fill the view, small enough to parse at once.
+        static let initialWindowBytes: UInt64 = 256 * 1024
+        /// Text read each time earlier messages load.
+        static let historyWindowBytes: UInt64 = 768 * 1024
+    }
+
+    /// The agent's working directory from its transcript, often deeper than the
+    /// session's. Older history never overrides a newer one.
+    private(set) var agentFolder: String?
+    func workingDirectory(_ path: String) {
+        guard !readingHistory || agentFolder == nil, path != agentFolder else { return }
+        agentFolder = path
+    }
+
+    func settings(model: String?, effort: String?, permissions: String?) {
+        guard !readingHistory || screenModel == nil else { return }
+        if let model, model != screenModel { screenModel = model }
+        if let effort, effort != screenEffort { screenEffort = effort }
+        if let permissions, permissions != self.permissions { self.permissions = permissions }
+    }
+
+    /// Merges news of a task. A finished task never goes back to running, since history
+    /// read later holds its start.
+    func backgroundTask(_ id: String, _ update: BackgroundTask.Update) {
+        var task = tasks[id] ?? BackgroundTask(id: id, kind: .other, title: "Background task", status: .running)
+        if let kind = update.kind, kind != .other || task.kind == .other { task.kind = kind }
+        if let title = update.title?.trimmingCharacters(in: .whitespacesAndNewlines), !title.isEmpty { task.title = title }
+        if let file = update.outputFile { task.outputFile = file }
+        if let status = update.status, !(status == .running && !task.isRunning && tasks[id] != nil) {
+            task.status = status
+            if status != .running { task.finishedAt = task.finishedAt ?? update.at }
+        }
+        if update.status == .running || tasks[id] == nil {
+            if let at = update.at, task.startedAt.map({ at < $0 }) ?? true { task.startedAt = at }
+        }
+        if tasks[id] != task { tasks[id] = task }
+    }
+
+    let host: Host
+    let session: TmuxSession
+    let agent: any AgentPlugin
+    private let source: any TranscriptSource
+
+    private(set) var items: [ChatItem] = []
+    private(set) var title: String?
+    private(set) var loading = true
+    private(set) var error: String?
+    /// The agent hasn't written a transcript for this session (yet).
+    private(set) var notFound = false
+    private(set) var prompt: AgentPrompt?
+    private(set) var signIn: AgentSignIn?
+    private(set) var working = false
+    /// The agent's suggested next message, shown dim in its empty input box.
+    private(set) var suggestion: String?
+    /// The last terminal lines without blanks and borders, shown when the agent waits
+    /// on something the prompt card can't read.
+    private(set) var screenTail: [String] = []
+    /// Subagents the agent's footer lists as running now.
+    private(set) var activeAgents: [String] = []
+    /// The agent's own count of background tasks.
+    private(set) var backgroundCount = 0
+    /// The lines under the agent's input box.
+    private(set) var footer: [String] = []
+    /// How freely the agent acts, from its footer.
+    private(set) var mode: AgentMode?
+    /// The model and effort from the agent's screen or transcript, for agents without a status line.
+    private(set) var screenModel: String?
+    private(set) var screenEffort: String?
+    /// Permissions the transcript records, such as Codex's approval and sandbox policy.
+    private(set) var permissions: String?
+
+    /// The model to show: the status line's, else the screen's or transcript's.
+    var modelName: String? { usage?.model ?? screenModel }
+    var effortName: String? { usage?.effort ?? screenEffort }
+    /// Messages sent from here that the transcript doesn't show yet.
+    private(set) var pending: [PendingMessage] = []
+    /// Material handed to the composer for a reply, which the composer takes.
+    var replyWith: ReplyMaterial?
+    /// The sheet open over the conversation on iPhone and iPad. Held here, not in the footer
+    /// buttons, since the footer comes and goes with the keyboard and would take the sheet with it.
+    var sheet: ConversationSheet?
+    /// A message didn't get through: the send failed, or the agent idles with it unread
+    /// because a terminal menu took the keys. Shown as a dot on the terminal button.
+    private(set) var blocked = false
+    @ObservationIgnored private var sendFailed = false
+
+
+    @ObservationIgnored private(set) var conversationID: String?
+    private(set) var usage: SessionUsage?
+    private(set) var account: AgentAccount?
+    private(set) var todos: [Todo] = []
+    /// What the agent runs in the background, by task id.
+    private(set) var tasks: [String: BackgroundTask] = [:]
+
+    /// Running tasks, oldest first; ones started over a day ago are taken as gone.
+    var runningTasks: [BackgroundTask] {
+        tasks.values.filter { $0.isRunning && ($0.startedAt.map { Date.now.timeIntervalSince($0) < 86_400 } ?? true) }
+            .sorted { ($0.startedAt ?? .distantPast) < ($1.startedAt ?? .distantPast) }
+    }
+
+    /// The footer as shown: Claude's terminal cuts each running agent's line to its pane's
+    /// width ("general-purpose  Read… 39s"), so those lines come from the transcript instead,
+    /// with each agent's whole description and how long it has run.
+    var shownFooter: [String] {
+        let agents = runningTasks.filter { $0.kind == .agent }
+        guard !agents.isEmpty else { return footer }
+        let isAgentLine: (String) -> Bool = { $0.hasPrefix("◯ ") || $0.hasPrefix("○ ") || $0.hasPrefix("◉ ") }
+        guard let first = footer.firstIndex(where: isAgentLine) else { return footer }
+        let lines = agents.map { task -> String in
+            let time = task.startedAt.map { Duration.seconds(Date.now.timeIntervalSince($0)).formatted(.units(allowed: [.hours, .minutes, .seconds], width: .narrow, maximumUnitCount: 2)) }
+            return "◯ " + task.title + (time.map { "  " + $0 } ?? "")
+        }
+        var out = footer.filter { !isAgentLine($0) }
+        out.insert(contentsOf: lines, at: min(first, out.count))
+        return out
+    }
+
+    /// Anything running beside the conversation: background tasks or subagents.
+    var hasBackgroundWork: Bool { !footer.isEmpty || !runningTasks.isEmpty || !activeAgents.isEmpty || backgroundCount > 0 }
+
+    /// How many things run beside the conversation: the agent's own count, which includes
+    /// its subagents, or the app's count when that is larger.
+    var backgroundWorkCount: Int { max(runningTasks.count + activeAgents.count, backgroundCount) }
+
+    /// The latest finished tasks, newest first.
+    var finishedTasks: [BackgroundTask] {
+        Array(tasks.values.filter { !$0.isRunning }
+            .sorted { ($0.finishedAt ?? $0.startedAt ?? .distantPast) > ($1.finishedAt ?? $1.startedAt ?? .distantPast) }
+            .prefix(5))
+    }
+    private(set) var slashCommands: [SlashCommand] = []
+
+    @ObservationIgnored private var path: String?
+    @ObservationIgnored private var pane: String?
+    @ObservationIgnored private var parser: any TranscriptParser
+    @ObservationIgnored private var offset: UInt64 = 0
+    @ObservationIgnored private var toolIndex: [String: Int] = [:]
+    @ObservationIgnored private var pollTask: Task<Void, Never>?
+    /// The latest send; each send waits for the one before, so messages go out in order.
+    @ObservationIgnored private var lastSend: Task<Void, Never>?
+    @ObservationIgnored private var lastUsageRead = Date.distantPast
+    @ObservationIgnored private var lastAccountRead = Date.distantPast
+    @ObservationIgnored private var lastCommandsRead = Date.distantPast
+    @ObservationIgnored private var readingCommands = false
+    /// The plan limits last read from any host, for hosts that have none yet.
+    static var accountLimits: [SessionUsage.Limit]?
+    /// When the transcript was last located; repeated periodically since `/clear`
+    /// starts a new file.
+    @ObservationIgnored private var lastLocate = Date.distantPast
+    /// When a command was sent. For a short while after, a newer transcript beside the
+    /// current one counts as this session's new conversation.
+    @ObservationIgnored private var commandSentAt: Date?
+
+    /// How much of a long transcript to read on open.
+    private let initialWindow = Limits.initialWindowBytes
+    /// The file offset where shown items begin; 0 once the whole conversation is in.
+    @ObservationIgnored private var historyStart: UInt64 = 0
+    private(set) var hasEarlier = false
+    private(set) var loadingEarlier = false
+    @ObservationIgnored private(set) var readingHistory = false
+
+    init?(host: Host, session: TmuxSession) {
+        guard let agent = session.agent, let source = agent.transcripts else { return nil }
+        self.host = host
+        self.session = session
+        self.agent = agent
+        self.source = source
+        parser = source.makeParser()
+    }
+
+    /// tmux commands for the registry's pane, or the session's active pane.
+    private var tmux: TmuxCommand { TmuxCommand(session, pane: pane) }
+    private var input: PaneInput { PaneInput(host: host, tmux: tmux, source: source) }
+
+    // MARK: - Following
+
+    func start() {
+        #if DEBUG
+        if DemoMode.isOn { return }
+        #endif
+        guard pollTask == nil else { return }
+        pollTask = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let self else { return }
+                await self.poll()
+                try? await Task.sleep(for: Timing.pollInterval)
+            }
+        }
+    }
+
+    func stop() {
+        pollTask?.cancel()
+        pollTask = nil
+    }
+
+    private func poll() async {
+        do {
+            if path == nil || Date.now.timeIntervalSince(lastLocate) > Timing.relocateInterval { try await locate() }
+            notFound = path == nil
+            guard let path else {
+                // No transcript yet: a new conversation, not a failure.
+                await readScreen()
+                error = nil
+                loading = false
+                return
+            }
+            try await readNew(from: path)
+            loading = false
+            updateBlocked()
+            let usage = Date.now.timeIntervalSince(lastUsageRead) > Timing.usageInterval
+            let account = Date.now.timeIntervalSince(lastAccountRead) > Timing.accountInterval
+            let commands = lastCommandsRead == .distantPast
+            await withTaskGroup(of: Void.self) { group in
+                if usage { group.addTask { await self.readUsage() } }
+                if account { group.addTask { await self.readAccount() } }
+                if commands { group.addTask { await self.readCommands() } }
+                group.addTask { await self.readScreen() }
+            }
+            updateBlocked()
+            error = nil
+        } catch {
+            self.error = error.localizedDescription
+        }
+        loading = false
+    }
+
+    private func locate() async throws {
+        defer { if let sent = commandSentAt, Date.now.timeIntervalSince(sent) > Timing.newConversationWindow { commandSentAt = nil } }
+        var script = source.locateScript(session: session)
+        if let sent = commandSentAt, let path, let newer = source.newerScript(than: path, since: sent) {
+            script += "\n" + newer
+        }
+        let out = try await ConnectionPool.shared.runScript(script, on: host)
+        lastLocate = .now
+        let lines = out.split(separator: "\n", omittingEmptySubsequences: false).map {
+            $0.trimmingCharacters(in: .whitespaces)
+        }
+        guard lines.count >= 3, lines[2].hasPrefix("/") else { return }
+        conversationID = lines[0].isEmpty ? nil : lines[0]
+        pane = lines[1].isEmpty ? nil : lines[1]
+        var found = lines[2]
+        if lines.count >= 4, lines[3].hasPrefix("/") { found = lines[3] }
+        if let path, found != path {
+            reset()
+            title = nil; pending = []; todos = []; tasks = [:]
+        }
+        let isNew = path != found
+        path = found
+        if isNew { Task { await readAllTasks(in: found) } }
+    }
+
+    /// Tasks from the whole transcript, for ones started before the part read.
+    private func readAllTasks(in file: String) async {
+        let found = await source.backgroundTasks(in: file, on: host)
+        guard path == file else { return }
+        for (id, update) in found { backgroundTask(id, update) }
+    }
+
+    private func reset() {
+        offset = 0; items = []; toolIndex = [:]
+        historyStart = 0; hasEarlier = false
+        parser = source.makeParser()
+    }
+
+    /// Reads the whole lines the transcript gained since last time; starts over when the
+    /// file shrank (rewritten or compacted).
+    private func readNew(from path: String) async throws {
+        if offset == 0 {
+            try await readFirst(from: path)
+            return
+        }
+        guard let (size, count, lines) = try await TranscriptFile.wholeLines(in: path, from: offset, on: host) else { return }
+        if size < offset { reset(); return }
+        offset += count
+        ingest(lines)
+    }
+
+    /// The first read: the transcript's recent end in one round trip.
+    private func readFirst(from path: String) async throws {
+        guard let (start, count, data) = try await TranscriptFile.recentEnd(of: path, window: initialWindow, on: host),
+              offset == 0 else { return }
+        historyStart = start
+        offset = start + count
+        hasEarlier = historyStart > 0
+        ingest(data)
+    }
+
+    #if DEBUG
+    fileprivate func loadDemoContent(_ data: Data, screen lines: [String]) {
+        ingest(data)
+        let read = agent.read(screen: lines)
+        working = read.working
+        prompt = read.prompt
+        footer = read.footer
+        mode = read.mode
+        screenModel = "Opus 5.5"
+        screenEffort = "Medium"
+        loading = false
+        error = nil
+    }
+    #endif
+
+    private func ingest(_ data: Data) {
+        for line in data.split(separator: 0x0A) { parser.ingest(Data(line), into: self) }
+    }
+
+    /// Parses the history just above what's shown with its own parser and puts it in
+    /// front. Skipped if the file changed meanwhile.
+    func loadEarlier() async {
+        guard hasEarlier, !loadingEarlier, let path else { return }
+        loadingEarlier = true
+        defer { loadingEarlier = false }
+        let end = historyStart
+        guard let (newStart, data) = try? await TranscriptFile.wholeLines(in: path, before: end, window: Limits.historyWindowBytes, on: host),
+              historyStart == end, self.path == path else { return }
+        let recent = items, keptTitle = title
+        items = []; toolIndex = [:]
+        readingHistory = true
+        let history = source.makeParser()
+        for line in data.split(separator: 0x0A) { history.ingest(Data(line), into: self) }
+        readingHistory = false
+        items += recent
+        if let keptTitle { title = keptTitle }
+        toolIndex = Dictionary(items.enumerated().compactMap { i, item in
+            if case .tool(let t) = item.kind { (t.id, i) } else { nil }
+        }, uniquingKeysWith: { _, b in b })
+        historyStart = newStart
+        hasEarlier = newStart > 0
+    }
+
+    // MARK: - TranscriptBuilder
+
+    func title(_ title: String) { self.title = title }
+
+    func user(_ text: String, images: [Data], id: String) {
+        items.append(ChatItem(id: id, kind: .user(text, images: images)))
+        if !readingHistory, !text.isEmpty { settlePending(with: text) }
+    }
+
+    func assistant(_ text: String, id: String) { items.append(ChatItem(id: id, kind: .assistant(text))) }
+
+    func tool(_ call: ToolCall, id: String) {
+        toolIndex[call.id] = items.count
+        items.append(ChatItem(id: id, kind: .tool(call)))
+    }
+
+    /// Joins a result to its call. A message sent while the agent asked a question
+    /// arrives as that question's result, so it settles the pending copy.
+    func toolResult(of toolID: String, text: String, isError: Bool) {
+        guard let index = toolIndex[toolID], index < items.count, case .tool(var call) = items[index].kind else { return }
+        call.result = String(text.prefix(Limits.toolResultCharacters))
+        call.isError = isError
+        items[index].kind = .tool(call)
+        if !readingHistory, !text.isEmpty, call.category == .question { settlePending(with: text) }
+    }
+
+    func toolImages(of toolID: String, _ images: [Data]) {
+        guard !images.isEmpty, let index = toolIndex[toolID], index < items.count, case .tool(var call) = items[index].kind else { return }
+        call.images = Array(images.prefix(Limits.imagesPerStep))
+        items[index].kind = .tool(call)
+    }
+
+    func event(_ text: String, id: String) { items.append(ChatItem(id: id, kind: .event(text))) }
+    func summary(_ text: String, id: String) { items.append(ChatItem(id: id, kind: .summary(text))) }
+    func skill(_ name: String, _ body: String, id: String) { items.append(ChatItem(id: id, kind: .skill(name, body))) }
+    func report(_ text: String, id: String) { items.append(ChatItem(id: id, kind: .report(text))) }
+
+
+    func plan(_ todos: [Todo]) {
+        guard !readingHistory || self.todos.isEmpty, todos != self.todos else { return }
+        self.todos = todos
+    }
+
+    /// Drops pending copies of a message that arrived. Matches either way round, since
+    /// an agent may fold several queued messages into one.
+    private func settlePending(with text: String) {
+        guard !pending.isEmpty else { return }
+        let arrived = Self.normalized(text)
+        pending.removeAll { p in
+            let sent = Self.normalized(p.text)
+            return arrived.contains(sent) || sent.contains(arrived)
+                || Date.now.timeIntervalSince(p.sentAt) > Timing.pendingExpiry
+        }
+    }
+
+    /// Text for matching sent against arrived, ignoring case, spacing and the agent's
+    /// `<pasted_content>` wrapping.
+    private static func normalized(_ s: String) -> String {
+        s.replacingOccurrences(of: #"</?pasted_content[^>]*>"#, with: " ", options: .regularExpression)
+            .lowercased().components(separatedBy: .whitespacesAndNewlines).filter { !$0.isEmpty }.joined(separator: " ")
+    }
+
+    private func updateBlocked() {
+        let stuck = !working && pending.contains { Date.now.timeIntervalSince($0.sentAt) > Timing.pendingStuckAfter }
+        let now = sendFailed || stuck
+        if now != blocked { blocked = now }
+    }
+
+    // MARK: - Extras
+
+    /// Plan limits belong to the account, so a host without fresh ones shows the
+    /// latest read from any host.
+    private func readUsage() async {
+        lastUsageRead = .now
+        guard let id = conversationID, var found = await source.usage(conversation: id, on: host) else { return }
+        if !found.limits.isEmpty {
+            Self.accountLimits = found.limits
+        } else if !found.onAPIKey, let shared = Self.accountLimits {
+            found = found.withLimits(shared)
+        }
+        if found != usage { usage = found }
+    }
+
+    private func readAccount() async {
+        lastAccountRead = .now
+        guard let found = await source.account(on: host), found != account else { return }
+        account = found
+    }
+
+    /// Rereads slash commands at most once a minute, so new skills on the host show up.
+    func refreshCommands() {
+        guard Date.now.timeIntervalSince(lastCommandsRead) > Timing.commandsInterval else { return }
+        Task { await readCommands() }
+    }
+
+    private func readCommands() async {
+        guard !readingCommands else { return }
+        readingCommands = true
+        defer { readingCommands = false }
+        lastCommandsRead = .now
+        let found = await source.commands(project: session.path, on: host)
+        if found != slashCommands { slashCommands = found }
+    }
+
+    // MARK: - Screen
+
+    /// Captures the screen with styles, since a suggested reply is dim text in the
+    /// agent's input box.
+    private func readScreen() async {
+        guard let out = try? await ConnectionPool.shared.run(tmux.capturePane(styled: true, last: Limits.screenLinesRead), on: host) else { return }
+        let styled = out.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+        let lines = styled.map(ScreenText.plain)
+        let newSuggestion = agent.suggestion(styled: styled)
+        if newSuggestion != suggestion { suggestion = newSuggestion }
+        let screen = agent.read(screen: lines)
+        if screen.working != working { working = screen.working }
+        if screen.activeAgents != activeAgents { activeAgents = screen.activeAgents }
+        if screen.backgroundCount != backgroundCount { backgroundCount = screen.backgroundCount }
+        // A menu or permission dialog takes the input box's place, its border read as the
+        // box's: keep the footer and mode from before it.
+        if screen.prompt == nil {
+            if screen.footer != footer { footer = screen.footer }
+            if screen.mode != mode { mode = screen.mode }
+        }
+        if let m = screen.model, m != screenModel { screenModel = m }
+        if let e = screen.effort, e != screenEffort { screenEffort = e }
+        let tail = Array(lines.map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty && !$0.unicodeScalars.allSatisfy { "─━│┃╭╮╰╯ ".unicodeScalars.contains($0) } }
+            .suffix(Limits.screenTailLines))
+        if tail != screenTail { screenTail = tail }
+        if screen.prompt != prompt { prompt = screen.prompt }
+        if screen.signIn != signIn { signIn = screen.signIn }
+    }
+
+    // MARK: - Talking to the agent
+
+    /// Sends a message or command through the pane. The message shows as pending at once;
+    /// sends go one at a time, in order, so quick messages never paste into each other.
+    func send(_ text: String) async throws {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        let isCommand = source.isCommand(trimmed)
+        let echo = PendingMessage(text: trimmed)
+        if !isCommand { pending.append(echo) }
+        let previous = lastSend
+        let (done, finish) = AsyncStream<Void>.makeStream()
+        let turn = Task { for await _ in done {} }
+        lastSend = turn
+        defer { finish.finish() }
+        await previous?.value
+        do {
+            try await input.send(trimmed, isCommand: isCommand)
+            sendFailed = false
+        } catch {
+            pending.removeAll { $0.id == echo.id }
+            sendFailed = true
+            updateBlocked()
+            throw error
+        }
+        if isCommand { lastLocate = .distantPast; commandSentAt = .now }
+        await readScreen()
+    }
+
+    /// Enters a sign-in code into the agent's waiting field.
+    func enterCode(_ code: String) async {
+        let trimmed = code.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        guard await runKeys({ try await $0.enterCode(trimmed) }) else { return }
+        signIn = nil
+        try? await Task.sleep(for: Timing.afterCode)
+        await readScreen()
+    }
+
+    func interrupt() async { await press(source.interruptKey) }
+
+    /// Interrupts the agent so it takes up the queue, then Enter in case it put the
+    /// queue back in its input box.
+    func sendQueuedNow() async {
+        await press(source.interruptKey)
+        try? await Task.sleep(for: Timing.afterInterrupt)
+        await press("Enter")
+    }
+
+    /// Takes queued messages back: one, or all of them. The agent keeps one queue, so taking
+    /// one back recalls them all and queues the rest again, in order.
+    func deleteQueued(_ message: PendingMessage? = nil) async {
+        let keep = message.map { m in pending.filter { $0.id != m.id } } ?? []
+        let length = pending.map(\.text.count).reduce(0, +) + max(pending.count - 1, 0) + 2
+        var recalled = false
+        guard await runKeys({ recalled = try await $0.recallQueue(length: length) }), recalled else { return }
+        pending.removeAll()
+        for m in keep { try? await send(m.text) }
+        await readScreen()
+    }
+
+    /// Picks a menu choice with the keys the plugin gives.
+    func choose(_ option: AgentPrompt.Option) async {
+        guard let prompt else { return }
+        let keys = agent.keys(choosing: option, in: prompt)
+        guard !keys.isEmpty else { return }
+        guard await runKeys({ try await $0.press(keys, pause: Timing.menuKeyPause) }) else { return }
+        self.prompt = nil
+        try? await Task.sleep(for: Timing.afterChoice)
+        await readScreen()
+    }
+
+    /// Types an answer into the question's free-text row and submits it.
+    func answer(_ text: String, in option: AgentPrompt.Option) async {
+        guard let prompt, !text.isEmpty else { return }
+        let moving = prompt.cursorInField ? [] : (option.key.isEmpty ? prompt.arrowKeys(to: option).dropLast() : [option.key])
+        guard await runKeys({ try await $0.answer(text, moving: Array(moving), erase: option.typed?.count ?? 0) }) else { return }
+        self.prompt = nil
+        try? await Task.sleep(for: Timing.afterChoice)
+        await readScreen()
+    }
+
+    /// Steps through the agent's modes until the footer shows `target`, as Shift-Tab does
+    /// by hand; gives up after a full cycle when the agent doesn't offer it.
+    func setMode(_ target: AgentMode) async {
+        guard let key = source.modeKey else { return }
+        for _ in 0..<AgentMode.allCases.count {
+            if mode == target { return }
+            guard await runKeys({ try await $0.press(key) }) else { return }
+            try? await Task.sleep(for: .milliseconds(350))
+            await readScreen()
+        }
+    }
+
+    func setModel(_ model: String) async {
+        guard let command = source.modelCommand(model) else { return }
+        try? await send(command)
+    }
+
+    /// Sets the effort by command, or by cycling until the footer shows it.
+    func setEffort(_ level: String) async {
+        if let command = source.effortCommand(level) {
+            try? await send(command)
+        } else if let key = source.effortCycleKey {
+            for _ in 0..<max(source.effortLevels.count, 1) {
+                if screenEffort?.lowercased() == level.lowercased() { return }
+                guard await runKeys({ try await $0.press(key) }) else { return }
+                try? await Task.sleep(for: .milliseconds(350))
+                await readScreen()
+            }
+        }
+    }
+
+    func nextModel() async {
+        guard let key = source.nextModelKey else { return }
+        await press(key)
+    }
+
+    /// What can be switched from the app.
+    var canSwitchMode: Bool { source.modeKey != nil }
+    var models: [(name: String, title: String)] { source.models }
+    var effortLevels: [String] { source.effortLevels }
+    var canCycleModel: Bool { source.nextModelKey != nil }
+
+    func press(_ key: String) async {
+        guard await runKeys({ try await $0.press(key) }) else { return }
+        prompt = nil
+        try? await Task.sleep(for: Timing.afterKey)
+        await readScreen()
+    }
+
+    /// Sends keys through the pane; on failure marks the conversation blocked and
+    /// returns false.
+    private func runKeys(_ keys: (PaneInput) async throws -> Void) async -> Bool {
+        do {
+            try await keys(input)
+            return true
+        } catch {
+            sendFailed = true
+            updateBlocked()
+            return false
+        }
+    }
+}
+
+enum ConversationSheet: String, Identifiable {
+    case settings, background
+    var id: String { rawValue }
+}
+
+#if DEBUG
+extension Conversation {
+    /// Fills the conversation from a made-up transcript and screen, for demo mode.
+    func loadDemo(transcript: String, screen: [String]) {
+        loadDemoContent(Data(transcript.utf8), screen: screen)
+    }
+}
+#endif

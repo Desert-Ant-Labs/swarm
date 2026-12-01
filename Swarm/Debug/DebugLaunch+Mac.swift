@@ -1,0 +1,122 @@
+import Foundation
+#if DEBUG && os(macOS)
+import AppKit
+
+/// Debug launch shortcuts on the Mac, driven by `DebugFlag`, for reproducing problems in
+/// an off-screen copy. Off-screen frames aren't autosaved, since the real app shares the defaults.
+enum DebugLaunch {
+    /// Keeps re-selecting the opened session, since attention can move the selection.
+    static var keepSelected = true
+    static func apply(to model: AppModel) {
+        if DebugFlag.printScan.isSet {
+            print(ConnectionPool.command(running: HostScan.script(sockets: [])))
+            exit(0)
+        }
+        if DebugFlag.offscreen.isSet {
+            Task { @MainActor in
+                for _ in 0..<40 {
+                    for w in NSApp.windows where w.frame.minX > -5000 {
+                        w.setFrameAutosaveName("")
+                        w.isRestorable = false
+                        w.setFrame(NSRect(x: CGFloat(Double(DebugFlag.x.value ?? "") ?? -9000), y: 80,
+                                          width: CGFloat(Double(DebugFlag.width.value ?? "") ?? 1600),
+                                          height: CGFloat(Double(DebugFlag.height.value ?? "") ?? 1000)), display: true)
+                    }
+                    try? await Task.sleep(for: .milliseconds(250))
+                }
+            }
+        }
+        if DebugFlag.activate.isSet {
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(1))
+                NSApp.activate()
+                NSApp.windows.first { $0.frame.width > 800 }?.makeKeyAndOrderFront(nil)
+            }
+        }
+        if DebugFlag.traceFocus.isSet {
+            Task { @MainActor in
+                var last = ""
+                let end = Date.now.addingTimeInterval(120)
+                while Date.now < end {
+                    let r = NSApp.keyWindow?.firstResponder
+                    let now = r.map { String(describing: type(of: $0)) + " " + String(UInt(bitPattern: ObjectIdentifier($0).hashValue), radix: 16) } ?? "nil"
+                    if now != last { NSLog("SWARMDEBUG focus %@", now); last = now }
+                    try? await Task.sleep(for: .milliseconds(5))
+                }
+            }
+        }
+        guard let id = DebugFlag.open.value else { return }
+        Task { @MainActor in
+            for _ in 0..<160 where model.session(id: id) == nil {
+                try? await Task.sleep(for: .milliseconds(250))
+            }
+            model.selectedID = id
+            Task { @MainActor in
+                for _ in 0..<60 where keepSelected { if model.selectedID != id { model.selectedID = id }; try? await Task.sleep(for: .seconds(2)) }
+            }
+            if let start = DebugFlag.files.value {
+                try? await Task.sleep(for: .seconds(3))
+                model.files.browseFiles(for: id, from: start)
+                if let note = DebugFlag.notice.value { model.files.panelNotice[id] = note }
+            }
+            if let click = DebugFlag.click.value {
+                let n = click.split(separator: ",").compactMap { Double($0) }
+                try? await Task.sleep(for: .seconds(n.count > 2 ? n[2] : 12))
+                if n.count >= 2, let w = NSApp.windows.first(where: { $0.isVisible && $0.contentView != nil && $0.frame.width > 800 }) {
+                    let p = NSPoint(x: n[0], y: w.frame.height - n[1])
+                    NSLog("SWARMDEBUG click %@ in %@", NSStringFromPoint(p), w)
+                    for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                        if let e = NSEvent.mouseEvent(with: type, location: p, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                                      windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) {
+                            w.sendEvent(e)
+                        }
+                    }
+                    NSLog("SWARMDEBUG clicked")
+                }
+            }
+            if let target = DebugFlag.clickLink.value {
+                try? await Task.sleep(for: .seconds(Double(DebugFlag.clickDelay.value ?? "") ?? 20))
+                guard let w = NSApp.windows.first(where: { $0.isVisible && $0.frame.width > 800 }) else { return }
+                func find(_ e: Any, depth: Int = 0) -> NSRect? {
+                    guard depth < 80, let obj = e as? NSObject else { return nil }
+                    let role = obj.value(forKey: "accessibilityRole") as? String
+                    let label = ["accessibilityLabel", "accessibilityValue", "accessibilityTitle"]
+                        .compactMap { obj.responds(to: NSSelectorFromString($0)) ? obj.value(forKey: $0) as? String : nil }
+                        .joined(separator: " ")
+                    if role == NSAccessibility.Role.link.rawValue, label.contains(target),
+                       let f = obj.value(forKey: "accessibilityFrame") as? NSRect { return f }
+                    let kids = obj.responds(to: NSSelectorFromString("accessibilityChildren"))
+                        ? (obj.value(forKey: "accessibilityChildren") as? [Any] ?? []) : []
+                    for c in kids { if let r = find(c, depth: depth + 1) { return r } }
+                    return nil
+                }
+                guard let frame = find(w) else { NSLog("SWARMDEBUG no link %@", target); return }
+                let inWindow = w.convertFromScreen(frame)
+                let p = NSPoint(x: inWindow.midX, y: inWindow.midY)
+                NSLog("SWARMDEBUG clicking link at %@", NSStringFromPoint(p))
+                for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                    if let e = NSEvent.mouseEvent(with: type, location: p, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                                  windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) {
+                        w.sendEvent(e)
+                    }
+                }
+                NSLog("SWARMDEBUG clicked link")
+            }
+            if let file = DebugFlag.openFile.value, let s = model.session(id: id),
+               let host = model.hosts.host(named: s.host) {
+                try? await Task.sleep(for: .seconds(2))
+                NSLog("SWARMDEBUG opening %@", file)
+                model.files.open(file: file, for: id, host: host)
+                if let other = DebugFlag.switchTo.value, let s2 = model.session(id: other),
+                   let host2 = model.hosts.host(named: s2.host) {
+                    try? await Task.sleep(for: .seconds(8))
+                    if let f2 = DebugFlag.switchFile.value { model.files.open(file: f2, for: other, host: host2) }
+                    keepSelected = false
+                    model.selectedID = other
+                    NSLog("SWARMDEBUG switched to %@", other)
+                }
+            }
+        }
+    }
+}
+#endif

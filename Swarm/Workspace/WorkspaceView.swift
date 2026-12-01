@@ -1,0 +1,150 @@
+import SwiftUI
+import PhotosUI
+
+/// A session: the agent's conversation (when its plugin can follow it) or the terminal,
+/// with its files beside it where there's room and in a sheet otherwise.
+struct WorkspaceView: View {
+    typealias Mode = AppModel.WorkspaceMode
+
+    let id: String
+    @Environment(AppModel.self) private var model
+    #if os(iOS)
+    @State private var keyboardUp = false
+    /// The toolbar is the Duo's vertical rail, detected as a trailing inset much larger than the leading one.
+    @State private var onRail = false
+    @State private var width: CGFloat = 1000
+    #endif
+    @Environment(\.listFillsWindow) private var listFillsWindow
+    @State private var photos: [PhotosPickerItem] = []
+    @State private var uploading = false
+    @State private var newTerminalName: String?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var session: TmuxSession? { model.session(id: id) }
+
+    /// Too little room for every button (the Duo's rail with the keyboard up, or a narrow
+    /// column beside the sidebar), so Files and Screen move into the ••• menu.
+    private var isToolbarCrowded: Bool {
+        #if os(iOS)
+        onRail ? keyboardUp : (!listFillsWindow && width < 520)
+        #else
+        false
+        #endif
+    }
+    /// Read only; `prepareWorkspace` creates the conversation.
+    private var conversation: Conversation? {
+        guard let session else { return nil }
+        return model.existingConversation(for: session)
+    }
+    /// Identifies what the terminal and conversation were made for: the tmux session's
+    /// creation time and agent, and whether its terminal is open, so any change rebuilds them.
+    private var workspaceKey: String {
+        "\(id)|\(session?.created.timeIntervalSince1970 ?? 0)|\(session?.agent.map { "\($0.kind)" } ?? "")|\(model.terminals.existing(id) == nil)"
+    }
+    private var transcriptBlocked: Bool { conversation?.blocked == true }
+    private var mode: Mode { model.mode(for: id) }
+    private var background: Color { mode == .terminal ? Theme.terminal : Theme.canvas }
+
+    var body: some View {
+        Group {
+            if let terminal = model.terminals.existing(id) {
+                content(terminal)
+            } else if session == nil {
+                EmptyState("Session ended", symbol: "rectangle.dashed") {
+                    EmptyStateButton(title: "New Session", symbol: "plus") { model.showNewSession = true }
+                }
+                .floatingChrome()
+            } else {
+                Color.clear
+            }
+        }
+        .onChange(of: workspaceKey, initial: true) { model.prepareWorkspace(id) }
+        .background(background.ignoresSafeArea())
+        #if os(iOS)
+        .containerBackground(background, for: .navigation)
+        #endif
+    }
+
+    /// In terminal mode the bar takes the terminal's color, since with nothing scrolling under it the system backs it with white.
+    @ViewBuilder private func content(_ terminal: TerminalSession) -> some View {
+        Group {
+            if mode == .conversation, let conversation {
+                ConversationView(conversation: conversation)
+                    .id(ObjectIdentifier(conversation))
+                    .transition(.opacity)
+            } else {
+                terminalView(terminal)
+                    .onAppear { terminal.start() }
+                    .transition(.opacity)
+            }
+        }
+            .animation(reduceMotion ? nil : Motion.gentle, value: model.files.topDocuments[id]?.id)
+        #if os(iOS)
+        .gesture(SessionSwipe(direction: .left) { step(terminal, 1) })
+        .gesture(SessionSwipe(direction: .right) { step(terminal, -1) })
+        #endif
+        .navigationTitle(terminal.sessionName)
+        .navigationSubtitle([terminal.host.name, model.session(id: id)?.branch].compactMap { $0 }.joined(separator: " · "))
+        #if os(iOS)
+        .navigationBarTitleDisplayMode(.inline)
+        #endif
+        .scrollEdgeEffectStyle(.soft, for: [.top, .bottom])
+        #if os(iOS)
+        .toolbarBackground(Theme.terminal, for: .navigationBar)
+        .toolbarBackgroundVisibility(mode == .terminal ? .visible : .hidden, for: .navigationBar)
+        #endif
+        .toolbar {
+            WorkspaceToolbar(id: id, terminal: terminal, isToolbarCrowded: isToolbarCrowded, transcriptBlocked: transcriptBlocked,
+                             photos: $photos, uploading: $uploading, newTerminalName: $newTerminalName)
+        }
+        .newTerminalAlert(name: $newTerminalName, id: id, terminal: terminal)
+        #if os(iOS)
+        .onGeometryChange(for: Bool.self) { $0.safeAreaInsets.trailing - $0.safeAreaInsets.leading > 40 } action: { onRail = $0 }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in keyboardUp = true }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in keyboardUp = false }
+        #endif
+        .onChange(of: model.files.topDocuments[id]?.id) { _, new in
+            if new != nil { _ = terminal.view.resignFirstResponder() }
+        }
+    }
+
+    private func terminalView(_ terminal: TerminalSession) -> some View {
+        TerminalHostView(terminal: terminal)
+            .scrollEdgeEffectHidden(true, for: .all)
+            .ignoresSafeArea(.container, edges: .bottom)
+            .overlay { statusOverlay(terminal) }
+            .overlay(alignment: .top) {
+                if terminal.justCopied {
+                    CopiedBadge()
+                        .padding(.top, Space.s)
+                        .transition(.opacity)
+                }
+            }
+            .animation(Motion.gentle, value: terminal.justCopied)
+    }
+
+    @ViewBuilder private func statusOverlay(_ terminal: TerminalSession) -> some View {
+        Group {
+            switch terminal.state {
+            case .connecting:
+                Loading(size: .small)
+                    .transition(.opacity)
+            case .live:
+                EmptyView()
+            case .ended(let error):
+                TerminalEndedCard(error: error, reconnect: { terminal.reconnect() })
+                    .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.96)))
+            }
+        }
+        .animation(Motion.gentle, value: terminal.state)
+    }
+
+    #if os(iOS)
+    private func step(_ terminal: TerminalSession, _ offset: Int) {
+        _ = terminal.view.resignFirstResponder()
+        UISelectionFeedbackGenerator().selectionChanged()
+        withAnimation(Motion.gentle) { model.selectSession(offset: offset) }
+    }
+    #endif
+}

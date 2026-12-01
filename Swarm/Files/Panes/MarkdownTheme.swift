@@ -1,0 +1,222 @@
+import SwiftUI
+import MarkdownUI
+
+extension MarkdownUI.Theme {
+    /// Markdown files in the files panel: the prose style at reading size, a size down on the Mac.
+    #if os(macOS)
+    @MainActor static let swarm: MarkdownUI.Theme = prose(body: 14, headings: 1, wideTables: false)
+    #else
+    @MainActor static let swarm: MarkdownUI.Theme = prose(body: 16, headings: 1, wideTables: false)
+    #endif
+
+    /// The app's Markdown typography for documents and replies, after the Desertant Obsidian theme.
+    /// Every space is in ems, so the theme keeps its proportions at any size.
+    /// `headings` scales how far headings grow past the body, smaller in a chat reply.
+    @MainActor static func prose(body: CGFloat, headings: CGFloat, wideTables: Bool) -> MarkdownUI.Theme {
+        func grow(_ size: CGFloat) -> CGFloat { 1 + (size - 1) * headings }
+        let link = Theme.adaptive(light: 0x1C525D, dark: 0x6CA4F8)
+        let rule = Color.primary.opacity(0.1)
+        let edge = Color.primary.opacity(0.07)
+
+        var theme = MarkdownUI.Theme()
+            .text {
+                ForegroundColor(.primary)
+                FontSize(body)
+            }
+            .code {
+                FontFamily(.custom(Theme.fontRegular))
+                FontSize(.em(0.88))
+                BackgroundColor(Theme.surface)
+            }
+            .strong { FontWeight(.semibold) }
+            .emphasis { FontStyle(.italic) }
+            .strikethrough { StrikethroughStyle(.single) }
+            .link { ForegroundColor(link) }
+            .paragraph { configuration in
+                configuration.label
+                    .fixedSize(horizontal: false, vertical: true)
+                    .relativeLineSpacing(.em(0.6))
+                    .markdownMargin(top: .em(0), bottom: .em(1.3))
+            }
+        theme = theme
+            .heading1 { configuration in
+                configuration.label
+                    .relativeLineSpacing(.em(0.08))
+                    .markdownMargin(top: .em(1.9), bottom: .em(0.75))
+                    .markdownTextStyle { FontWeight(.semibold); FontSize(.em(grow(1.6))); TextTracking(body * grow(1.6) * -0.018) }
+            }
+            .heading2 { configuration in
+                configuration.label
+                    .relativeLineSpacing(.em(0.1))
+                    .markdownMargin(top: .em(2.1), bottom: .em(0.65))
+                    .markdownTextStyle { FontWeight(.semibold); FontSize(.em(grow(1.3))); TextTracking(body * grow(1.3) * -0.01) }
+            }
+            .heading3 { configuration in
+                configuration.label
+                    .relativeLineSpacing(.em(0.15))
+                    .markdownMargin(top: .em(1.8), bottom: .em(0.55))
+                    .markdownTextStyle { FontWeight(.semibold); FontSize(.em(grow(1.1))); TextTracking(body * grow(1.1) * -0.004) }
+            }
+        theme = theme
+            .heading4 { configuration in
+                configuration.label
+                    .markdownMargin(top: .em(1.6), bottom: .em(0.45))
+                    .markdownTextStyle { FontWeight(.semibold) }
+            }
+            .heading5 { configuration in
+                configuration.label
+                    .markdownMargin(top: .em(1.1), bottom: .em(0.25))
+                    .markdownTextStyle {
+                        FontWeight(.semibold); FontSize(.em(0.9)); FontCapsVariant(.lowercaseSmallCaps)
+                        TextTracking(body * 0.065); ForegroundColor(.secondary)
+                    }
+            }
+            .heading6 { configuration in
+                configuration.label
+                    .markdownMargin(top: .em(1), bottom: .em(0.25))
+                    .markdownTextStyle {
+                        FontWeight(.semibold); FontSize(.em(0.85)); FontCapsVariant(.lowercaseSmallCaps)
+                        TextTracking(body * 0.075); ForegroundColor(Color.secondary.opacity(0.75))
+                    }
+            }
+        theme = theme
+            .list { configuration in
+                configuration.label
+                    .markdownMargin(top: .em(0.3), bottom: .em(1.3))
+            }
+            .listItem { configuration in
+                configuration.label
+                    .relativeLineSpacing(.em(0.55))
+                    .markdownMargin(top: .em(0.5))
+            }
+            .bulletedListMarker { configuration in
+                bullet(level: configuration.listLevel, body: body)
+            }
+            .numberedListMarker { configuration in
+                Text("\(configuration.itemNumber).")
+                    .monospacedDigit()
+                    .fontWeight(.medium)
+                    .foregroundStyle(.secondary)
+                    .relativeFrame(minWidth: .em(1.5), alignment: .trailing)
+                    .relativePadding(.trailing, length: .em(0.15))
+            }
+            .taskListMarker { configuration in
+                Image(systemName: configuration.isCompleted ? "checkmark.square.fill" : "square")
+                    .foregroundStyle(configuration.isCompleted ? AnyShapeStyle(Theme.accent) : AnyShapeStyle(.tertiary))
+                    .imageScale(.small)
+                    .relativeFrame(minWidth: .em(1.5), alignment: .trailing)
+                    .relativePadding(.trailing, length: .em(0.15))
+            }
+        theme = theme
+            .blockquote { configuration in
+                quote(configuration.label)
+            }
+        theme = theme
+            .codeBlock { configuration in
+                let language = configuration.language?.trimmingCharacters(in: .whitespaces) ?? ""
+                let hasLanguage = !language.isEmpty
+                VStack(alignment: .leading, spacing: 0) {
+                    if hasLanguage {
+                        Text(language.uppercased())
+                            .font(.system(size: (body * 0.66).rounded(), weight: .semibold))
+                            .tracking(body * 0.04)
+                            .foregroundStyle(.tertiary)
+                            .relativePadding(.horizontal, length: .em(1.2))
+                            .relativePadding(.top, length: .em(0.85))
+                    }
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        configuration.label
+                            .fixedSize(horizontal: false, vertical: true)
+                            .relativeLineSpacing(.em(0.45))
+                            .markdownTextStyle {
+                                FontFamily(.custom(Theme.fontRegular))
+                                FontSize(.em(0.84))
+                            }
+                            .relativePadding(.horizontal, length: .em(1.2))
+                            .relativePadding(.top, length: .em(hasLanguage ? 0.45 : 1))
+                            .relativePadding(.bottom, length: .em(1))
+                    }
+                }
+                .background(Theme.surface, in: RoundedRectangle(cornerRadius: Radius.s + 2, style: .continuous))
+                .overlay {
+                    RoundedRectangle(cornerRadius: Radius.s + 2, style: .continuous)
+                        .strokeBorder(edge, lineWidth: 0.5)
+                }
+                .copiesOnTap(configuration.content)
+                // Padding, not only a margin: inside a list item the margin under a block is dropped.
+                .relativePadding(.bottom, length: .em(0.8))
+                .markdownMargin(top: .em(1.3), bottom: .em(0.8))
+            }
+        theme = theme
+            .table { configuration in
+                Group {
+                    if wideTables {
+                        WideTable { styledTable(configuration.label, rule: rule) }
+                    } else {
+                        ScrollView(.horizontal, showsIndicators: false) { styledTable(configuration.label, rule: rule) }
+                            .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+                    }
+                }
+                .markdownMargin(top: .em(1.1), bottom: .em(1.6))
+            }
+            .tableCell { configuration in
+                CappedWidth(max: body * 17) {
+                    configuration.label
+                        .markdownTextStyle {
+                            if configuration.row == 0 { FontWeight(.semibold); FontSize(.em(0.9)) }
+                        }
+                        .relativeLineSpacing(.em(0.3))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .relativePadding(.vertical, length: .em(0.55))
+                .relativePadding(.horizontal, length: .em(0.8))
+            }
+        theme = theme
+            .thematicBreak {
+                Rectangle()
+                    .fill(rule)
+                    .frame(height: 1)
+                    .markdownMargin(top: .em(2), bottom: .em(2))
+            }
+            .image { configuration in
+                configuration.label
+                    .clipShape(RoundedRectangle(cornerRadius: Radius.s + 2, style: .continuous))
+                    .markdownMargin(top: .em(0.5), bottom: .em(1.2))
+            }
+        return theme
+    }
+
+    /// A dot in the accent at the top level, a ring below it, then a dash.
+    @MainActor @ViewBuilder private static func bullet(level: Int, body: CGFloat) -> some View {
+        let mark: Text = switch level {
+        case 1: Text("●").font(.system(size: body * 0.36)).foregroundColor(Color.secondary.opacity(0.7))
+        case 2: Text("○").font(.system(size: body * 0.42, weight: .bold)).foregroundColor(Color.secondary.opacity(0.55))
+        default: Text("–").foregroundColor(Color.secondary.opacity(0.6))
+        }
+        mark
+            .relativeFrame(minWidth: .em(1.5), alignment: .trailing)
+            .relativePadding(.trailing, length: .em(0.15))
+    }
+
+    /// An accent bar on a faint accent card, rounded on the right.
+    @MainActor private static func quote(_ label: some View) -> some View {
+        label
+            .relativeLineSpacing(.em(0.45))
+            .relativePadding(.vertical, length: .em(0.8))
+            .relativePadding(.horizontal, length: .em(1.2))
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.primary.opacity(0.03))
+            .overlay(alignment: .leading) { Color.primary.opacity(0.18).frame(width: 3) }
+            .clipShape(UnevenRoundedRectangle(bottomTrailingRadius: Radius.s + 2, topTrailingRadius: Radius.s + 2, style: .continuous))
+            .fixedSize(horizontal: false, vertical: true)
+            .markdownMargin(top: .em(1.4), bottom: .em(1.6))
+    }
+
+    /// Rules between rows only, and a tinted header row.
+    @MainActor private static func styledTable(_ label: some View, rule: Color) -> some View {
+        label
+            .fixedSize(horizontal: true, vertical: true)
+            .markdownTableBorderStyle(.init(.horizontalBorders, color: rule))
+            .markdownTableBackgroundStyle(.init { row, _ in row == 0 ? Theme.surface : Color.clear })
+    }
+}

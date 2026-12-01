@@ -1,0 +1,502 @@
+import SwiftUI
+import PhotosUI
+
+/// The reply card: a growing text field over a row of controls.
+/// Owns its draft so typing re-renders only this view, not the conversation.
+struct Composer: View {
+    let conversation: Conversation
+
+    @State private var draft = ""
+    @State private var attachments: [Attachment] = []
+    @State private var sendError: String?
+    @State private var hapticTrigger = 0
+    @State private var photos: [PhotosPickerItem] = []
+    @State private var showsImagePicker = false
+    @State private var showsCamera = false
+    @State private var focused = false
+    @State private var showsExpandedEditor = false
+
+    /// Long enough that the full-height editor helps.
+    private var worthExpanding: Bool {
+        draft.filter { $0 == "\n" }.count >= 2 || draft.count > 160
+    }
+
+    private let control = ChatStyle.control
+
+    /// Where the draft is kept per session, across switching and relaunching.
+    private var draftKey: String { DefaultsKey.draft(sessionID: conversation.session.id) }
+
+    /// A pasted or picked image, uploaded to the host when added.
+    /// Claude Code reads images from disk, so the message carries their paths.
+    struct Attachment: Identifiable, Equatable {
+        let id = UUID()
+        let image: PastedImage
+        var preview: PlatformImage? { image.preview }
+        var path: String?
+        var failed = false
+        var uploading: Bool { path == nil && !failed }
+
+        static func == (a: Self, b: Self) -> Bool { a.id == b.id && a.path == b.path && a.failed == b.failed }
+    }
+
+    private var isEmpty: Bool { draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    private var uploading: Bool { attachments.contains(where: \.uploading) }
+    private var uploadedPaths: [String] { attachments.compactMap(\.path) }
+    /// Claude Code's suggested next message, while nothing is typed.
+    private var suggestion: String? { isEmpty && uploadedPaths.isEmpty ? conversation.suggestion : nil }
+    private var placeholder: String { conversation.suggestion ?? replyPrompt }
+    private var replyPrompt: String { "Reply to \(conversation.agent.shortName)" }
+    private var canSend: Bool { !uploading && (!isEmpty || !uploadedPaths.isEmpty || suggestion != nil) }
+    /// The slash commands that match what's typed.
+    private var commandMatches: [SlashCommand] { SlashCommand.matches(draft, in: conversation.slashCommands) }
+
+    private func complete(_ command: SlashCommand) {
+        draft = "/\(command.name) "
+        focused = true
+    }
+
+    private var commandList: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(commandMatches) { command in
+                Button { complete(command) } label: {
+                    HStack(alignment: .firstTextBaseline, spacing: Space.m) {
+                        Text("/" + command.name)
+                            .font(.system(size: ChatStyle.bodySize - 2, weight: .semibold))
+                            .foregroundStyle(.primary)
+                            .lineLimit(1)
+                            .layoutPriority(1)
+                        Text(command.detail)
+                            .font(.system(size: ChatStyle.bodySize - 3))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.horizontal, Space.sm)
+                    .padding(.vertical, Space.s)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    private var showsStop: Bool { isEmpty && attachments.isEmpty && conversation.working }
+
+    /// One row (attach, text, mic, send) for the strip between a half-folded Duo's crease and the keyboard.
+    @Environment(\.composerSingleRow) private var compact
+
+    /// Return makes a new line; the button or Command-Return sends.
+    private var field: some View {
+        ComposerTextView(text: $draft, focused: $focused, placeholder: placeholder,
+                         font: .systemFont(ofSize: ChatStyle.bodySize - 1),
+                         onPasteImage: { image in add(image) },
+                         onSubmit: { if canSend { send() } },
+                         suggestion: suggestion,
+                         completion: commandMatches.first.map { "/\($0.name) " })
+            .frame(maxWidth: .infinity, alignment: .topLeading)
+    }
+
+    private var dictation: some View {
+        DictationButton(text: $draft, size: control)
+            .buttonStyle(.plain)
+            .foregroundStyle(.primary)
+            .background(ChatStyle.controlFill, in: Circle())
+    }
+
+    /// The glass is the card's background, not a container: content inside glass is drawn vibrant,
+    /// which washed typed text out on the Mac in light mode.
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.xs) {
+            if let sendError {
+                Text(sendError)
+                    .font(ChatStyle.font(.footnote))
+                    .foregroundStyle(Theme.attention)
+                    .padding(.horizontal, Space.sm)
+                    .padding(.top, Space.xs)
+                    .transition(.opacity)
+            }
+
+            if !commandMatches.isEmpty {
+                commandList
+                    .transition(.opacity.combined(with: .move(edge: .bottom)))
+            }
+
+            if !attachments.isEmpty {
+                attachmentStrip
+                    .transition(.opacity.combined(with: .move(edge: .bottom)))
+            }
+
+            if compact {
+                HStack(alignment: .bottom, spacing: Space.s) {
+                    attachButton
+                    field
+                        .padding(.vertical, Space.s)
+                        .frame(minHeight: control)
+                    dictation
+                    if showsStop { stopButton } else { sendButton }
+                }
+            } else {
+                field
+                    .padding(.horizontal, Space.sm)
+                    .padding(.top, Space.sm)
+                    .padding(.bottom, Space.xs)
+
+                HStack(spacing: Space.s) {
+                    attachButton
+                    Spacer(minLength: 0)
+                    dictation
+                    if showsStop { stopButton } else { sendButton }
+                }
+                .frame(height: control)
+            }
+        }
+        .padding(Space.s)
+        .overlay(alignment: .topTrailing) {
+            if worthExpanding {
+                Button { showsExpandedEditor = true } label: {
+                    Image(systemName: "arrow.up.left.and.arrow.down.right")
+                        .font(.system(size: ChatStyle.size(12), weight: .semibold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 30, height: 30)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .padding(Space.xs)
+                .accessibilityLabel("Expand")
+                .transition(.opacity)
+            }
+        }
+        .animation(Motion.quick, value: worthExpanding)
+        .animation(Motion.quick, value: commandMatches)
+        .onAppear {
+            if draft.isEmpty, let saved = UserDefaults.standard.string(forKey: draftKey) { draft = saved }
+        }
+        .onChange(of: draft.hasPrefix("/")) { _, typing in
+            if typing { conversation.refreshCommands() }
+        }
+        .onChange(of: conversation.replyWith?.id) { _, _ in
+            guard let material = conversation.replyWith else { return }
+            conversation.replyWith = nil
+            take(material)
+        }
+        .onChange(of: draft) { _, text in
+            if text.isEmpty { UserDefaults.standard.removeObject(forKey: draftKey) }
+            else { UserDefaults.standard.set(text, forKey: draftKey) }
+        }
+        .background {
+            Color.clear
+                .glassEffect(.regular.interactive(), in: .rect(cornerRadius: ChatStyle.cardRadius, style: .continuous))
+        }
+        .sheet(isPresented: $showsExpandedEditor) {
+            ExpandedEditor(draft: $draft, placeholder: replyPrompt, canSend: canSend,
+                           onPasteImage: { add($0) },
+                           onSend: { send(); showsExpandedEditor = false })
+                .leadingSheet()
+        }
+        .animation(Motion.quick, value: showsStop)
+        .animation(Motion.quick, value: sendError)
+        .animation(Motion.quick, value: attachments)
+        .sensoryFeedback(.impact(weight: .light), trigger: hapticTrigger)
+        .onChange(of: photos) { _, items in
+            guard !items.isEmpty else { return }
+            photos = []
+            Task { for item in items { await attach(item) } }
+        }
+    }
+
+    // MARK: - Attachments
+
+    private var attachmentStrip: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: Space.s) {
+                ForEach(attachments) { item in
+                    ZStack(alignment: .topTrailing) {
+                        Group {
+                            if let preview = item.preview {
+                                Image(platformImage: preview).resizable().scaledToFill()
+                            } else {
+                                Image(systemName: "photo").foregroundStyle(.secondary)
+                            }
+                        }
+                        .frame(width: 60, height: 60)
+                        .background(ChatStyle.controlFill)
+                        .clipShape(RoundedRectangle(cornerRadius: Radius.thumbnail, style: .continuous))
+                        #if os(iOS)
+                        .contentShape(RoundedRectangle(cornerRadius: Radius.thumbnail, style: .continuous))
+                        .onTapGesture {
+                            focused = false
+                            ImageMarkup.edit(item.image) { add($0, replacing: item.id) }
+                        }
+                        .accessibilityAddTraits(.isButton)
+                        .accessibilityLabel("Mark Up Image")
+                        #endif
+                        .overlay {
+                            if item.uploading {
+                                RoundedRectangle(cornerRadius: Radius.thumbnail, style: .continuous)
+                                    .fill(.black.opacity(0.25))
+                                ProgressView().controlSize(.small).tint(.white)
+                            } else if item.failed {
+                                RoundedRectangle(cornerRadius: Radius.thumbnail, style: .continuous)
+                                    .fill(.black.opacity(0.35))
+                                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.white)
+                            }
+                        }
+
+                        Button {
+                            attachments.removeAll { $0.id == item.id }
+                        } label: {
+                            Image(systemName: "xmark")
+                                .font(.system(size: ChatStyle.size(10), weight: .bold))
+                                .frame(width: 20, height: 20)
+                                .background(.regularMaterial, in: Circle())
+                        }
+                        .buttonStyle(.plain)
+                        .offset(x: 6, y: -6)
+                        .accessibilityLabel("Remove image")
+                    }
+                    .transition(.scale(scale: 0.8).combined(with: .opacity))
+                }
+            }
+            .padding(.top, Space.s)
+            .padding(.horizontal, Space.sm)
+        }
+    }
+
+    private func take(_ material: ReplyMaterial) {
+        switch material.kind {
+        case .quote(let text):
+            let quote = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                .components(separatedBy: "\n").map { "> " + $0 }.joined(separator: "\n")
+            draft = (draft.isEmpty ? "" : draft.trimmingCharacters(in: .newlines) + "\n\n") + quote + "\n\n"
+            focused = true
+        case .image(let data, let ext, let markUp):
+            let image = PastedImage(data: data, ext: ext, preview: PlatformImage(data: data))
+            #if os(iOS)
+            if markUp {
+                focused = false
+                ImageMarkup.edit(image) { add($0) }
+                return
+            }
+            #endif
+            add(image)
+        }
+    }
+
+    /// Shows the image at once and uploads it in the background.
+    /// With `replacing`, it takes that attachment's place (the same image, marked up).
+    private func add(_ image: PastedImage, replacing old: Attachment.ID? = nil) {
+        let item = Attachment(image: image)
+        if let old, let i = attachments.firstIndex(where: { $0.id == old }) {
+            attachments[i] = item
+        } else {
+            attachments.append(item)
+        }
+        sendError = nil
+        Task {
+            do {
+                let path = try await RemoteFiles.upload(image.data, ext: image.ext, on: conversation.host)
+                RemoteImageLoader.remember(image.data, at: path, on: conversation.host)
+                if let i = attachments.firstIndex(where: { $0.id == item.id }) { attachments[i].path = path }
+            } catch {
+                if let i = attachments.firstIndex(where: { $0.id == item.id }) { attachments[i].failed = true }
+                sendError = "Couldn't upload the image."
+            }
+        }
+    }
+
+    // MARK: - Controls
+
+    private var attachButton: some View {
+        #if os(iOS)
+        Menu {
+            Button("Choose Photos", systemImage: "photo.on.rectangle") { pick { showsImagePicker = true } }
+            if CameraPicker.available {
+                Button("Take Photo", systemImage: "camera") { pick { showsCamera = true } }
+            }
+        } label: {
+            attachLabel
+        }
+        .menuIndicator(.hidden)
+        .menuOrder(.fixed)
+        .buttonStyle(.plain)
+        .foregroundStyle(.primary)
+        .disabled(uploading)
+        .accessibilityLabel("Attach Image")
+        .photosPicker(isPresented: $showsImagePicker, selection: $photos, maxSelectionCount: 10,
+                      selectionBehavior: .ordered, matching: .images)
+        .fullScreenCover(isPresented: $showsCamera) {
+            CameraPicker { photo in
+                add(photo)
+                focused = true
+            }
+            .ignoresSafeArea()
+        }
+        #else
+        Button { showsImagePicker = true } label: { attachLabel }
+            .buttonStyle(.plain)
+            .foregroundStyle(.primary)
+            .disabled(uploading)
+            .accessibilityLabel("Attach Image")
+            .fileImporter(isPresented: $showsImagePicker, allowedContentTypes: [.image], allowsMultipleSelection: true) { result in
+                guard case .success(let urls) = result else { return }
+                for url in urls { attach(file: url) }
+            }
+        #endif
+    }
+
+    #if os(iOS)
+    /// Dismisses the keyboard first, since it covers the picker's Add button.
+    private func pick(_ open: () -> Void) {
+        focused = false
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        open()
+    }
+    #endif
+
+    private var attachLabel: some View {
+        ZStack {
+            Circle().fill(ChatStyle.controlFill)
+            if uploading {
+                ProgressView().controlSize(.small)
+            } else {
+                Image(systemName: "plus").font(.system(size: ChatStyle.size(19), weight: .regular))
+            }
+        }
+        .frame(width: control, height: control)
+        .contentShape(Circle())
+    }
+
+    private var sendButton: some View {
+        Button(action: send) {
+            ZStack {
+                Circle().fill(canSend ? Theme.send : ChatStyle.controlFill)
+                Image(systemName: "arrow.up")
+                    .font(.system(size: ChatStyle.size(18), weight: .semibold))
+                    .foregroundStyle(canSend ? Theme.onAccent : Color.secondary.opacity(0.55))
+            }
+            .frame(width: control, height: control)
+            .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!canSend)
+        .keyboardShortcut(.return, modifiers: .command)
+        .accessibilityLabel("Send")
+        .transition(.opacity)
+    }
+
+    private var stopButton: some View {
+        Button {
+            hapticTrigger += 1
+            Task { await conversation.interrupt() }
+        } label: {
+            ZStack {
+                Circle().fill(Theme.send)
+                RoundedRectangle(cornerRadius: 2.5, style: .continuous)
+                    .fill(Theme.onAccent)
+                    .frame(width: 13, height: 13)
+            }
+            .frame(width: control, height: control)
+            .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .keyboardShortcut(.escape, modifiers: [])
+        .accessibilityLabel("Stop")
+        .transition(.opacity)
+    }
+
+    // MARK: - Sending
+
+    /// Clears the field at once and sends behind it; the message shows in the conversation
+    /// while it goes. A failed send puts the text and images back.
+    private func send() {
+        guard canSend else { return }
+        let typed = isEmpty && uploadedPaths.isEmpty ? (suggestion ?? draft) : draft
+        let sent = attachments.filter { $0.path != nil }
+        let sentIDs = Set(sent.map(\.id))
+        let text = ([typed.trimmingCharacters(in: .whitespacesAndNewlines)] + uploadedPaths)
+            .filter { !$0.isEmpty }.joined(separator: " ")
+        hapticTrigger += 1
+        draft = ""
+        attachments.removeAll { sentIDs.contains($0.id) }
+        sendError = nil
+        Task {
+            do {
+                try await conversation.send(text)
+            } catch {
+                draft = draft.isEmpty ? typed : typed + " " + draft
+                attachments.insert(contentsOf: sent.filter { s in !attachments.contains { $0.id == s.id } }, at: 0)
+                sendError = "Couldn't send. Your message is back in the field."
+            }
+        }
+    }
+
+    #if os(macOS)
+    private func attach(file url: URL) {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        guard let data = try? Data(contentsOf: url), let preview = PlatformImage(data: data) else {
+            sendError = "Couldn't read that image."
+            return
+        }
+        add(PastedImage(data: data, ext: url.pathExtension.isEmpty ? "png" : url.pathExtension.lowercased(), preview: preview))
+        focused = true
+    }
+    #endif
+
+    private func attach(_ item: PhotosPickerItem) async {
+        guard let data = try? await item.loadTransferable(type: Data.self) else {
+            sendError = "Couldn't read that image."
+            return
+        }
+        let ext = item.supportedContentTypes.first?.preferredFilenameExtension ?? "jpg"
+        add(PastedImage(data: data, ext: ext, preview: PlatformImage(data: data)))
+        focused = true
+    }
+}
+
+/// The draft at full height for long messages, with Done to fold it back and Send.
+private struct ExpandedEditor: View {
+    @Binding var draft: String
+    let placeholder: String
+    let canSend: Bool
+    let onPasteImage: (PastedImage) -> Void
+    let onSend: () -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var focused = true
+
+    var body: some View {
+        NavigationStack {
+            ComposerTextView(text: $draft, focused: $focused, placeholder: placeholder,
+                             font: .systemFont(ofSize: ChatStyle.bodySize),
+                             fillsHeight: true, onPasteImage: onPasteImage,
+                             onSubmit: { if canSend { onSend(); dismiss() } })
+                .padding(.horizontal, Space.gutter)
+                .padding(.top, Space.m)
+                .background(Theme.canvas.ignoresSafeArea())
+                .navigationTitle("Message")
+                #if os(iOS)
+                .navigationBarTitleDisplayMode(.inline)
+                #endif
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Done") { dismiss() }
+                    }
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Send", action: onSend)
+                            .disabled(!canSend)
+                            .keyboardShortcut(.return, modifiers: .command)
+                    }
+                }
+        }
+        #if os(iOS)
+        .presentationDetents([.large])
+        #else
+        .frame(minWidth: 560, minHeight: 420)
+        #endif
+    }
+}
+
+extension EnvironmentValues {
+    /// Lays the composer out as one row, for a tight strip.
+    @Entry var composerSingleRow = false
+}

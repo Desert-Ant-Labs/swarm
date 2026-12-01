@@ -1,0 +1,45 @@
+import SwiftUI
+import MarkdownUI
+
+extension MarkdownUI.Theme {
+    /// Markdown for replies: the shared prose style a size under documents, with wide
+    /// tables spreading past the reading column. Built once per text zoom.
+    @MainActor static var chat: MarkdownUI.Theme {
+        let factor = TextZoom.shared.factor
+        if let theme = chatThemes[factor] { return theme }
+        let theme = prose(body: ChatStyle.bodySize, headings: 0.55, wideTables: true)
+        chatThemes[factor] = theme
+        return theme
+    }
+
+    @MainActor private static var chatThemes: [CGFloat: MarkdownUI.Theme] = [:]
+}
+
+extension EnvironmentValues {
+    /// How far past each side of the reading column the window has room, for wide tables to spread into.
+    @Entry var chatOverhang: CGFloat = 0
+}
+
+/// A table at its natural width: at the column's left edge when it fits, else centered in the
+/// room beside the column, scrolling sideways past the window's margins.
+struct WideTable<Content: View>: View {
+    @ViewBuilder var content: Content
+    @Environment(\.chatOverhang) private var overhang
+    @State private var natural: CGFloat = 0
+    @State private var column: CGFloat = 0
+
+    var body: some View {
+        let full = column + overhang * 2
+        let lead = natural <= column ? overhang : max((full - natural) / 2, 0)
+        ScrollView(.horizontal, showsIndicators: false) {
+            content
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { natural = $0 }
+                .padding(.leading, lead)
+                .padding(.trailing, natural <= column ? overhang : lead)
+        }
+        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+        .padding(.horizontal, -overhang)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { column = $0 }
+    }
+}
