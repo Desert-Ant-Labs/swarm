@@ -10,14 +10,23 @@ enum CodeHighlighter {
         var blockComment: (String, String)?
         /// Backticks delimit strings too (JS templates, Go raw strings, shell).
         var backtickStrings = false
+        /// Markup: tags and attributes, with CSS and JavaScript inside <style> and <script>.
+        var isMarkup = false
+        /// CSS: a name before a colon is a property.
+        var isCSS = false
     }
 
 
-    static let keyword = Theme.adaptive(light: 0x8A3FA0, dark: 0xD291E4)
-    static let string = Theme.adaptive(light: 0x3F6F5A, dark: 0x9CC7A8)
-    static let comment = Theme.adaptive(light: 0x8A8D90, dark: 0x6E747B)
-    static let number = Theme.adaptive(light: 0xB4532A, dark: 0xE8946B)
-    static let type = Theme.adaptive(light: 0x1C525D, dark: 0x8CC2CD)
+    // Close to Xcode's default themes, which most code on these machines is read in.
+    static let keyword = Theme.adaptive(light: 0x9B2393, dark: 0xFC5FA3)
+    static let string = Theme.adaptive(light: 0xC41A16, dark: 0xFC6A5D)
+    static let comment = Theme.adaptive(light: 0x6C7986, dark: 0x7F8C98)
+    static let number = Theme.adaptive(light: 0x1C00CF, dark: 0xD0BF69)
+    static let type = Theme.adaptive(light: 0x0B4F79, dark: 0x5DD8FF)
+    static let call = Theme.adaptive(light: 0x326D74, dark: 0x67B7A4)
+    static let tag = Theme.adaptive(light: 0x0E0EFF, dark: 0x6BDFFF)
+    static let attribute = Theme.adaptive(light: 0x815F03, dark: 0xD0A8FF)
+    static let punctuation = Theme.adaptive(light: 0x8A8D90, dark: 0x8A8F96)
 
 
     static func language(for name: String?) -> Language? {
@@ -78,8 +87,8 @@ enum CodeHighlighter {
         "toml": Language(keywords: words("true false"), lineComment: ["#", ";"], blockComment: nil),
         "sql": Language(keywords: words("select from where and or not insert into values update set delete create table index view drop alter add primary key foreign references join left right inner outer on group by order having limit offset as distinct null is in like between union all case when then else end SELECT FROM WHERE AND OR NOT INSERT INTO VALUES UPDATE SET DELETE CREATE TABLE INDEX DROP ALTER JOIN LEFT INNER ON GROUP BY ORDER HAVING LIMIT AS DISTINCT NULL IS IN LIKE UNION CASE WHEN THEN ELSE END"),
                         lineComment: ["--"], blockComment: cLike.blockComment),
-        "html": Language(keywords: [], lineComment: [], blockComment: ("<!--", "-->")),
-        "css": Language(keywords: words("important media import from to"), lineComment: [], blockComment: cLike.blockComment),
+        "html": Language(keywords: [], lineComment: [], blockComment: ("<!--", "-->"), isMarkup: true),
+        "css": Language(keywords: words("important media import from to root hover focus active before after not is where has"), lineComment: [], blockComment: cLike.blockComment, isCSS: true),
         "lua": Language(keywords: words("local function end if then else elseif for in do while repeat until return break nil true false and or not"),
                         lineComment: ["--"], blockComment: nil),
         "php": Language(keywords: words("function class public private protected static return if else elseif foreach for while echo new null true false use namespace"),
@@ -95,7 +104,8 @@ enum CodeHighlighter {
         guard code.utf8.count < 200_000 else { return out }
         if isDiff { colorDiff(&out, code); return out }
         guard let language else { return out }
-        for (range, color) in tokens(code, language) {
+        let found = language.isMarkup ? markupTokens(code[...]) : tokens(code[...], language)
+        for (range, color) in found {
             guard let lower = AttributedString.Index(range.lowerBound, within: out),
                   let upper = AttributedString.Index(range.upperBound, within: out) else { continue }
             out[lower..<upper].foregroundColor = color
@@ -119,7 +129,7 @@ enum CodeHighlighter {
 
     /// A `#` comment starts only at a word boundary, and an apostrophe inside a word
     /// doesn't start a string.
-    private static func tokens(_ code: String, _ lang: Language) -> [(Range<String.Index>, Color)] {
+    private static func tokens(_ code: Substring, _ lang: Language) -> [(Range<String.Index>, Color)] {
         var found: [(Range<String.Index>, Color)] = []
         var i = code.startIndex
         let end = code.endIndex
@@ -157,16 +167,79 @@ enum CodeHighlighter {
             }
             if c.isLetter || c == "_" || c == "@" || c == "#" {
                 var j = code.index(after: i)
-                while j < end, code[j].isLetter || code[j].isNumber || code[j] == "_" { j = code.index(after: j) }
+                while j < end, code[j].isLetter || code[j].isNumber || code[j] == "_" || (lang.isCSS && code[j] == "-") { j = code.index(after: j) }
                 let word = String(code[i..<j])
+                var after = j
+                while after < end, code[after] == " " || code[after] == "\t" { after = code.index(after: after) }
+                let next = after < end ? code[after] : " "
                 if lang.keywords.contains(word) {
                     found.append((i..<j, keyword))
+                } else if lang.isCSS, next == ":" {
+                    found.append((i..<j, attribute))
                 } else if let first = word.first, first.isUppercase, word.count > 1, !lang.keywords.isEmpty {
                     found.append((i..<j, type))
+                } else if next == "(", !lang.keywords.isEmpty {
+                    found.append((i..<j, call))
                 }
                 i = j; continue
             }
             i = code.index(after: i)
+        }
+        return found
+    }
+}
+
+extension CodeHighlighter {
+    /// HTML and XML: comments, tag names, attribute names and values, the angle brackets
+    /// quieter, and what's inside <style> and <script> as CSS and JavaScript.
+    fileprivate static func markupTokens(_ code: Substring) -> [(Range<String.Index>, Color)] {
+        var found: [(Range<String.Index>, Color)] = []
+        var i = code.startIndex
+        let end = code.endIndex
+        func isName(_ c: Character) -> Bool { c.isLetter || c.isNumber || c == "-" || c == ":" || c == "_" || c == "." }
+        while i < end {
+            if code[i...].hasPrefix("<!--") {
+                let stop = code.range(of: "-->", range: i..<end)?.upperBound ?? end
+                found.append((i..<stop, comment)); i = stop; continue
+            }
+            guard code[i] == "<" else { i = code.index(after: i); continue }
+            var j = code.index(after: i)
+            if j < end, code[j] == "/" || code[j] == "!" || code[j] == "?" { j = code.index(after: j) }
+            let nameStart = j
+            while j < end, isName(code[j]) { j = code.index(after: j) }
+            guard j > nameStart else { i = code.index(after: i); continue }
+            found.append((i..<nameStart, punctuation))
+            found.append((nameStart..<j, tag))
+            let name = code[nameStart..<j].lowercased()
+            let closing = code[code.index(after: i)] == "/"
+            // Attributes until the tag ends.
+            while j < end, code[j] != ">" {
+                let c = code[j]
+                if c == "\"" || c == "'" {
+                    let close = code[code.index(after: j)...].firstIndex(of: c) ?? end
+                    let stop = close < end ? code.index(after: close) : end
+                    found.append((j..<stop, string)); j = stop; continue
+                }
+                if isName(c) {
+                    var k = j
+                    while k < end, isName(code[k]) { k = code.index(after: k) }
+                    found.append((j..<k, attribute)); j = k; continue
+                }
+                if c == "=" || c == "/" { found.append((j..<code.index(after: j), punctuation)) }
+                j = code.index(after: j)
+            }
+            guard j < end else { break }
+            let tagEnd = code.index(after: j)
+            found.append((j..<tagEnd, punctuation))
+            i = tagEnd
+            // A style or script body in its own language, up to its closing tag.
+            if !closing, name == "style" || name == "script" {
+                let stop = code.range(of: "</\(name)", options: .caseInsensitive, range: i..<end)?.lowerBound ?? end
+                if let inner = languages[name == "style" ? "css" : "js"] {
+                    found += tokens(code[i..<stop], inner)
+                }
+                i = stop
+            }
         }
         return found
     }
