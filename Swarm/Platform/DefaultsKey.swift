@@ -44,6 +44,9 @@ enum DefaultsKey {
     /// Unused; removed on launch.
     static let legacyFontSize = "pref.fontSize"
 
+    /// Scan drafts for personal data before they go to an agent.
+    static let checkPersonalData = "privacy.checkPersonalData"
+
     static let filesShowHidden = "files.showHidden"
     static func fileWrap(ext: String) -> String { "files.wrap." + ext }
     static let panelWidths = "panel.widths"

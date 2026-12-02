@@ -1,5 +1,6 @@
 import SwiftUI
 import PhotosUI
+import Redact
 
 /// The reply card: a growing text field over a row of controls.
 /// Owns its draft so typing re-renders only this view, not the conversation.
@@ -15,6 +16,12 @@ struct Composer: View {
     @State private var showsCamera = false
     @State private var focused = false
     @State private var showsExpandedEditor = false
+    @AppStorage(DefaultsKey.checkPersonalData) private var checksPersonalData = true
+    /// Personal data in the draft, from the last scan, and the text that scan read.
+    @State private var personalData: Redaction?
+    @State private var scannedText = ""
+    /// The draft before its personal data was replaced, to put back while it's unchanged.
+    @State private var replaced: (original: String, redacted: String, found: Redaction)?
 
     /// Long enough that the full-height editor helps.
     private var worthExpanding: Bool {
@@ -92,8 +99,42 @@ struct Composer: View {
                          onPasteImage: { image in add(image) },
                          onSubmit: { if canSend { send() } },
                          suggestion: suggestion,
-                         completion: commandMatches.first.map { "/\($0.name) " })
+                         completion: commandMatches.first.map { "/\($0.name) " },
+                         marks: personalDataMarks,
+                         markColor: personalDataColor)
             .frame(maxWidth: .infinity, alignment: .topLeading)
+    }
+
+    private var isReplaced: Bool { replaced.map { $0.redacted == draft } ?? false }
+
+    @ViewBuilder private var personalDataButton: some View {
+        if checksPersonalData, let found = isReplaced ? replaced?.found : personalData {
+            PersonalDataButton(found: found, redacted: isReplaced, size: control, toggle: togglePersonalData)
+        }
+    }
+
+    /// Placeholders into the draft for what was found, or the original back.
+    private func togglePersonalData() {
+        withAnimation(Motion.quick) {
+            if let replaced, isReplaced {
+                draft = replaced.original
+                self.replaced = nil
+            } else if let personalData, scannedText == draft {
+                let redacted = PersonalData.redacted(personalData, in: draft)
+                replaced = (draft, redacted, personalData)
+                draft = redacted
+            }
+        }
+    }
+
+    /// The found items, marked in the field while the draft is the text that was scanned.
+    private var personalDataMarks: [NSRange] {
+        guard checksPersonalData, !isReplaced, let personalData, scannedText == draft else { return [] }
+        return PersonalData.ranges(personalData, in: draft)
+    }
+
+    private var personalDataColor: PlatformColor {
+        personalData.map(PersonalData.isSensitive) == true ? PersonalData.dangerColor : PersonalData.cautionColor
     }
 
     private var dictation: some View {
@@ -132,6 +173,7 @@ struct Composer: View {
                     field
                         .padding(.vertical, Space.s)
                         .frame(minHeight: control)
+                    personalDataButton
                     dictation
                     if showsStop { stopButton } else { sendButton }
                 }
@@ -144,6 +186,7 @@ struct Composer: View {
                 HStack(spacing: Space.s) {
                     attachButton
                     Spacer(minLength: 0)
+                    personalDataButton
                     dictation
                     if showsStop { stopButton } else { sendButton }
                 }
@@ -167,6 +210,19 @@ struct Composer: View {
             }
         }
         .animation(Motion.quick, value: worthExpanding)
+        .animation(Motion.quick, value: personalData?.redactedText)
+        // A pause after typing first, so the model runs once per pause, not once per key.
+        .task(id: checksPersonalData ? draft : "") {
+            if let replaced, replaced.redacted != draft { self.replaced = nil }
+            guard checksPersonalData, !isEmpty else { personalData = nil; return }
+            try? await Task.sleep(for: .milliseconds(500))
+            guard !Task.isCancelled else { return }
+            let text = draft
+            let found = await PersonalData.scan(text)
+            guard !Task.isCancelled else { return }
+            personalData = found
+            scannedText = text
+        }
         .animation(Motion.quick, value: commandMatches)
         .onAppear {
             if draft.isEmpty, let saved = UserDefaults.standard.string(forKey: draftKey) { draft = saved }
@@ -451,6 +507,8 @@ struct Composer: View {
         let text = ([typed.trimmingCharacters(in: .whitespacesAndNewlines)] + uploadedPaths)
             .filter { !$0.isEmpty }.joined(separator: " ")
         hapticTrigger += 1
+        replaced = nil
+        personalData = nil
         draft = ""
         // Written to disk now: a relaunch right after sending brought the sent text back.
         UserDefaults.standard.removeObject(forKey: draftKey)

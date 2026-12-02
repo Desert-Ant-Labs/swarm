@@ -19,7 +19,8 @@ packages:
   DesertAntUI:
     url: https://github.com/Desert-Ant-Labs/desert-ant-swift.git
     exactVersion: 2.1.3
-  # Voz, on-device speech to text for dictation. No MLX trait: Voz runs on Core ML.
+  # Voz, on-device speech to text for dictation, and Redact, which finds personal data in a
+  # draft. No MLX trait: both run on Core ML.
   DesertAntCore:
     url: https://github.com/Desert-Ant-Labs/desert-ant-core.git
     exactVersion: 6.0.0
@@ -70,6 +71,8 @@ targets:
       - package: DesertAntUI
       - package: DesertAntCore
         product: Voz
+      - package: DesertAntCore
+        product: Redact
       - package: swift-crypto
         product: Crypto
       - package: swift-nio
@@ -147,6 +150,8 @@ targets:
       - package: DesertAntUI
       - package: DesertAntCore
         product: Voz
+      - package: DesertAntCore
+        product: Redact
       - package: swift-crypto
         product: Crypto
       - package: swift-nio

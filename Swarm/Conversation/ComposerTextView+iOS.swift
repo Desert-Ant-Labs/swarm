@@ -18,9 +18,15 @@ struct ComposerTextView: UIViewRepresentable {
     var suggestion: String? = nil
     /// The text Tab completes the draft to: the first matching slash command.
     var completion: String? = nil
+    /// Ranges to mark, such as personal data, and their color.
+    var marks: [NSRange] = []
+    var markColor: UIColor = .systemYellow
 
     fileprivate func highlight(_ view: UITextView) {
         MarkdownHighlighter.apply(to: view.textStorage, font: font, color: .label, dim: .tertiaryLabel)
+        for range in marks where NSMaxRange(range) <= view.textStorage.length {
+            view.textStorage.addAttribute(.backgroundColor, value: markColor.withAlphaComponent(0.3), range: range)
+        }
         view.typingAttributes = [.font: font, .foregroundColor: UIColor.label]
     }
 
@@ -61,6 +67,10 @@ struct ComposerTextView: UIViewRepresentable {
             view.text = text
             view.updatePlaceholder()
             highlight(view)
+            context.coordinator.marks = marks
+        } else if context.coordinator.marks != marks {
+            context.coordinator.marks = marks
+            highlight(view)
         }
         if focused, !view.isFirstResponder, view.window != nil {
             DispatchQueue.main.async { view.becomeFirstResponder() }
@@ -93,6 +103,7 @@ struct ComposerTextView: UIViewRepresentable {
 
     final class Coordinator: NSObject, UITextViewDelegate {
         var parent: ComposerTextView
+        var marks: [NSRange] = []
         init(_ parent: ComposerTextView) { self.parent = parent }
 
         /// Restyling relays out the text, so it scrolls back to the cursor, or typing past a

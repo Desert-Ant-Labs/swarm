@@ -61,6 +61,7 @@ struct SwarmMacApp: App {
             SwarmCommands(model: model)
             AppearanceCommands()
             TextZoomCommands()
+            PersonalDataCommands()
             CommandGroup(after: .windowList) {
                 Button("Pinned") { model.showPinned = true }
                     .keyboardShortcut("p", modifiers: [.command, .shift])

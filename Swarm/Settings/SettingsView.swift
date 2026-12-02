@@ -25,6 +25,16 @@ struct GeneralRows: View {
         #if os(macOS)
         EditorPicker()
         #endif
+        PersonalDataToggle()
+    }
+}
+
+/// Scans drafts for personal data on the device, with a shield beside the mic when it finds any.
+private struct PersonalDataToggle: View {
+    @AppStorage(DefaultsKey.checkPersonalData) private var on = true
+
+    var body: some View {
+        Toggle("Check for Personal Data", isOn: $on)
     }
 }
 

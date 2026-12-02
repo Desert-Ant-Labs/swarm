@@ -11,7 +11,10 @@ struct SwarmApp: App {
                 .tint(Theme.accent)
                 .appAppearance()
         }
-        .commands { SwarmCommands(model: model) }
+        .commands {
+            SwarmCommands(model: model)
+            PersonalDataCommands()
+        }
         .backgroundTask(.appRefresh(BackgroundRefresh.id)) { await model.backgroundRefresh() }
         FileWindowScene(model: model)
     }

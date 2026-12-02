@@ -17,6 +17,9 @@ struct ComposerTextView: NSViewRepresentable {
     var suggestion: String? = nil
     /// The text Tab completes the draft to: the first matching slash command.
     var completion: String? = nil
+    /// Ranges to mark, such as personal data, and their color.
+    var marks: [NSRange] = []
+    var markColor: NSColor = .systemYellow
     /// The app's light or dark mode. SwiftUI's color scheme inside Liquid Glass follows what's behind the glass.
     static var isDark: Bool {
         NSApp.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
@@ -42,6 +45,9 @@ struct ComposerTextView: NSViewRepresentable {
         view.textColor = c.text
         (view as? ComposerNSTextView)?.placeholderColor = c.dim
         MarkdownHighlighter.apply(to: storage, font: font, color: c.text, dim: c.dim)
+        for range in marks where NSMaxRange(range) <= storage.length {
+            storage.addAttribute(.backgroundColor, value: markColor.withAlphaComponent(0.3), range: range)
+        }
         view.typingAttributes = [.font: font, .foregroundColor: c.text]
     }
 
@@ -89,8 +95,9 @@ struct ComposerTextView: NSViewRepresentable {
         view.suggestion = suggestion
         view.completion = completion
         if view.font != font { view.font = font }
-        if view.string != text || context.coordinator.dark != Self.isDark {
+        if view.string != text || context.coordinator.dark != Self.isDark || context.coordinator.marks != marks {
             context.coordinator.dark = Self.isDark
+            context.coordinator.marks = marks
             if view.string != text { view.string = text }
             highlight(view)
             view.needsDisplay = true
@@ -138,6 +145,7 @@ struct ComposerTextView: NSViewRepresentable {
     final class Coordinator: NSObject, NSTextViewDelegate {
         var parent: ComposerTextView
         var dark: Bool?
+        var marks: [NSRange] = []
         weak var view: NSTextView?
         private var watch: NSKeyValueObservation?
         init(_ parent: ComposerTextView) {
