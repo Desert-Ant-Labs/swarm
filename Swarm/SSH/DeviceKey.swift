@@ -36,7 +36,7 @@ enum DeviceKey {
         return parts.count > 1 ? String(parts[1]) : ""
     }
 
-    /// The public key with its name, as it goes in `authorized_keys`: `… swarm 2026-12-01 Paul's iPhone`.
+    /// The public key with its name, as it goes in `authorized_keys`: `… swarm 2026-12-01 Sam's iPhone`.
     @MainActor static func publicLine() throws -> String {
         try publicKey() + " " + AccessLine.comment(date: createdDay, name: deviceName)
     }
@@ -62,7 +62,7 @@ enum DeviceKey {
         return day
     }
 
-    /// "Paul's MacBook Pro" on a Mac; on iPhone and iPad, which don't share their names,
+    /// "Sam's MacBook Pro" on a Mac; on iPhone and iPad, which don't share their names,
     /// the owner's name the Mac saved in iCloud Keychain and the kind of device.
     @MainActor static var deviceName: String {
         #if os(macOS)
@@ -167,7 +167,7 @@ enum AccessLine {
         var blob: String
         var comment: String
         var isSwarm: Bool { comment.hasPrefix("swarm ") }
-        /// "Paul's iPhone" from "swarm 2026-12-01 Paul's iPhone".
+        /// "Sam's iPhone" from "swarm 2026-12-01 Sam's iPhone".
         var name: String {
             guard isSwarm else { return comment.isEmpty ? type : comment }
             let rest = comment.dropFirst("swarm ".count)

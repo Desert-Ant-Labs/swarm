@@ -25,7 +25,7 @@ final class DeviceAccess {
     struct Request: Identifiable, Hashable {
         var id: String { blob }
         let blob: String
-        /// `ecdsa-sha2-nistp256 AAAA… swarm 2026-12-01 Paul's iPad`.
+        /// `ecdsa-sha2-nistp256 AAAA… swarm 2026-12-01 Sam's iPad`.
         let line: String
         var name: String { AccessLine.parse(line).first?.name ?? "A device" }
         /// The key's SHA256 fingerprint, as `ssh-keygen -l` shows it.
