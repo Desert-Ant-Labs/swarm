@@ -29,6 +29,8 @@ struct FileBrowser: View {
     @State private var filtering = false
     /// Files in folders below whose names match the search, by path.
     @State private var found: [String] = []
+    /// Files here and below whose contents match, with the first matching line.
+    @State private var contentHits: [RemoteFiles.ContentHit] = []
     @State private var searchingBelow = false
     #if os(macOS)
     @FocusState private var searchFocused: Bool
@@ -41,7 +43,7 @@ struct FileBrowser: View {
 
     var body: some View {
         List {
-            if path != "/" {
+            if path != "/", query.isEmpty {
                 Button { onUp(parent) } label: { upRow }
                     .buttonStyle(.plain)
                     .listRowBackground(Color.clear)
@@ -87,6 +89,18 @@ struct FileBrowser: View {
                 } header: {
                     if !below.isEmpty || searchingBelow {
                         Text("In folders below").font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
+                    }
+                }
+                if !contentHits.isEmpty {
+                    Section {
+                        ForEach(contentHits, id: \.self) { hit in
+                            Button { onOpen(hit.path) } label: { contentRow(hit) }
+                                .buttonStyle(.plain)
+                                .listRowBackground(Color.clear)
+                                .listRowSeparator(.hidden)
+                        }
+                    } header: {
+                        Text("In file contents").font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
                     }
                 }
             }
@@ -152,6 +166,9 @@ struct FileBrowser: View {
         #endif
         .refreshable { await load() }
         .task(id: path) { await load() }
+        #if DEBUG
+        .onAppear { if let q = DebugFlag.fileSearch.value { filtering = true; query = q } }
+        #endif
     }
 
     private func startSearch() {
@@ -200,13 +217,20 @@ struct FileBrowser: View {
     }
 
     private func searchBelow() async {
-        guard searchesBelow else { found = []; searchingBelow = false; return }
+        guard searchesBelow else { found = []; contentHits = []; searchingBelow = false; return }
         searchingBelow = true
-        try? await Task.sleep(for: .milliseconds(250))
+        try? await Task.sleep(for: .milliseconds(300))
         guard !Task.isCancelled else { return }
         let q = query.trimmingCharacters(in: .whitespaces)
-        let paths = (try? await RemoteFiles.search(q, under: path, on: host)) ?? []
+        async let names = RemoteFiles.search(q, under: path, on: host)
+        async let contents = RemoteFiles.searchContents(q, under: path, on: host)
+        let paths = (try? await names) ?? []
+        let hits = (try? await contents) ?? []
         guard !Task.isCancelled else { return }
+        contentHits = hits.sorted { a, b in
+            let ad = a.path.filter { $0 == "/" }.count, bd = b.path.filter { $0 == "/" }.count
+            return ad != bd ? ad < bd : a.path.localizedStandardCompare(b.path) == .orderedAscending
+        }
         // Names that start with the search first, then shallower paths.
         found = paths.sorted { a, b in
             let an = (a as NSString).lastPathComponent.lowercased().hasPrefix(q.lowercased())
@@ -217,6 +241,44 @@ struct FileBrowser: View {
             return a.localizedStandardCompare(b) == .orderedAscending
         }
         searchingBelow = false
+    }
+
+    /// A file whose contents match: its name and folder from here, and the line that matched.
+    private func contentRow(_ hit: RemoteFiles.ContentHit) -> some View {
+        let base = path.hasSuffix("/") ? path : path + "/"
+        let relative = String(hit.path.dropFirst(base.count))
+        let folder = (relative as NSString).deletingLastPathComponent
+        let entry = RemoteEntry(name: (hit.path as NSString).lastPathComponent, path: hit.path, isDirectory: false, size: 0, modified: nil)
+        return HStack(alignment: .firstTextBaseline, spacing: Space.m) {
+            Image(systemName: icon(entry))
+                .foregroundStyle(iconColor(entry))
+                .frame(width: 22)
+            VStack(alignment: .leading, spacing: Space.xxs) {
+                HStack(spacing: Space.xs) {
+                    Text(entry.name).mono(Self.nameSize).lineLimit(1)
+                    if !folder.isEmpty {
+                        Text(folder).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.head)
+                    }
+                }
+                Text(highlighted(hit.text))
+                    .mono(Self.nameSize - 3)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.vertical, Space.xxs)
+        .contentShape(Rectangle())
+    }
+
+    /// The line with the search in it marked.
+    private func highlighted(_ line: String) -> AttributedString {
+        var text = AttributedString(line)
+        let q = query.trimmingCharacters(in: .whitespaces)
+        if !q.isEmpty, let range = text.range(of: q, options: .caseInsensitive) {
+            text[range].foregroundColor = Theme.accent
+        }
+        return text
     }
 
     /// A match below: its name, and its folder from here.
@@ -302,7 +364,7 @@ struct FileBrowser: View {
             } else if let error {
                 LoadFailedState(name: "this folder", symbol: "folder.badge.questionmark", error: error) { await load() }
             } else if !loading && visible.isEmpty && !query.isEmpty {
-                if !searchingBelow && below.isEmpty { ContentUnavailableView.search(text: query) }
+                if !searchingBelow && below.isEmpty && contentHits.isEmpty { EmptyState.search(query) }
             } else if !loading && visible.isEmpty {
                 EmptyState("Empty folder", symbol: "folder")
             }

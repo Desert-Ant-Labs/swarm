@@ -25,6 +25,8 @@ enum DebugFlag: String, CaseIterable {
     case fileMiddle = "SWARM_FILE_MIDDLE"
     /// "text": types it into the composer and focuses it; "expand:text" opens the expanded editor. With hide keyboard, unfocuses it after.
     case draft = "SWARM_DRAFT"
+    /// "text": opens the files panel's search with it.
+    case fileSearch = "SWARM_FILE_SEARCH"
     /// Made-up sessions and a conversation for screenshots, with no SSH (see DemoMode).
     case demo = "SWARM_DEMO"
     /// With demo: the chat ends with answered questions and a question card open.

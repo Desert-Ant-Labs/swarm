@@ -187,6 +187,34 @@ enum RemoteFiles {
         return out.split(separator: "\n").map { base + $0 }
     }
 
+    /// A file whose contents match a search: the first matching line, trimmed.
+    struct ContentHit: Hashable {
+        let path: String
+        let line: Int
+        let text: String
+    }
+
+    /// Files under `folder` containing `query`, ignoring case, at most one line each. Ripgrep
+    /// where the host has it, which skips binaries and what .gitignore does; otherwise grep.
+    static func searchContents(_ query: String, under folder: String, on host: Host, limit: Int = 200) async throws -> [ContentHit] {
+        let q = shellQuoted(query)
+        let script = "export \(homebrewPATH); cd \(shellQuoted(folder)) || exit 1; "
+            + "if command -v rg >/dev/null 2>&1; then rg -i -F -m 1 -n --null --no-heading --hidden -g '!.git' --max-columns 300 -- \(q) . 2>/dev/null; "
+            + "else grep -rIin -F -m 1 --null --exclude-dir=node_modules --exclude-dir=.git --exclude-dir=.build "
+            + "--exclude-dir=DerivedData --exclude-dir=Pods -- \(q) . 2>/dev/null; fi | head -n \(limit)"
+        let out = try await ConnectionPool.shared.run(script, on: host, timeout: 25)
+        let base = folder.hasSuffix("/") ? folder : folder + "/"
+        return out.split(separator: "\n").compactMap { row -> ContentHit? in
+            guard let nul = row.firstIndex(of: "\u{0}") else { return nil }
+            var file = String(row[..<nul])
+            if file.hasPrefix("./") { file.removeFirst(2) }
+            let rest = row[row.index(after: nul)...]
+            guard let colon = rest.firstIndex(of: ":"), let line = Int(rest[..<colon]) else { return nil }
+            let text = rest[rest.index(after: colon)...].trimmingCharacters(in: .whitespaces)
+            return ContentHit(path: base + file, line: line, text: String(text.prefix(200)))
+        }
+    }
+
     /// The deepest existing folder along the path.
     static func nearestFolder(of path: String, on host: Host) async -> String? {
         let start = path == "~" ? "$HOME" : path.hasPrefix("~/") ? "$HOME/" + shellQuoted(String(path.dropFirst(2))) : shellQuoted(path)
