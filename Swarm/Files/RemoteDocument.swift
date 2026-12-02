@@ -26,6 +26,8 @@ final class RemoteDocument: Identifiable {
     /// The file changed on the host since it was opened.
     var conflict = false
     private var diskModified: Date?
+    /// A host version that clashed with unsaved edits, so it isn't merged again on every check.
+    private var clashed: Date?
 
     var name: String { (path as NSString).lastPathComponent }
     var isDirty: Bool { text != savedText }
@@ -55,6 +57,7 @@ final class RemoteDocument: Identifiable {
         do {
             if isImage || isPDF || isModel || isBinary {
                 data = try await RemoteFiles.readData(path, on: host)
+                diskModified = try? await RemoteFiles.modified(path, on: host)
                 decodedImage = nil
                 error = nil
                 return
@@ -93,16 +96,57 @@ final class RemoteDocument: Identifiable {
         }
     }
 
-    /// Picks up edits made on the host, as long as there's nothing unsaved here.
-    func refreshIfUnchanged() async {
-        guard !isImage, !isPDF, !isModel, !isDirty, !loading, let known = diskModified,
+    /// Picks up a change made on the host. Unsaved edits stay: the host's changes are merged
+    /// in line by line, unless both changed the same lines; then saving asks which to keep.
+    func refresh() async {
+        guard !loading, !saving, let known = diskModified,
               let current = try? await RemoteFiles.modified(path, on: host),
-              current.timeIntervalSince(known) > 0.5 else { return }
-        await load()
+              current.timeIntervalSince(known) > 0.5, current != clashed else { return }
+        if data != nil {
+            guard let new = try? await RemoteFiles.readData(path, on: host), diskModified == known else { return }
+            data = new
+            decodedImage = nil
+            diskModified = current
+            return
+        }
+        guard let (theirs, modified) = try? await RemoteFiles.read(path, on: host),
+              !saving, diskModified == known else { return }
+        guard let merged = TextMerge.merge(base: savedText, ours: text, theirs: theirs) else {
+            clashed = current
+            return
+        }
+        text = merged
+        savedText = theirs
+        diskModified = modified
+        clashed = nil
     }
 }
 
 extension RemoteDocument: @MainActor Hashable {
     static func == (a: RemoteDocument, b: RemoteDocument) -> Bool { a.id == b.id }
     func hash(into hasher: inout Hasher) { hasher.combine(id) }
+}
+
+extension View {
+    /// Checks the host for a newer version every 2s while the app is active. The task restarts
+    /// on scene phase changes, which the loop can't observe.
+    func reloadsFromHost(_ doc: RemoteDocument) -> some View {
+        modifier(ReloadsFromHost(doc: doc))
+    }
+}
+
+private struct ReloadsFromHost: ViewModifier {
+    let doc: RemoteDocument
+    @Environment(\.scenePhase) private var scenePhase
+
+    func body(content: Content) -> some View {
+        content.task(id: "\(doc.id) \(scenePhase)") {
+            guard scenePhase == .active else { return }
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(2))
+                guard !Task.isCancelled else { return }
+                await doc.refresh()
+            }
+        }
+    }
 }

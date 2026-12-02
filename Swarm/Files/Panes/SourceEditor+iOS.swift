@@ -39,7 +39,7 @@ struct SourceEditor: UIViewRepresentable {
     func updateUIView(_ view: UITextView, context: Context) {
         context.coordinator.parent = self
         if view.text != text {
-            view.text = text
+            view.textStorage.replaceChanged(with: text)
             context.coordinator.highlight(view)
         }
         if let focusLine, focusLine != context.coordinator.focusedLine {

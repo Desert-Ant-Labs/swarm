@@ -1,8 +1,7 @@
 import SwiftUI
 import MarkdownUI
 
-/// A text file to preview, edit, or both side by side, with ⌘E to toggle. Polls for agent
-/// edits every 4s while the app is active; the task restarts on scene phase changes, which the loop can't observe.
+/// A text file to preview, edit, or both side by side, with ⌘E to toggle.
 struct TextPane: View {
     @Bindable var doc: RemoteDocument
     var isRoot = true
@@ -30,7 +29,6 @@ struct TextPane: View {
     @State private var columnWidth: CGFloat = 0
     @State private var debounce: Task<Void, Never>?
     @Environment(\.isRegularWidth) private var isRegularWidth
-    @Environment(\.scenePhase) private var scenePhase
     @Environment(\.panelShowsClose) private var hasClose
     /// Wrap long lines, remembered per file extension.
     @State private var wrapLines = false
@@ -71,15 +69,7 @@ struct TextPane: View {
             preview = doc.text
 
         }
-        .task(id: "\(doc.id) \(scenePhase)") {
-            guard scenePhase == .active else { return }
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(4))
-                guard !Task.isCancelled else { return }
-                await doc.refreshIfUnchanged()
-                if !doc.isDirty { preview = doc.text }
-            }
-        }
+        .reloadsFromHost(doc)
         .onChange(of: doc.text) { _, new in
             debounce?.cancel()
             debounce = Task {

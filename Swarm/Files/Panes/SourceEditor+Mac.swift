@@ -39,7 +39,8 @@ struct SourceEditor: NSViewRepresentable {
         context.coordinator.parent = self
         guard let view = scroll.documentView as? NSTextView else { return }
         if view.string != text {
-            view.string = text
+            view.textStorage?.replaceChanged(with: text)
+            view.undoManager?.removeAllActions()
             context.coordinator.highlight(view)
         }
         if let focusLine, focusLine != context.coordinator.focusedLine {

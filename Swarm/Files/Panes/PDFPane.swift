@@ -28,6 +28,8 @@ struct PDFPane: View {
             if doc.data == nil { await doc.load() }
             pdf = doc.data.flatMap(PDFDocument.init(data:))
         }
+        .reloadsFromHost(doc)
+        .onChange(of: doc.data) { _, new in pdf = new.flatMap(PDFDocument.init(data:)) }
     }
 
     private func load() async {
