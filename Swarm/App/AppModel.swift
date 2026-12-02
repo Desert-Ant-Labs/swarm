@@ -179,6 +179,7 @@ final class AppModel {
         if !existing { discardState(for: TmuxSession.id(host: host.name, socket: nil, name: clean)) }
         let (_, id) = terminals.newSession(name: clean, directory: directory, run: agent?.command,
                                            host: host, fontSize: prefs.fontSize)
+        if let from = selectedID, from != id { sessions.startedFrom[id] = from }
         selectedID = id
         Task {
             try? await Task.sleep(for: Timing.newSessionListDelay)

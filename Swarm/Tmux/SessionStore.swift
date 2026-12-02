@@ -45,6 +45,8 @@ final class SessionStore {
     @ObservationIgnored var onPublish: ((SessionStore) -> Void)?
     /// The session selected in the list, which new sessions go after.
     @ObservationIgnored var selected: (() -> String?)?
+    /// The session each just-started one was started from, to list it right after.
+    @ObservationIgnored var startedFrom: [String: String] = [:]
 
     init(hosts: HostStore, interval: @escaping () -> Double) {
         self.hosts = hosts
@@ -193,7 +195,9 @@ final class SessionStore {
         let fresh = sessions.filter { !known.contains($0.id) }.sorted { $0.created > $1.created }
         if !fresh.isEmpty {
             let at: Int
-            if let anchor = selected?(), let i = marks.order.firstIndex(of: anchor) {
+            let anchor = fresh.lazy.compactMap { self.startedFrom[$0.id] }.first ?? selected?()
+            for s in fresh { startedFrom[s.id] = nil }
+            if let anchor, let i = marks.order.firstIndex(of: anchor) {
                 at = i + 1
                 if let group = marks.groups[anchor] {
                     for s in fresh where marks.groups[s.id] == nil { marks.setGroup(group, for: s.id) }
