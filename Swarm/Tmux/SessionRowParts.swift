@@ -66,13 +66,23 @@ struct RowHighlight: View {
 extension View {
     /// A list row picked by clicking, highlighted like a session in the sidebar rather than
     /// with the system's tinted selection.
-    func pickableRow(_ selected: Bool, action: @escaping () -> Void) -> some View {
+    /// A tap on the Mac, where a button in a list row kept one line's height and clipped the rest.
+    @ViewBuilder func pickableRow(_ selected: Bool, action: @escaping () -> Void) -> some View {
+        #if os(macOS)
+        frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+            .onTapGesture(perform: action)
+            .listRowBackground(RowHighlight(selected: selected))
+            .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
+            .accessibilityAction(.default, action)
+        #else
         Button(action: action) {
             frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
         }
         .buttonStyle(RowPressStyle())
         .listRowBackground(RowHighlight(selected: selected))
         .accessibilityAddTraits(selected ? .isSelected : [])
+        #endif
     }
 }
 
