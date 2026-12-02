@@ -52,10 +52,12 @@ final class KeyboardFrame {
     static let shared = KeyboardFrame()
     /// Nil while the keyboard is hidden, floating or undocked. While you drag the conversation,
     /// the layout guide's lower top wins, so the composer follows the keyboard down with your finger.
+    /// At rest, the higher of the two: on the iPhone Duo the notified frame left out the
+    /// keyboard's top row, which covered the composer's buttons.
     var top: CGFloat? {
         guard let resting else { return nil }
-        guard dragging, let guide else { return resting }
-        return max(resting, guide)
+        guard let guide else { return resting }
+        return dragging ? max(resting, guide) : min(resting, guide)
     }
     /// Where the notifications last put the keyboard.
     private var resting: CGFloat?
@@ -87,17 +89,22 @@ final class KeyboardFrame {
                 let end = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect
                 let duration = note.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double
                 let hiding = note.name == UIResponder.keyboardWillHideNotification || note.name == UIResponder.keyboardDidHideNotification
-                let screen = (note.object as? UIScreen)?.bounds.height
+                let screen = note.object as? UIScreen
                 MainActor.assumeIsolated { KeyboardFrame.shared.update(end: end, hiding: hiding, screen: screen, duration: duration) }
             }
         }
     }
 
-    private func update(end: CGRect?, hiding: Bool, screen: CGFloat?, duration: Double?) {
-        let height = screen ?? UIApplication.shared.connectedScenes
-            .compactMap { ($0 as? UIWindowScene)?.keyWindow?.bounds.height }.first ?? 0
+    /// The frame comes in the screen's coordinates; the conversation measures itself in its
+    /// window's, which differ where the window doesn't fill the screen, as on the iPhone Duo.
+    private func update(end: CGRect?, hiding: Bool, screen: UIScreen?, duration: Double?) {
+        let window = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .first { screen == nil || $0.screen === screen }?.keyWindow
+        let height = screen?.bounds.height ?? window?.bounds.height ?? 0
         var new: CGFloat?
-        if !hiding, let end, end.height > 0, end.maxY >= height - 1, end.minY < height { new = end.minY }
+        if !hiding, let end, end.height > 0, end.maxY >= height - 1, end.minY < height {
+            new = window.map { $0.convert(end, from: $0.screen.coordinateSpace).minY } ?? end.minY
+        }
         guard new != resting else { return }
         withAnimation(.smooth(duration: max(duration ?? 0.25, 0.15))) { resting = new }
     }
