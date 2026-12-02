@@ -22,6 +22,10 @@ struct Composer: View {
     @State private var scannedText = ""
     /// The draft before its personal data was replaced, to put back while it's unchanged.
     @State private var replaced: (original: String, redacted: String, found: Redaction)?
+    /// The draft a send was held back for, so sending it again goes through.
+    @State private var heldBack: String?
+    @State private var checkingSend = false
+    @State private var nudge = 0
 
     /// Long enough that the full-height editor helps.
     private var worthExpanding: Bool {
@@ -109,7 +113,7 @@ struct Composer: View {
 
     @ViewBuilder private var personalDataButton: some View {
         if checksPersonalData, let found = isReplaced ? replaced?.found : personalData {
-            PersonalDataButton(found: found, redacted: isReplaced, size: control, toggle: togglePersonalData)
+            PersonalDataButton(found: found, redacted: isReplaced, size: control, nudge: nudge, toggle: togglePersonalData)
         }
     }
 
@@ -119,18 +123,19 @@ struct Composer: View {
             if let replaced, isReplaced {
                 draft = replaced.original
                 self.replaced = nil
-            } else if let personalData, scannedText == draft {
-                let redacted = PersonalData.redacted(personalData, in: draft)
+            } else if let personalData {
+                let redacted = PersonalData.redacted(personalData, scanned: scannedText, in: draft)
+                guard redacted != draft else { return }
                 replaced = (draft, redacted, personalData)
                 draft = redacted
             }
         }
     }
 
-    /// The found items, marked in the field while the draft is the text that was scanned.
+    /// The found items, marked in the field and moved along as the draft changes until the next scan.
     private var personalDataMarks: [NSRange] {
-        guard checksPersonalData, !isReplaced, let personalData, scannedText == draft else { return [] }
-        return PersonalData.ranges(personalData, in: draft)
+        guard checksPersonalData, !isReplaced, let personalData else { return [] }
+        return PersonalData.ranges(personalData, scanned: scannedText, in: draft).map(\.range)
     }
 
     private var personalDataColor: PlatformColor {
@@ -211,11 +216,12 @@ struct Composer: View {
         }
         .animation(Motion.quick, value: worthExpanding)
         .animation(Motion.quick, value: personalData?.redactedText)
-        // A pause after typing first, so the model runs once per pause, not once per key.
+        // A short pause after typing first, so the model runs once per pause, not once per key.
         .task(id: checksPersonalData ? draft : "") {
             if let replaced, replaced.redacted != draft { self.replaced = nil }
             guard checksPersonalData, !isEmpty else { personalData = nil; return }
-            try? await Task.sleep(for: .milliseconds(500))
+            guard !isReplaced, PersonalData.body(of: draft) != PersonalData.body(of: scannedText) else { return }
+            try? await Task.sleep(for: .milliseconds(300))
             guard !Task.isCancelled else { return }
             let text = draft
             let found = await PersonalData.scan(text)
@@ -272,6 +278,7 @@ struct Composer: View {
         .animation(Motion.quick, value: sendError)
         .animation(Motion.quick, value: attachments)
         .sensoryFeedback(.impact(weight: .light), trigger: hapticTrigger)
+        .sensoryFeedback(.warning, trigger: nudge)
         .onChange(of: photos) { _, items in
             guard !items.isEmpty else { return }
             photos = []
@@ -499,7 +506,40 @@ struct Composer: View {
 
     /// Clears the field at once and sends behind it; the message shows in the conversation
     /// while it goes. A failed send puts the text and images back.
+    /// Checks the draft once more before it goes, unless it was just checked: personal data
+    /// not yet replaced holds the send back once, and sending again sends it as written.
     private func send() {
+        guard canSend else { return }
+        guard !checksPersonalData || isEmpty || isReplaced || heldBack == draft else {
+            Task { await checkThenSend() }
+            return
+        }
+        sendNow()
+    }
+
+    private func checkThenSend() async {
+        guard !checkingSend else { return }
+        checkingSend = true
+        defer { checkingSend = false }
+        let text = draft
+        if PersonalData.body(of: text) != PersonalData.body(of: scannedText) {
+            guard let found = await PersonalData.scan(text, within: .seconds(1)) else {
+                if draft == text { sendNow() }
+                return
+            }
+            guard draft == text else { return }
+            personalData = found
+            scannedText = text
+        }
+        if let personalData, !PersonalData.ranges(personalData, scanned: scannedText, in: text).isEmpty {
+            heldBack = text
+            nudge += 1
+            return
+        }
+        sendNow()
+    }
+
+    private func sendNow() {
         guard canSend else { return }
         let typed = isEmpty && uploadedPaths.isEmpty ? (suggestion ?? draft) : draft
         let sent = attachments.filter { $0.path != nil }
@@ -509,6 +549,7 @@ struct Composer: View {
         hapticTrigger += 1
         replaced = nil
         personalData = nil
+        heldBack = nil
         draft = ""
         // Written to disk now: a relaunch right after sending brought the sent text back.
         UserDefaults.standard.removeObject(forKey: draftKey)

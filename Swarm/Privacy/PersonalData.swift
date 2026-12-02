@@ -14,13 +14,49 @@ enum PersonalData {
     /// One model for the app. It downloads its weights (about 12 MB) on first use.
     private static let model = Redact()
 
+    /// The scan running now; one at a time, so typing never stacks up model runs.
+    @MainActor private static var running: Task<Redaction?, Never>?
+    /// The last text scanned and what it held, so a repeat (like a check on send) is free.
+    @MainActor private static var last: (body: String, found: Redaction?)?
+
     /// The draft with its personal data found, or nil when there's none or the check failed.
-    static func scan(_ text: String) async -> Redaction? {
+    @MainActor static func scan(_ text: String) async -> Redaction? {
         let body = body(of: text)
-        guard !body.isEmpty,
-              let found = try? await model.redaction(of: body, options: Options(labels: labels)),
-              !found.items.isEmpty else { return nil }
-        return found
+        guard !body.isEmpty else { return nil }
+        while let current = running {
+            _ = await current.value
+            if Task.isCancelled { return nil }
+        }
+        if let last, last.body == body { return last.found }
+        let task = Task { @MainActor () -> Redaction? in
+            let found = try? await model.redaction(of: body, options: Options(labels: labels))
+            let result = found?.items.isEmpty == false ? found : nil
+            last = (body, result)
+            running = nil
+            return result
+        }
+        running = task
+        return await task.value
+    }
+
+    /// A scan that gives up after `limit`, so a slow model never holds up a send.
+    @MainActor static func scan(_ text: String, within limit: Duration) async -> Redaction? {
+        let race = Race()
+        return await withCheckedContinuation { done in
+            Task { @MainActor in
+                let found = await scan(text)
+                if race.finish() { done.resume(returning: found) }
+            }
+            Task { @MainActor in
+                try? await Task.sleep(for: limit)
+                if race.finish() { done.resume(returning: nil) }
+            }
+        }
+    }
+
+    @MainActor private final class Race {
+        private var over = false
+        func finish() -> Bool { defer { over = true }; return !over }
     }
 
     static func isSensitive(_ found: Redaction) -> Bool {
@@ -39,15 +75,33 @@ enum PersonalData {
         String(text[..<(text.lastIndex { !$0.isWhitespace }.map(text.index(after:)) ?? text.startIndex)])
     }
 
-    /// Where the found items sit in the text that was scanned.
-    static func ranges(_ found: Redaction, in text: String) -> [NSRange] {
-        let body = body(of: text)
-        return found.items.map { NSRange($0.range, in: body) }
+    /// Where the found items sit in `draft`, which may have changed since `scanned` was read:
+    /// items before or after the edit move with the text, and items the edit touched drop out.
+    static func ranges(_ found: Redaction, scanned: String, in draft: String) -> [(range: NSRange, placeholder: String)] {
+        let body = body(of: scanned)
+        let old = scanned as NSString, new = draft as NSString
+        var prefix = 0
+        let limit = min(old.length, new.length)
+        while prefix < limit, old.character(at: prefix) == new.character(at: prefix) { prefix += 1 }
+        var suffix = 0
+        while suffix < limit - prefix,
+              old.character(at: old.length - 1 - suffix) == new.character(at: new.length - 1 - suffix) { suffix += 1 }
+        let editEnd = old.length - suffix, shift = new.length - old.length
+        return found.items.compactMap { item in
+            let r = NSRange(item.range, in: body)
+            if NSMaxRange(r) <= prefix { return (r, item.placeholder) }
+            if r.location >= editEnd { return (NSRange(location: r.location + shift, length: r.length), item.placeholder) }
+            return nil
+        }
     }
 
-    /// The draft with placeholders in, keeping its trailing whitespace.
-    static func redacted(_ found: Redaction, in text: String) -> String {
-        found.redactedText + text.dropFirst(body(of: text).count)
+    /// `draft` with placeholders in for the items still in it.
+    static func redacted(_ found: Redaction, scanned: String, in draft: String) -> String {
+        let text = NSMutableString(string: draft)
+        for item in ranges(found, scanned: scanned, in: draft).sorted(by: { $0.range.location > $1.range.location }) {
+            text.replaceCharacters(in: item.range, with: item.placeholder)
+        }
+        return text as String
     }
 }
 
@@ -57,6 +111,8 @@ struct PersonalDataButton: View {
     let found: Redaction
     let redacted: Bool
     var size: CGFloat = 36
+    /// Bumped to draw the eye when a send was held back for what was found.
+    var nudge = 0
     let toggle: () -> Void
 
     var body: some View {
@@ -66,6 +122,7 @@ struct PersonalDataButton: View {
                 .font(.system(size: size * 0.45, weight: .medium))
                 .foregroundStyle(redacted ? Color.white : tint)
                 .contentTransition(.symbolEffect(.replace))
+                .symbolEffect(.bounce, value: nudge)
                 .frame(width: size, height: size)
                 .background(redacted ? AnyShapeStyle(tint) : AnyShapeStyle(ChatStyle.controlFill), in: Circle())
                 .contentShape(Circle())
