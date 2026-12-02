@@ -34,7 +34,45 @@ enum ClaudeScreen {
     /// A permission prompt or multiple-choice question. Not a menu when the input box
     /// shows below the choices (it hides while a menu is up), or without a cursor or "?".
     static func prompt(in screen: [String]) -> AgentPrompt? {
-        numberedPrompt(in: screen) ?? cursorMenu(in: screen)
+        numberedPrompt(in: screen) ?? cursorMenu(in: screen) ?? sessionPicker(in: screen)
+    }
+
+    /// /resume's list: under "Resume session" and its search box, sessions grouped by folder,
+    /// each a title with "2 days ago · main · 206.5MB" under it, the `❯` cursor on one.
+    static func sessionPicker(in screen: [String]) -> AgentPrompt? {
+        let trimmed = screen.map { $0.trimmingCharacters(in: .whitespaces) }
+        guard let title = trimmed.lastIndex(where: { $0.hasPrefix("Resume session") }),
+              let hint = trimmed.lastIndex(where: { $0.contains("Enter to resume") || $0.contains("Esc to close") }),
+              title < hint else { return nil }
+        let box = trimmed[title...].firstIndex { $0.hasPrefix("╰") } ?? title
+        var blocks: [[String]] = []
+        var block: [String] = []
+        for line in trimmed[(box + 1)..<hint] {
+            if line.isEmpty {
+                if !block.isEmpty { blocks.append(block); block = [] }
+            } else {
+                block.append(line)
+            }
+        }
+        if !block.isEmpty { blocks.append(block) }
+        // The hint wraps onto lines of its own; it starts at the last block's "Ctrl+A".
+        if let last = blocks.last, last.first?.hasPrefix("Ctrl+") == true { blocks.removeLast() }
+
+        var options: [AgentPrompt.Option] = []
+        var selected: Int?
+        for block in blocks {
+            guard block.count >= 2, let meta = block.last, meta.range(of: #"\bago\b"#, options: .regularExpression) != nil else { continue }
+            var name = block.dropLast().joined(separator: " ")
+            if name.hasPrefix("❯") { selected = options.count }
+            // The cursor, the arrows that say the list goes on, and a fork count after the title.
+            name = name.replacingOccurrences(of: #"^[❯↓↑]\s*"#, with: "", options: .regularExpression)
+                .replacingOccurrences(of: #"\s+⧉\s*\d+$"#, with: "", options: .regularExpression)
+            // The age and branch; the size and folder after them are cut short in a narrow pane.
+            let detail = meta.components(separatedBy: " · ").prefix(2).filter { !$0.contains("…") }.joined(separator: " · ")
+            options.append(.init(key: "", label: name, detail: detail))
+        }
+        guard !options.isEmpty else { return nil }
+        return AgentPrompt(question: "Resume session", options: options, selected: selected)
     }
 
     /// A menu without numbers, walked with the arrows, such as the folder trust check:
