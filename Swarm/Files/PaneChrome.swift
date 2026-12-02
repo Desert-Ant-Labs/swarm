@@ -56,6 +56,7 @@ struct PaneBar<Accessory: View, Actions: View>: ViewModifier {
                 ToolbarSpacer(.flexible)
                 if Accessory.self != EmptyView.self {
                     ToolbarItem(placement: .automatic) { accessory }
+                        .sharedBackgroundVisibility(.hidden)
                 }
                 if Actions.self != EmptyView.self {
                     ToolbarItemGroup(placement: .automatic) { actions }

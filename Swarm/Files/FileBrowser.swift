@@ -134,7 +134,11 @@ struct FileBrowser: View {
         // On the Mac the folder takes the panel's part of the window toolbar, as a file does.
         .paneBar(title: title, subtitle: PathText.homeAbbreviated(path), isRoot: path == startPath, onClose: onClose) {
             if let git, !git.branch.isEmpty {
-                GitBranchChip(status: git, inToolbar: true) { showRepository() }
+                GitBranchLabel(status: git)
+                    .contentShape(Rectangle())
+                    .onTapGesture { showRepository() }
+                    .accessibilityAddTraits(.isButton)
+                    .accessibilityAction { showRepository() }
             }
         } actions: {
             menu

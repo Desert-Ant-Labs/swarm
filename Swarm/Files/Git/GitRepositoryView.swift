@@ -439,28 +439,36 @@ struct GitCommitRow: View {
 /// commits ahead of and behind its upstream, and a mark in a linked worktree. Opens the repository.
 struct GitBranchChip: View {
     let status: GitFolderStatus
-    /// In a window toolbar's glass: the system's toolbar font, padded like the buttons beside it.
-    var inToolbar = false
     var action: () -> Void
 
     var body: some View {
-        Button(action: action) {
-            let label = HStack(spacing: Space.xs) {
-                Image(systemName: status.isWorktree ? "square.on.square" : "arrow.triangle.branch")
-                    .imageScale(.small)
-                Text(status.branch).lineLimit(1)
-                if status.ahead > 0 { Text("↑\(status.ahead)") }
-                if status.behind > 0 { Text("↓\(status.behind)") }
-            }
-            Group {
-                if inToolbar { label.font(.system(size: 13, weight: .medium)).padding(.horizontal, Space.xs) }
-                else { label.mono(12) }
-            }
-            .foregroundStyle(status.repoDirty ? AnyShapeStyle(Theme.attention) : AnyShapeStyle(.secondary))
+        Button(action: action) { GitBranchLabel(status: status, mono: true) }
+            .buttonStyle(.borderless)
+            .fixedSize()
+            .help(status.isWorktree ? "\(status.branch), worktree" : status.branch)
+            .accessibilityLabel(status.isWorktree ? "Worktree on \(status.branch)" : "Branch \(status.branch)")
+    }
+}
+
+/// The branch as text: a mark, its name, and commits ahead of and behind its upstream.
+/// Orange while anything is uncommitted. Plain in a window toolbar, where a button got glass.
+struct GitBranchLabel: View {
+    let status: GitFolderStatus
+    var mono = false
+
+    var body: some View {
+        let label = HStack(spacing: Space.xs) {
+            Image(systemName: status.isWorktree ? "square.on.square" : "arrow.triangle.branch")
+                .imageScale(.small)
+            Text(status.branch).lineLimit(1)
+            if status.ahead > 0 { Text("↑\(status.ahead)") }
+            if status.behind > 0 { Text("↓\(status.behind)") }
         }
-        .buttonStyle(.borderless)
+        Group {
+            if mono { label.mono(12) } else { label.font(.system(size: 12)) }
+        }
+        .foregroundStyle(status.repoDirty ? AnyShapeStyle(Theme.attention) : AnyShapeStyle(.secondary))
         .fixedSize()
         .help(status.isWorktree ? "\(status.branch), worktree" : status.branch)
-        .accessibilityLabel(status.isWorktree ? "Worktree on \(status.branch)" : "Branch \(status.branch)")
     }
 }
