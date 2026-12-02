@@ -17,19 +17,27 @@ extension View {
     /// A file pane's bar: title, subtitle, actions, and Close at the first page.
     func paneBar<Actions: View>(title: String, subtitle: String = "", isRoot: Bool, onClose: @escaping () -> Void,
                                 @ViewBuilder actions: () -> Actions) -> some View {
-        modifier(PaneBar(title: title, subtitle: subtitle, isRoot: isRoot, onClose: onClose, actions: actions()))
+        modifier(PaneBar(title: title, subtitle: subtitle, isRoot: isRoot, onClose: onClose, accessory: EmptyView(), actions: actions()))
+    }
+
+    /// With an accessory in a glass of its own before the actions, such as the git branch.
+    func paneBar<Accessory: View, Actions: View>(title: String, subtitle: String = "", isRoot: Bool, onClose: @escaping () -> Void,
+                                                 @ViewBuilder accessory: () -> Accessory,
+                                                 @ViewBuilder actions: () -> Actions) -> some View {
+        modifier(PaneBar(title: title, subtitle: subtitle, isRoot: isRoot, onClose: onClose, accessory: accessory(), actions: actions()))
     }
 }
 
 /// On the Mac the bar is part of the panel, not the window toolbar: in the toolbar, AppKit
 /// rebuilt the items on every focus change and the app hung.
-struct PaneBar<Actions: View>: ViewModifier {
+struct PaneBar<Accessory: View, Actions: View>: ViewModifier {
     @Environment(\.panelShowsClose) private var hasClose
     @Environment(\.panelBack) private var panelBack
     let title: String
     let subtitle: String
     let isRoot: Bool
     let onClose: () -> Void
+    let accessory: Accessory
     let actions: Actions
     #if os(macOS)
     @State private var scrolledUnder = false
@@ -46,6 +54,9 @@ struct PaneBar<Actions: View>: ViewModifier {
                 }
                 .sharedBackgroundVisibility(.hidden)
                 ToolbarSpacer(.flexible)
+                if Accessory.self != EmptyView.self {
+                    ToolbarItem(placement: .automatic) { accessory }
+                }
                 if Actions.self != EmptyView.self {
                     ToolbarItemGroup(placement: .automatic) { actions }
                 }
@@ -65,6 +76,9 @@ struct PaneBar<Actions: View>: ViewModifier {
                             .help("Close")
                             .accessibilityLabel("Close")
                     }
+                }
+                if Accessory.self != EmptyView.self {
+                    ToolbarItem(placement: .primaryAction) { accessory }
                 }
                 ToolbarItemGroup(placement: .primaryAction) {
                     if let back = panelBack { PanelBackButton(back: back) }

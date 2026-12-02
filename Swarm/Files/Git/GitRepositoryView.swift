@@ -415,20 +415,23 @@ struct GitCommitRow: View {
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: Space.m) {
-            VStack(alignment: .leading, spacing: Space.xs) {
-                Text(commit.subject).lineLimit(2)
+            VStack(alignment: .leading, spacing: Space.xxs) {
+                Text(commit.subject).lineLimit(1).truncationMode(.tail)
                 HStack(spacing: Space.xs) {
                     Text("\(commit.author) · \(commit.date, format: .relative(presentation: .named))")
                         .font(.caption).foregroundStyle(.secondary)
+                        .lineLimit(1)
                     if showsRefs {
                         ForEach(commit.refs.prefix(3), id: \.self) { RefChip(ref: $0) }
                     }
                 }
             }
+            .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
             Text(commit.shortHash).mono(11).foregroundStyle(.tertiary)
         }
-        .padding(.vertical, Space.xxs)
+        .padding(.vertical, Space.s)
+        .padding(.horizontal, Space.xs)
     }
 }
 
@@ -436,17 +439,23 @@ struct GitCommitRow: View {
 /// commits ahead of and behind its upstream, and a mark in a linked worktree. Opens the repository.
 struct GitBranchChip: View {
     let status: GitFolderStatus
+    /// In a window toolbar's glass: the system's toolbar font, padded like the buttons beside it.
+    var inToolbar = false
     var action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: Space.xs) {
+            let label = HStack(spacing: Space.xs) {
                 Image(systemName: status.isWorktree ? "square.on.square" : "arrow.triangle.branch")
+                    .imageScale(.small)
                 Text(status.branch).lineLimit(1)
                 if status.ahead > 0 { Text("↑\(status.ahead)") }
                 if status.behind > 0 { Text("↓\(status.behind)") }
             }
-            .mono(12)
+            Group {
+                if inToolbar { label.font(.system(size: 13, weight: .medium)).padding(.horizontal, Space.xs) }
+                else { label.mono(12) }
+            }
             .foregroundStyle(status.repoDirty ? AnyShapeStyle(Theme.attention) : AnyShapeStyle(.secondary))
         }
         .buttonStyle(.borderless)
