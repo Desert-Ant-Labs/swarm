@@ -286,12 +286,26 @@ extension TerminalSession: TerminalViewDelegate {
         MainActor.assumeIsolated {
             guard let text = view.getSelection(),
                   !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-            Haptics.selection()
-            justCopied = true
-            Task {
-                try? await Task.sleep(for: .seconds(1.2))
-                justCopied = false
-            }
+            showCopied()
+        }
+    }
+
+    /// With tmux's mouse mode on, a drag selects in tmux, which copies with OSC 52 (set-clipboard).
+    nonisolated func clipboardCopy(source: TerminalView, content: Data) {
+        MainActor.assumeIsolated {
+            guard let text = String(data: content, encoding: .utf8),
+                  !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+            Pasteboard.string = text
+            showCopied()
+        }
+    }
+
+    private func showCopied() {
+        Haptics.selection()
+        justCopied = true
+        Task {
+            try? await Task.sleep(for: .seconds(1.2))
+            justCopied = false
         }
     }
 
