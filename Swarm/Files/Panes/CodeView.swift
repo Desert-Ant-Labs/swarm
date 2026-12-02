@@ -63,7 +63,7 @@ struct CodeView: View {
                     }
                     .mono(Self.fontSize)
                     .contentShape(Rectangle())
-                    .contextMenu { editButton(i + 1) }
+                    .textMenu(editItems(i + 1))
                 }
             }
             .padding(.horizontal, Space.gutter)
@@ -111,7 +111,7 @@ struct CodeView: View {
                     }
                     .mono(Self.fontSize)
                     .contentShape(Rectangle())
-                    .contextMenu { editButton(i + 1) }
+                    .textMenu(editItems(i + 1))
                 }
             }
             .padding(.horizontal, Space.gutter)
@@ -119,10 +119,9 @@ struct CodeView: View {
         }
     }
 
-    @ViewBuilder private func editButton(_ line: Int) -> some View {
-        if let onEditLine {
-            Button("Edit", systemImage: "pencil") { onEditLine(line) }
-        }
+    private func editItems(_ line: Int) -> [TextMenuItem] {
+        guard let onEditLine else { return [] }
+        return [TextMenuItem(title: "Edit", symbol: "pencil") { onEditLine(line) }]
     }
 
     private static func split(_ colored: AttributedString, _ text: String) -> [AttributedString] {

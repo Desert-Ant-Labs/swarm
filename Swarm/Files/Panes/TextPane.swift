@@ -224,14 +224,13 @@ struct TextPane: View {
                             // Margins collapse as in one view: the larger of the two, not both.
                             .padding(.top, index == 0 ? 0 : max(Self.topMargin(block) - Self.bottomMargin(blocks[index - 1]), 0))
                             .padding(.bottom, index == blocks.count - 1 ? 0 : Self.bottomMargin(block))
-                            .contextMenu {
-                                Button("Edit", systemImage: "pencil") { edit(at: block.line) }
-                                Divider()
-                                Button("Copy Section", systemImage: "doc.on.doc") {
+                            .textMenu([
+                                TextMenuItem(title: "Edit", symbol: "pencil") { edit(at: block.line) },
+                                TextMenuItem(title: "Copy Section", symbol: "text.page") {
                                     Pasteboard.string = Self.section(around: index, in: blocks, source: preview)
-                                }
-                                Button("Copy Document", systemImage: "doc.on.clipboard") { Pasteboard.string = preview }
-                            }
+                                },
+                                TextMenuItem(title: "Copy Document", symbol: "doc.on.clipboard") { Pasteboard.string = preview },
+                            ])
                     }
                 }
                 .markdownImageProvider(RemoteImageProvider(host: doc.host))
