@@ -174,6 +174,19 @@ enum RemoteFiles {
         guard let line = out.split(separator: "\n").last(where: { $0.hasPrefix("D ") || $0.hasPrefix("F ") }) else { return nil }
         return (String(line.dropFirst(2)), line.hasPrefix("D "))
     }
+    /// Files under `folder` whose name contains `query`, ignoring case, as paths. Ripgrep lists
+    /// them where the host has it, which skips what .gitignore does; otherwise find, without the usual build folders.
+    static func search(_ query: String, under folder: String, on host: Host, limit: Int = 300) async throws -> [String] {
+        let script = "export \(homebrewPATH); cd \(shellQuoted(folder)) || exit 1; "
+            + "{ if command -v rg >/dev/null 2>&1; then rg --files --hidden -g '!.git' 2>/dev/null; "
+            + "else find . \\( -name node_modules -o -name .git -o -name .build -o -name DerivedData -o -name Pods \\) -prune "
+            + "-o -type f -print 2>/dev/null | sed 's|^\\./||'; fi; } "
+            + "| awk -F/ -v q=\(shellQuoted(query.lowercased())) 'index(tolower($NF), q)' | head -n \(limit)"
+        let out = try await ConnectionPool.shared.run(script, on: host, timeout: 20)
+        let base = folder.hasSuffix("/") ? folder : folder + "/"
+        return out.split(separator: "\n").map { base + $0 }
+    }
+
     /// The deepest existing folder along the path.
     static func nearestFolder(of path: String, on host: Host) async -> String? {
         let start = path == "~" ? "$HOME" : path.hasPrefix("~/") ? "$HOME/" + shellQuoted(String(path.dropFirst(2))) : shellQuoted(path)

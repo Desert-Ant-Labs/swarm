@@ -24,9 +24,15 @@ struct FileBrowser: View {
     @State private var loading = false
     @State private var error: String?
     @State private var query = ""
-    /// The filter field shows only when chosen from the menu, so pull to refresh
+    /// The search field shows only when chosen from the menu, so pull to refresh
     /// doesn't reveal it.
     @State private var filtering = false
+    /// Files in folders below whose names match the search, by path.
+    @State private var found: [String] = []
+    @State private var searchingBelow = false
+    #if os(macOS)
+    @FocusState private var searchFocused: Bool
+    #endif
     @AppStorage(DefaultsKey.filesShowHidden) private var showHidden = false
     @Environment(\.panelShowsClose) private var hasClose
     #if os(macOS)
@@ -65,7 +71,27 @@ struct FileBrowser: View {
                 #endif
             }
             }
+            if searchesBelow {
+                Section {
+                    ForEach(below, id: \.self) { file in
+                        Button { onOpen(file) } label: { foundRow(file) }
+                            .buttonStyle(.plain)
+                            .listRowBackground(Color.clear)
+                            .listRowSeparator(.hidden)
+                    }
+                    if searchingBelow && below.isEmpty {
+                        HStack { Spacer(); Loading(size: .small); Spacer() }
+                            .listRowBackground(Color.clear)
+                            .listRowSeparator(.hidden)
+                    }
+                } header: {
+                    if !below.isEmpty || searchingBelow {
+                        Text("In folders below").font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
+                    }
+                }
+            }
         }
+        .task(id: searchesBelow ? query + "\u{0}" + path : "") { await searchBelow() }
         .sheet(item: $changes) { entry in
             if let git, let source = diffSource(entry, git) {
                 GitSheet { GitDiffPage(host: host, source: source) }
@@ -108,14 +134,105 @@ struct FileBrowser: View {
         // On the Mac the folder takes the panel's part of the window toolbar, as a file does.
         .paneBar(title: title, subtitle: PathText.homeAbbreviated(path), isRoot: path == startPath, onClose: onClose) {
             if let git, !git.branch.isEmpty {
-                GitBranchChip(status: git) { showRepository() }
+                GitBranchChip(status: git, inToolbar: true) { showRepository() }
             }
+        } actions: {
             menu
         }
         .background { upShortcuts }
+        .background {
+            Button("Search") { startSearch() }.keyboardShortcut("f", modifiers: .command)
+                .opacity(0).accessibilityHidden(true)
+        }
+        .safeAreaInset(edge: .top, spacing: 0) { if filtering { macSearchField } }
         #endif
         .refreshable { await load() }
         .task(id: path) { await load() }
+    }
+
+    private func startSearch() {
+        filtering = true
+        #if os(macOS)
+        searchFocused = true
+        #endif
+    }
+
+    #if os(macOS)
+    private var macSearchField: some View {
+        HStack(spacing: Space.s) {
+            Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+            TextField("Search", text: $query)
+                .textFieldStyle(.plain)
+                .focused($searchFocused)
+                .onExitCommand { endSearch() }
+            Button { endSearch() } label: { Image(systemName: "xmark.circle.fill") }
+                .buttonStyle(.borderless)
+                .foregroundStyle(.tertiary)
+                .accessibilityLabel("Close Search")
+        }
+        .font(.system(size: 13))
+        .padding(.horizontal, Space.m)
+        .padding(.vertical, Space.s)
+        .background(ChatStyle.controlFill, in: Capsule())
+        .padding(.horizontal, Space.m)
+        .padding(.bottom, Space.s)
+        .background(Theme.canvas)
+        .onAppear { searchFocused = true }
+    }
+
+    private func endSearch() {
+        query = ""
+        filtering = false
+    }
+    #endif
+
+    /// Two letters before the folders below are searched: one matches nearly everything.
+    private var searchesBelow: Bool { query.trimmingCharacters(in: .whitespaces).count >= 2 }
+
+    /// Matches below this folder, not the ones listed in it already.
+    private var below: [String] {
+        let base = path.hasSuffix("/") ? path : path + "/"
+        return found.filter { $0.hasPrefix(base) && $0.dropFirst(base.count).contains("/") }
+    }
+
+    private func searchBelow() async {
+        guard searchesBelow else { found = []; searchingBelow = false; return }
+        searchingBelow = true
+        try? await Task.sleep(for: .milliseconds(250))
+        guard !Task.isCancelled else { return }
+        let q = query.trimmingCharacters(in: .whitespaces)
+        let paths = (try? await RemoteFiles.search(q, under: path, on: host)) ?? []
+        guard !Task.isCancelled else { return }
+        // Names that start with the search first, then shallower paths.
+        found = paths.sorted { a, b in
+            let an = (a as NSString).lastPathComponent.lowercased().hasPrefix(q.lowercased())
+            let bn = (b as NSString).lastPathComponent.lowercased().hasPrefix(q.lowercased())
+            if an != bn { return an }
+            let ad = a.filter { $0 == "/" }.count, bd = b.filter { $0 == "/" }.count
+            if ad != bd { return ad < bd }
+            return a.localizedStandardCompare(b) == .orderedAscending
+        }
+        searchingBelow = false
+    }
+
+    /// A match below: its name, and its folder from here.
+    private func foundRow(_ file: String) -> some View {
+        let base = path.hasSuffix("/") ? path : path + "/"
+        let relative = String(file.dropFirst(base.count))
+        let folder = (relative as NSString).deletingLastPathComponent
+        let entry = RemoteEntry(name: (file as NSString).lastPathComponent, path: file, isDirectory: false, size: 0, modified: nil)
+        return HStack(spacing: Space.m) {
+            Image(systemName: icon(entry))
+                .foregroundStyle(iconColor(entry))
+                .frame(width: 22)
+            VStack(alignment: .leading, spacing: Space.xxs) {
+                Text(entry.name).mono(Self.nameSize).lineLimit(1)
+                Text(folder).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.head)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.vertical, Space.xxs)
+        .contentShape(Rectangle())
     }
 
     private var parent: String {
@@ -180,6 +297,8 @@ struct FileBrowser: View {
                 Loading()
             } else if let error {
                 LoadFailedState(name: "this folder", symbol: "folder.badge.questionmark", error: error) { await load() }
+            } else if !loading && visible.isEmpty && !query.isEmpty {
+                if !searchingBelow && below.isEmpty { ContentUnavailableView.search(text: query) }
             } else if !loading && visible.isEmpty {
                 EmptyState("Empty folder", symbol: "folder")
             }
@@ -190,9 +309,6 @@ struct FileBrowser: View {
     /// The folder's menu: a button on iOS, a right-click anywhere in the panel on the Mac.
     private var menu: some View {
         Menu {
-            #if os(iOS)
-            Button("Filter", systemImage: "line.3.horizontal.decrease") { filtering = true }
-            #endif
             folderActions
         } label: {
             Image(systemName: "ellipsis")
@@ -225,6 +341,7 @@ struct FileBrowser: View {
     #endif
 
     @ViewBuilder private var folderActions: some View {
+            Button("Search", systemImage: "magnifyingglass") { startSearch() }
             Toggle("Hidden Files", systemImage: "eye", isOn: $showHidden)
             Divider()
             Button("Session Folder", systemImage: "terminal") { onGo(startPath) }
@@ -412,7 +529,7 @@ struct FileBrowser: View {
 }
 
 #if os(iOS)
-/// A search field present only while filtering; Cancel clears and hides it.
+/// A search field present only while searching; Cancel clears and hides it.
 private struct FilterField: ViewModifier {
     @Binding var on: Bool
     @Binding var query: String
@@ -422,7 +539,7 @@ private struct FilterField: ViewModifier {
             content
                 .searchable(text: $query,
                             isPresented: Binding(get: { on }, set: { if !$0 { on = false; query = "" } }),
-                            placement: .navigationBarDrawer(displayMode: .always), prompt: "Filter")
+                            placement: .navigationBarDrawer(displayMode: .always), prompt: "Search")
         } else {
             content
         }
