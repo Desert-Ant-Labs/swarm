@@ -37,4 +37,30 @@ The person you work for usually has Swarm open. Don't click, type in, raise, or 
 - All copy follows the Desert Ant voice: plain, literal, US spelling, no em or en dashes, no hype words. That covers UI strings, comments, the README, and commit messages.
 - UI copy is minimal. A title carries the state; a second line stays only when it adds a fact.
 - Code comments explain why: a constraint, a quirk, or a past bug. Don't restate the code.
-- A commit message says what changed and why, in a line or two.
+- Keep PR bodies short, and don't hard-wrap them. GitHub renders a single newline as a line break, so one paragraph or bullet is one physical line.
+
+## Commit messages
+
+Commits and PR titles follow Conventional Commits, in a lax form: `type(scope): subject`. The scope is optional, and `!` before the colon marks a breaking change.
+
+- Types: `feat`, `fix`, `docs`, `build`, `ci`, `test`, `perf`, `refactor`, `chore`, `style`, `revert`.
+- The scope is free-form. Use an area of the app: `files`, `composer`, `ssh`, `mac`, `ios`, `claude`.
+- A commit is the header line only: no body, no footers.
+- Keep the header under 100 characters (72 reads better).
+
+```
+fix(files): load a README's images a few at a time
+feat(composer): attach images from the expanded editor
+```
+
+## Pull requests
+
+A PR body tells a reviewer what changed and what to check. The diff shows how.
+
+- Open with the change in one or two sentences. For a fix, say what was broken as a user saw it.
+- Add only what the diff doesn't show: a breaking change, a trade-off, a follow-up, or the part that needs a careful look.
+- Say what you ran, with the command. A test you added is not a test you ran. "Not run" is a fine answer.
+- No headings, file lists, pasted output, abandoned attempts, the story of the bug, or empty sections.
+- Use basic formatting like lists, tables or code blocks only when it helps the reviewer check something a sentence would make harder: separate changes or steps, values to compare across rows, a command or API to run or call. No bold lead-ins.
+- Most PRs need under 100 words. A PR the title fully explains needs no body.
+- Before you open the PR, read the body against the final diff. Remove any claim the diff doesn't support.
