@@ -6,6 +6,8 @@ import UIKit
 struct SourceEditor: UIViewRepresentable {
     @Binding var text: String
     let fileName: String
+    /// A line (from 1) to put the cursor on and show.
+    var focusLine: Int? = nil
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -40,11 +42,21 @@ struct SourceEditor: UIViewRepresentable {
             view.text = text
             context.coordinator.highlight(view)
         }
+        if let focusLine, focusLine != context.coordinator.focusedLine {
+            context.coordinator.focusedLine = focusLine
+            DispatchQueue.main.async {
+                let range = MarkdownBlocks.range(ofLine: focusLine, in: view.text as NSString)
+                view.becomeFirstResponder()
+                view.selectedRange = NSRange(location: range.location, length: 0)
+                view.scrollRangeToVisible(range)
+            }
+        }
     }
 
     final class Coordinator: NSObject, UITextViewDelegate {
         var parent: SourceEditor
         let bar = CodeKeysBar()
+        var focusedLine: Int?
         private var completions = Completions()
         private var pending: Task<Void, Never>?
 

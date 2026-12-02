@@ -25,6 +25,8 @@ struct TextPane: View {
     @State private var mode: Mode = .preview
     #endif
     @State private var preview: String = ""
+    /// The line the editor opens at, chosen from a block of the rendered file.
+    @State private var editLine: Int?
     @State private var columnWidth: CGFloat = 0
     @State private var debounce: Task<Void, Never>?
     @Environment(\.isRegularWidth) private var isRegularWidth
@@ -60,6 +62,7 @@ struct TextPane: View {
                 }
         }
         .animation(Motion.gentle, value: mode)
+        .onChange(of: mode) { _, new in if new == .preview { editLine = nil } }
         .animation(Motion.gentle, value: loaded)
         .animation(Motion.quick, value: doc.isDirty)
         .task(id: doc.id) {
@@ -189,7 +192,7 @@ struct TextPane: View {
     }
 
     private var editor: some View {
-        SourceEditor(text: $doc.text, fileName: doc.name)
+        SourceEditor(text: $doc.text, fileName: doc.name, focusLine: editLine)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
@@ -199,7 +202,7 @@ struct TextPane: View {
         } else if doc.isHTML {
             HTMLPreview(html: preview, path: doc.path, host: doc.host)
         } else {
-            CodeView(text: preview, fileName: doc.name, wrap: wrapLines)
+            CodeView(text: preview, fileName: doc.name, wrap: wrapLines, onEditLine: { edit(at: $0) })
                 #if os(macOS)
                 .scrollTopFade()
                 #endif
@@ -208,15 +211,28 @@ struct TextPane: View {
 
     private var markdownView: some View {
         let (properties, body) = FrontMatter.split(preview)
+        let bodyStart = preview.components(separatedBy: "\n").count - body.components(separatedBy: "\n").count + 1
+        let blocks = MarkdownBlocks.split(body, firstLine: bodyStart)
+        let base = URL(fileURLWithPath: (doc.path as NSString).deletingLastPathComponent, isDirectory: true)
         return ScrollView {
             VStack(alignment: .leading, spacing: Space.l) {
                 if !properties.isEmpty { FrontMatterView(properties: properties) }
-                Markdown(Self.stripHTML(body),
-                         baseURL: URL(fileURLWithPath: (doc.path as NSString).deletingLastPathComponent, isDirectory: true))
-                    .markdownImageProvider(RemoteImageProvider(host: doc.host))
-                    .markdownTheme(.swarm)
-                    .markdownCodeSyntaxHighlighter(.swarm)
-                    .textSelection(.enabled).selectableTextTint()
+                // A view per block, so each can open the editor at its line.
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(Array(blocks.enumerated()), id: \.element.id) { index, block in
+                        Markdown(Self.stripHTML(block.text), baseURL: base)
+                            // Margins collapse as in one view: the larger of the two, not both.
+                            .padding(.top, index == 0 ? 0 : max(Self.topMargin(block) - Self.bottomMargin(blocks[index - 1]), 0))
+                            .padding(.bottom, index == blocks.count - 1 ? 0 : Self.bottomMargin(block))
+                            .contextMenu {
+                                Button("Edit", systemImage: "pencil") { edit(at: block.line) }
+                            }
+                    }
+                }
+                .markdownImageProvider(RemoteImageProvider(host: doc.host))
+                .markdownTheme(.swarm)
+                .markdownCodeSyntaxHighlighter(.swarm)
+                .textSelection(.enabled).selectableTextTint()
             }
                 .frame(maxWidth: Space.readable, alignment: .leading)
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { columnWidth = $0 }
@@ -237,6 +253,29 @@ struct TextPane: View {
             }
             return url.isSafeToOpenExternally ? .systemAction : .discarded
         })
+    }
+
+    private func edit(at line: Int) {
+        editLine = line
+        withAnimation(Motion.quick) { if mode == .preview { mode = .edit } }
+    }
+
+    #if os(macOS)
+    private static let bodySize: CGFloat = 14
+    #else
+    private static let bodySize: CGFloat = 16
+    #endif
+
+    /// The theme's margins, in points: each block is its own view, and a view drops its
+    /// first block's top margin and its last block's bottom one.
+    private static func topMargin(_ block: MarkdownBlock) -> CGFloat {
+        let ems: [CGFloat] = [1.9 * 1.6, 2.1 * 1.3, 1.8 * 1.1, 1.6, 1.1 * 0.9, 1 * 0.85]
+        return block.heading.map { ems[$0 - 1] * bodySize } ?? 0
+    }
+
+    private static func bottomMargin(_ block: MarkdownBlock) -> CGFloat {
+        let ems: [CGFloat] = [0.75 * 1.6, 0.65 * 1.3, 0.55 * 1.1, 0.45, 0.25 * 0.9, 0.25 * 0.85]
+        return (block.heading.map { ems[$0 - 1] } ?? 1.3) * bodySize
     }
 
     /// Strips HTML outside fenced code, since MarkdownUI shows it literally: <img> becomes

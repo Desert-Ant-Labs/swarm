@@ -13,6 +13,8 @@ struct CodeView: View {
     let text: String
     let fileName: String
     var wrap = false
+    /// Opens the editor at a line (from 1), offered on each line's context menu.
+    var onEditLine: ((Int) -> Void)? = nil
 
     var body: some View {
         let lang = CodeHighlighter.language(forFile: fileName)
@@ -36,7 +38,8 @@ struct CodeView: View {
     /// 580-line HTML file outgrew what the GPU draws in one piece and showed as empty bars.
     @ViewBuilder private func unwrapped(_ colored: AttributedString) -> some View {
         let all = text.split(separator: "\n", omittingEmptySubsequences: false)
-        if all.count > 200 || all.contains(where: { $0.count > 400 }) {
+        // A line per row too where lines can be edited, so each has its own menu.
+        if onEditLine != nil || all.count > 200 || all.contains(where: { $0.count > 400 }) {
             rows(colored, count: all.count)
         } else {
             block(colored, lines: max(all.count, 1))
@@ -59,6 +62,8 @@ struct CodeView: View {
                             .fixedSize(horizontal: true, vertical: false)
                     }
                     .mono(Self.fontSize)
+                    .contentShape(Rectangle())
+                    .contextMenu { editButton(i + 1) }
                 }
             }
             .padding(.horizontal, Space.gutter)
@@ -105,10 +110,18 @@ struct CodeView: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     .mono(Self.fontSize)
+                    .contentShape(Rectangle())
+                    .contextMenu { editButton(i + 1) }
                 }
             }
             .padding(.horizontal, Space.gutter)
             .padding(.vertical, Space.l)
+        }
+    }
+
+    @ViewBuilder private func editButton(_ line: Int) -> some View {
+        if let onEditLine {
+            Button("Edit", systemImage: "pencil") { onEditLine(line) }
         }
     }
 
