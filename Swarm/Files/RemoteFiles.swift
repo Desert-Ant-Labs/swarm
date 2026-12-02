@@ -202,6 +202,8 @@ enum RemoteFiles {
     }
 
     private static func withSFTP<T>(_ host: Host, _ body: (SFTPClient) async throws -> T) async throws -> T {
+        await SFTPGate.shared.enter(host.name)
+        defer { Task { await SFTPGate.shared.leave(host.name) } }
         let sftp = try await ConnectionPool.shared.sftp(for: host)
         do {
             let result = try await body(sftp)
@@ -210,6 +212,32 @@ enum RemoteFiles {
         } catch {
             try? await sftp.close()
             throw error
+        }
+    }
+}
+
+/// A few SFTP channels per host at a time: a README with many images opened one each at once,
+/// and the server left the extra subsystem requests unanswered.
+private actor SFTPGate {
+    static let shared = SFTPGate()
+    private let limit = 4
+    private var open: [String: Int] = [:]
+    private var waiting: [String: [CheckedContinuation<Void, Never>]] = [:]
+
+    func enter(_ host: String) async {
+        if open[host, default: 0] < limit {
+            open[host, default: 0] += 1
+            return
+        }
+        await withCheckedContinuation { waiting[host, default: []].append($0) }
+    }
+
+    func leave(_ host: String) {
+        if let next = waiting[host]?.first {
+            waiting[host]?.removeFirst()
+            next.resume()
+        } else {
+            open[host, default: 1] -= 1
         }
     }
 }
