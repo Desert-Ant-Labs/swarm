@@ -4,8 +4,9 @@ import Redact
 /// Personal data in a draft, found on the device by Desert Ant's Redact model before the
 /// draft goes to an agent.
 enum PersonalData {
-    /// What's checked. Links and IP addresses are left out: code talk is full of them.
-    static let labels: Set<PersonalDataLabel> = PersonalDataLabel.defaultEnabled.subtracting([.url, .ipAddress])
+    /// What's checked: only what does harm in the wrong place, a street address, an email
+    /// address and the numbers below. Names and cities are fine to send to an agent.
+    static let labels: Set<PersonalDataLabel> = sensitive.union([.streetName, .buildingNumber, .email])
 
     /// Finds that warrant red over yellow: what can move money or prove who someone is.
     static let sensitive: Set<PersonalDataLabel> = [.creditCard, .bankAccount, .routingNumber, .governmentID,
@@ -63,7 +64,7 @@ enum PersonalData {
         found.items.contains { sensitive.contains($0.label) }
     }
 
-    /// Amber for names, contacts and addresses; red for money and identity.
+    /// Amber for street and email addresses; red for money and identity.
     static let cautionColor = PlatformColor.adaptive(light: 0xF29D0B, dark: 0xFFB43A)
     static let dangerColor = PlatformColor.adaptive(light: 0xD93025, dark: 0xFF6B60)
     static let caution = Color(platformColor: cautionColor)
@@ -77,7 +78,7 @@ enum PersonalData {
 
     /// Where the found items sit in `draft`, which may have changed since `scanned` was read:
     /// items before or after the edit move with the text, and items the edit touched drop out.
-    static func ranges(_ found: Redaction, scanned: String, in draft: String) -> [(range: NSRange, placeholder: String)] {
+    static func ranges(_ found: Redaction, scanned: String, in draft: String) -> [(range: NSRange, item: Redaction.Item)] {
         let body = body(of: scanned)
         let old = scanned as NSString, new = draft as NSString
         var prefix = 0
@@ -89,8 +90,8 @@ enum PersonalData {
         let editEnd = old.length - suffix, shift = new.length - old.length
         return found.items.compactMap { item in
             let r = NSRange(item.range, in: body)
-            if NSMaxRange(r) <= prefix { return (r, item.placeholder) }
-            if r.location >= editEnd { return (NSRange(location: r.location + shift, length: r.length), item.placeholder) }
+            if NSMaxRange(r) <= prefix { return (r, item) }
+            if r.location >= editEnd { return (NSRange(location: r.location + shift, length: r.length), item) }
             return nil
         }
     }
@@ -99,7 +100,7 @@ enum PersonalData {
     static func redacted(_ found: Redaction, scanned: String, in draft: String) -> String {
         let text = NSMutableString(string: draft)
         for item in ranges(found, scanned: scanned, in: draft).sorted(by: { $0.range.location > $1.range.location }) {
-            text.replaceCharacters(in: item.range, with: item.placeholder)
+            text.replaceCharacters(in: item.range, with: item.item.placeholder)
         }
         return text as String
     }

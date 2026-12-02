@@ -89,7 +89,7 @@ Each session is a tmux session on one of your machines. Start one in the app, or
 
 - A session running Claude Code, Codex, or Pi shows as a chat.
 - Send messages and images, and queue messages while the agent works.
-- Swarm marks personal data in a draft, like names, email addresses, and card numbers, and checks the draft again before it goes out. Tap the shield to swap what it found for placeholders. The check runs on your device, with the Redact model from [Desert Ant Labs](https://desertant.com).
+- Swarm marks sensitive data in a draft, like street and email addresses, card and bank numbers, and ID numbers, and checks the draft again before it goes out. Tap the shield to swap what it found for placeholders. The check runs on your device, with the Redact model from [Desert Ant Labs](https://desertant.com).
 
 ### Files and git
 

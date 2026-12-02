@@ -22,7 +22,7 @@ struct Composer: View {
     @State private var scannedText = ""
     /// The draft before its personal data was replaced, to put back while it's unchanged.
     @State private var replaced: (original: String, redacted: String, found: Redaction)?
-    /// The draft a send was held back for, so sending it again goes through.
+    /// The draft a send was held back for, for a red find, so sending it again goes through.
     @State private var heldBack: String?
     @State private var checkingSend = false
     @State private var nudge = 0
@@ -506,8 +506,9 @@ struct Composer: View {
 
     /// Clears the field at once and sends behind it; the message shows in the conversation
     /// while it goes. A failed send puts the text and images back.
-    /// Checks the draft once more before it goes, unless it was just checked: personal data
-    /// not yet replaced holds the send back once, and sending again sends it as written.
+    /// Checks the draft once more before it goes, unless it was just checked: a card number,
+    /// account or ID not yet replaced holds the send back once, and sending again sends it as
+    /// written. Names and other yellow finds don't hold it.
     private func send() {
         guard canSend else { return }
         guard !checksPersonalData || isEmpty || isReplaced || heldBack == draft else {
@@ -531,7 +532,8 @@ struct Composer: View {
             personalData = found
             scannedText = text
         }
-        if let personalData, !PersonalData.ranges(personalData, scanned: scannedText, in: text).isEmpty {
+        if let personalData, PersonalData.ranges(personalData, scanned: scannedText, in: text)
+            .contains(where: { PersonalData.sensitive.contains($0.item.label) }) {
             heldBack = text
             nudge += 1
             return
