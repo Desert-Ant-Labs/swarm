@@ -226,6 +226,11 @@ struct TextPane: View {
                             .padding(.bottom, index == blocks.count - 1 ? 0 : Self.bottomMargin(block))
                             .contextMenu {
                                 Button("Edit", systemImage: "pencil") { edit(at: block.line) }
+                                Divider()
+                                Button("Copy Section", systemImage: "doc.on.doc") {
+                                    Pasteboard.string = Self.section(around: index, in: blocks, source: preview)
+                                }
+                                Button("Copy Document", systemImage: "doc.on.clipboard") { Pasteboard.string = preview }
                             }
                     }
                 }
@@ -253,6 +258,18 @@ struct TextPane: View {
             }
             return url.isSafeToOpenExternally ? .systemAction : .discarded
         })
+    }
+
+    /// The source from the heading over a block to the next heading at its level or above;
+    /// the start of the file to the first heading when there's none above.
+    static func section(around index: Int, in blocks: [MarkdownBlock], source: String) -> String {
+        let lines = source.components(separatedBy: "\n")
+        let head = blocks[...index].lastIndex { $0.heading != nil }
+        let level = head.flatMap { blocks[$0].heading } ?? 7
+        let start = head.map { blocks[$0].line } ?? (blocks.first?.line ?? 1)
+        let end = blocks[(index + 1)...].first { ($0.heading ?? 7) <= level }?.line ?? lines.count + 1
+        let from = max(start - 1, 0), to = min(max(end - 1, from), lines.count)
+        return lines[from..<to].joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     private func edit(at line: Int) {
