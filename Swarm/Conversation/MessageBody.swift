@@ -182,10 +182,17 @@ struct ImageStrip: View {
                         .frame(height: 36)
                         .glassEffect(.regular, in: .capsule)
                     Spacer(minLength: 0)
+                    // A menu ignores the glass button style on the Mac, so its label carries the glass.
                     Menu { actions(item, dismiss: true) } label: {
-                        Image(systemName: "ellipsis").frame(width: 20, height: 20)
+                        Image(systemName: "ellipsis")
+                            .font(.system(size: 15, weight: .medium))
+                            .frame(width: 36, height: 36)
+                            .glassEffect(.regular.interactive(), in: .circle)
                     }
+                    .menuStyle(.button)
+                    .buttonStyle(.plain)
                     .menuIndicator(.hidden)
+                    .fixedSize()
                     .help("Copy or reply with this image")
                     .accessibilityLabel("Image")
                 }
