@@ -38,6 +38,10 @@ final class TerminalSession: NSObject {
     @ObservationIgnored var stale = false
     @ObservationIgnored private var outbound: AsyncStream<Outbound>.Continuation?
     @ObservationIgnored private var size: (cols: Int, rows: Int) = (80, 24)
+    /// The view has laid out once, so `size` is real. Starting before that runs the shell at
+    /// 80 columns, and narrowing rewraps its first output up into the scrollback.
+    @ObservationIgnored private var sized = false
+    @ObservationIgnored private var waitingForSize: Task<Void, Never>?
 
     private enum Outbound {
         case data([UInt8])
@@ -131,6 +135,17 @@ final class TerminalSession: NSObject {
     func start() {
         if stale, task != nil { reconnect(); return }
         guard task == nil else { return }
+        if !sized {
+            guard waitingForSize == nil else { return }
+            waitingForSize = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(1))
+                guard let self, !Task.isCancelled else { return }
+                self.sized = true
+                self.waitingForSize = nil
+                self.start()
+            }
+            return
+        }
         stale = false
         generation += 1
         let gen = generation
@@ -247,6 +262,14 @@ extension TerminalSession: TerminalViewDelegate {
             guard size != (newCols, newRows) else { return }
             size = (newCols, newRows)
             guard Self.sane(newCols, newRows) else { return }
+            if !sized, view.window != nil {
+                sized = true
+                if let waiting = waitingForSize {
+                    waiting.cancel()
+                    waitingForSize = nil
+                    start()
+                }
+            }
             outbound?.yield(.resize(newCols, newRows))
             scheduleRedraw()
             relayoutContainer()
