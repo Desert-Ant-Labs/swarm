@@ -9,6 +9,7 @@ struct CommandPanel: View {
     #else
     @Environment(\.isRegularWidth) private var isRegularWidth
     #endif
+    @AppStorage(Appearance.key) private var appearance: Appearance = .system
     @State private var query = ""
     @State private var highlighted = 0
     @FocusState private var focused: Bool
@@ -125,6 +126,16 @@ struct CommandPanel: View {
         for s in model.visibleSessions where s.id != model.selectedID {
             list.append(Command(id: "go-\(s.id)", title: s.name, subtitle: [s.hostLabel, s.agent?.command].compactMap { $0 }.joined(separator: " · "),
                                 symbol: "rectangle.stack") { model.selectedID = s.id })
+        }
+        for option in Appearance.allCases where option != appearance {
+            let (title, symbol) = switch option {
+            case .dark: ("Dark Mode", "moon")
+            case .light: ("Light Mode", "sun.max")
+            case .system: ("Match System", "circle.lefthalf.filled")
+            }
+            list.append(Command(id: "appearance-\(option.rawValue)", title: title, subtitle: "Appearance", symbol: symbol) {
+                appearance = option
+            })
         }
         list.append(Command(id: "settings", title: "Settings", symbol: "gearshape", shortcut: "⌘,") { model.showSettings = true })
         list.append(Command(id: "shortcuts", title: "Keyboard Shortcuts", symbol: "keyboard", shortcut: "⌘/") { model.showShortcuts = true })
