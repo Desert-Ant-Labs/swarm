@@ -38,7 +38,8 @@ enum CodeHighlighter {
     /// The language for a file's extension, or its whole name (Makefile, Dockerfile).
     static func language(forFile name: String) -> Language? {
         let lower = name.lowercased()
-        if lower == "makefile" || lower == "dockerfile" || lower.hasPrefix(".zsh") || lower.hasPrefix(".bash") {
+        if lower == "makefile" || lower == "dockerfile" || lower.hasPrefix(".zsh") || lower.hasPrefix(".bash")
+            || lower.hasPrefix(".env") || [".gitignore", ".gitattributes", ".editorconfig", ".npmrc", ".profile"].contains(lower) {
             return languages["sh"]
         }
         return language(for: (name as NSString).pathExtension)
@@ -57,6 +58,9 @@ enum CodeHighlighter {
         "sql": "sql", "html": "html", "xml": "html", "svg": "html", "plist": "html",
         "css": "css", "scss": "css", "lua": "lua", "php": "php",
         "dockerfile": "sh", "makefile": "sh", "make": "sh", "diff": "diff", "patch": "diff",
+        "htm": "html", "xhtml": "html", "vue": "html", "svelte": "html", "entitlements": "html", "storyboard": "html", "xib": "html",
+        "env": "sh", "xcconfig": "toml", "cfg": "toml", "properties": "toml", "gradle": "java", "kts": "java",
+        "less": "css", "sass": "css", "zig": "rust", "scala": "java", "swiftinterface": "swift", "r": "python", "pyi": "python",
     ]
 
     private static func words(_ s: String) -> Set<String> { Set(s.split(separator: " ").map(String.init)) }
@@ -111,6 +115,34 @@ enum CodeHighlighter {
             out[lower..<upper].foregroundColor = color
         }
         return out
+    }
+
+    /// The colored ranges of a file's text, for an editor that colors its own storage.
+    /// Empty past 200 KB, or for a file in no known language.
+    static func spans(_ code: String, fileName: String) -> [(NSRange, Color)] {
+        guard code.utf8.count < 200_000 else { return [] }
+        let ext = (fileName as NSString).pathExtension.lowercased()
+        if ext == "diff" || ext == "patch" {
+            var out: [(NSRange, Color)] = []
+            var start = code.startIndex
+            for line in code.split(separator: "\n", omittingEmptySubsequences: false) {
+                let end = code.index(start, offsetBy: line.count)
+                let color: Color? = line.hasPrefix("+") && !line.hasPrefix("+++") ? string
+                    : line.hasPrefix("-") && !line.hasPrefix("---") ? number
+                    : line.hasPrefix("@@") ? type : nil
+                if let color { out.append((NSRange(start..<end, in: code), color)) }
+                start = end < code.endIndex ? code.index(after: end) : end
+            }
+            return out
+        }
+        guard let language = language(forFile: fileName) else { return [] }
+        let found = language.isMarkup ? markupTokens(code[...]) : tokens(code[...], language)
+        return found.map { (NSRange($0.0, in: code), $0.1) }
+    }
+
+    /// Words worth offering while typing: the language's keywords.
+    static func keywords(forFile name: String) -> Set<String> {
+        language(forFile: name)?.keywords ?? []
     }
 
     private static func colorDiff(_ out: inout AttributedString, _ code: String) {
