@@ -27,6 +27,8 @@ enum DebugFlag: String, CaseIterable {
     case draft = "SWARM_DRAFT"
     /// "text": opens the files panel's search with it.
     case fileSearch = "SWARM_FILE_SEARCH"
+    /// Opens text files in the editor.
+    case fileEdit = "SWARM_FILE_EDIT"
     /// Made-up sessions and a conversation for screenshots, with no SSH (see DemoMode).
     case demo = "SWARM_DEMO"
     /// With demo: the chat ends with answered questions and a question card open.

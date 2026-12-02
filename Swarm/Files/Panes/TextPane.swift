@@ -19,7 +19,11 @@ struct TextPane: View {
         case preview = "Preview", edit = "Edit", split = "Split"
     }
 
+    #if DEBUG
+    @State private var mode: Mode = DebugFlag.fileEdit.isSet ? .edit : .preview
+    #else
     @State private var mode: Mode = .preview
+    #endif
     @State private var preview: String = ""
     @State private var columnWidth: CGFloat = 0
     @State private var debounce: Task<Void, Never>?
@@ -185,15 +189,7 @@ struct TextPane: View {
     }
 
     private var editor: some View {
-        TextEditor(text: $doc.text)
-            .mono(CodeView.fontSize)
-            .scrollContentBackground(.hidden)
-            .autocorrectionDisabled()
-            #if os(iOS)
-            .textInputAutocapitalization(.never)
-            #endif
-            .contentMargins(.vertical, Space.m, for: .scrollContent)
-            .padding(.horizontal, Space.m)
+        SourceEditor(text: $doc.text, fileName: doc.name)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
