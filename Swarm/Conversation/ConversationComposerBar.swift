@@ -9,7 +9,9 @@ struct ConversationComposerBar: View {
     let conversation: Conversation
     /// Where the composer goes on a folded Duo, so it never sits on the crease.
     let crease: CreaseFit
-    @State private var keyboardUp = false
+    /// The keyboard's height above the home indicator band, 0 while it's down.
+    var keyboard: CGFloat = 0
+    private var keyboardUp: Bool { keyboard > 0 }
     /// The band above the home indicator, read from the window whenever the bar's width changes
     /// (rotating or unfolding). Never from the bar's own safe area: the padding below moves the bar
     /// into that area, and measuring it there loops layout until the watchdog kills the app.
@@ -49,10 +51,6 @@ struct ConversationComposerBar: View {
         }
         .frame(maxHeight: crease.maxHeight, alignment: .bottom)
         .padding(.bottom, crease.lift)
-        #if os(iOS)
-        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in keyboardUp = true }
-        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in keyboardUp = false }
-        #endif
         .frame(maxWidth: ChatStyle.space(Space.readable) + Space.xl * 2)
         .padding(.horizontal, Space.m)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { new in
@@ -60,6 +58,7 @@ struct ConversationComposerBar: View {
             homeIndicator = Self.windowHomeIndicator
         }
         .padding(.bottom, keyboardUp || conversation.usage == nil ? Space.s : -max(homeIndicator - Space.s, 0))
+        .padding(.bottom, keyboard)
         .animation(Motion.gentle, value: conversation.prompt)
         #if os(macOS)
         .frame(maxWidth: .infinity)

@@ -6,7 +6,7 @@ struct ConversationView: View {
     @Environment(AppModel.self) private var model
     let conversation: Conversation
     /// Where the composer goes on a folded Duo, so it never sits on the crease.
-    @State private var crease = CreaseFit()
+    @State private var area = CreaseFit.Area()
     /// How many blocks are laid out, counted from the recent end.
     @State private var shownBlocks = Self.blockPage
     /// Blocks laid out at a time: the stack isn't lazy, so a session switch lays out all of them.
@@ -39,6 +39,19 @@ struct ConversationView: View {
 
     /// Paths in messages open in the session's file panel after the click, since resizing the window
     /// mid-click loops AppKit layout and aborts; on Mac the link resigns focus first for the same reason.
+    #if os(iOS)
+    /// How far the docked keyboard reaches up into the conversation.
+    private var keyboardOverlap: CGFloat {
+        KeyboardFrame.shared.top.map { max(area.frame.maxY - $0, 0) } ?? 0
+    }
+    private var crease: CreaseFit { CreaseFit(area, keyboard: keyboardOverlap) }
+    /// What the composer rises by above the home indicator band to clear the keyboard.
+    private var keyboardLift: CGFloat { max(keyboardOverlap - area.safeBottom, 0) }
+    #else
+    private var crease: CreaseFit { CreaseFit() }
+    private var keyboardLift: CGFloat { 0 }
+    #endif
+
     var body: some View {
         messages
             .overlay(alignment: .top) {
@@ -238,13 +251,14 @@ struct ConversationView: View {
             .animation(Motion.quick, value: atBottom)
         }
         .composerBar {
-            ConversationComposerBar(conversation: conversation, crease: crease)
+            ConversationComposerBar(conversation: conversation, crease: crease, keyboard: keyboardLift)
         }
         .sensoryFeedback(.impact(weight: .light), trigger: conversation.prompt != nil)
         #if os(iOS)
-        .onGeometryChange(for: CreaseFit.self) { CreaseFit($0) } action: { new in
-            withAnimation(Motion.gentle) { crease = new }
+        .onGeometryChange(for: CreaseFit.Area.self) { CreaseFit.area($0) } action: { new in
+            withAnimation(Motion.gentle) { area = new }
         }
+        .ignoresSafeArea(.keyboard, edges: .bottom)
         #endif
 
         .onAppear {
