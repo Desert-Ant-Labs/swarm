@@ -132,13 +132,13 @@ struct TextPane: View {
                            systemImage: mode == .preview ? "pencil" : "eye", action: toggleEdit)
                     Divider()
                 }
-                if doc.isMarkdown && isRegularWidth {
+                if doc.rendersPreview && isRegularWidth {
                     Toggle("Side by Side", systemImage: "rectangle.split.2x1", isOn: Binding(
                         get: { mode == .split },
                         set: { on in withAnimation(Motion.quick) { mode = on ? .split : .preview } }))
                     Divider()
                 }
-                if !doc.isMarkdown {
+                if !doc.rendersPreview {
                     Toggle("Wrap Lines", systemImage: "text.word.spacing", isOn: Binding(
                         get: { wrapLines },
                         set: { on in
@@ -186,7 +186,7 @@ struct TextPane: View {
 
     private var editor: some View {
         TextEditor(text: $doc.text)
-            .mono(14)
+            .mono(CodeView.fontSize)
             .scrollContentBackground(.hidden)
             .autocorrectionDisabled()
             #if os(iOS)
@@ -200,6 +200,8 @@ struct TextPane: View {
     @ViewBuilder private var previewView: some View {
         if doc.isMarkdown {
             markdownView
+        } else if doc.isHTML {
+            HTMLPreview(html: preview, path: doc.path, host: doc.host)
         } else {
             CodeView(text: preview, fileName: doc.name, wrap: wrapLines)
                 #if os(macOS)

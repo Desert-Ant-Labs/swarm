@@ -31,6 +31,11 @@ final class RemoteDocument: Identifiable {
     var isDirty: Bool { text != savedText }
     let kind: FileKind
     var isMarkdown: Bool { kind == .markdown }
+
+    var isHTML: Bool { ["html", "htm"].contains((name as NSString).pathExtension.lowercased()) }
+
+    /// Shown rendered, with the source a toggle away.
+    var rendersPreview: Bool { isMarkdown || isHTML }
     var isImage: Bool { kind == .image }
     var isPDF: Bool { kind == .pdf }
     var isModel: Bool { kind == .model }
