@@ -452,6 +452,9 @@ struct Composer: View {
             .filter { !$0.isEmpty }.joined(separator: " ")
         hapticTrigger += 1
         draft = ""
+        // Written to disk now: a relaunch right after sending brought the sent text back.
+        UserDefaults.standard.removeObject(forKey: draftKey)
+        UserDefaults.standard.synchronize()
         attachments.removeAll { sentIDs.contains($0.id) }
         sendError = nil
         Task {
