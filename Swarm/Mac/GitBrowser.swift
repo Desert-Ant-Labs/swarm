@@ -133,14 +133,13 @@ struct GitBrowser: View {
     }
 
     private func fileList(_ files: [GitFileChange], empty: String?) -> some View {
-        List {
+        PickStack {
             ForEach(files) { f in
                 GitFileRow(file: f)
-                    .padding(.vertical, Space.xxs)
-                    .pickableRow(file == f) { file = f }
+                    .padding(.vertical, Space.xs)
+                    .pickStackRow(file == f) { file = f }
             }
         }
-        .scrollContentBackground(.hidden)
         .background(Theme.canvas)
         .overlay {
             if files.isEmpty {

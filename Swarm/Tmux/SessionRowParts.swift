@@ -64,6 +64,18 @@ struct RowHighlight: View {
 }
 
 extension View {
+    /// A row of a `PickStack`: highlighted like `pickableRow`, drawn by the row itself.
+    func pickStackRow(_ selected: Bool, action: @escaping () -> Void) -> some View {
+        frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, Space.m)
+            .padding(.vertical, Space.xxs)
+            .contentShape(Rectangle())
+            .background(RowHighlight(selected: selected))
+            .onTapGesture(perform: action)
+            .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
+            .accessibilityAction(.default, action)
+    }
+
     /// A list row picked by clicking, highlighted like a session in the sidebar rather than
     /// with the system's tinted selection.
     /// A tap on the Mac, where a button in a list row kept one line's height and clipped the rest.

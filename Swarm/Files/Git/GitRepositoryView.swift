@@ -310,10 +310,10 @@ struct GitHistoryView: View {
     private static let page = 100
 
     var body: some View {
-        List { rows(selecting: selection != nil) }
+        list
         .overlay {
             if !loading, commits.isEmpty {
-                if query.isEmpty { EmptyState("No commits", symbol: "clock") } else { ContentUnavailableView.search(text: query) }
+                if query.isEmpty { EmptyState("No commits", symbol: "clock") } else { EmptyState.search(query) }
             }
         }
         .scrollContentBackground(.hidden)
@@ -333,6 +333,29 @@ struct GitHistoryView: View {
             await more()
         }
         .refreshable { commits = []; reachedEnd = false; await more() }
+    }
+
+    /// On the Mac a stack, not a List: a List in the window's middle column kept every row at one line's height.
+    @ViewBuilder private var list: some View {
+        #if os(macOS)
+        if let selection {
+            PickStack {
+                ForEach(days, id: \.day) { group in
+                    PickStackHeader(group.title)
+                    ForEach(group.commits) { commit in
+                        GitCommitRow(commit: commit, showsRefs: true)
+                            .pickStackRow(selection.wrappedValue == commit) { selection.wrappedValue = commit }
+                            .onAppear { if commit.id == commits.last?.id { Task { await more() } } }
+                    }
+                }
+                if loading { HStack { Spacer(); Loading(); Spacer() }.padding(Space.m) }
+            }
+        } else {
+            List { rows(selecting: false) }
+        }
+        #else
+        List { rows(selecting: selection != nil) }
+        #endif
     }
 
     @ViewBuilder private func rows(selecting: Bool) -> some View {
@@ -416,7 +439,7 @@ struct GitCommitRow: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: Space.m) {
             VStack(alignment: .leading, spacing: Space.xxs) {
-                Text(commit.subject).lineLimit(1).truncationMode(.tail)
+                Text(commit.subject).lineLimit(3)
                 HStack(spacing: Space.xs) {
                     Text("\(commit.author) · \(commit.date, format: .relative(presentation: .named))")
                         .font(.caption).foregroundStyle(.secondary)
