@@ -440,13 +440,15 @@ struct GitCommitRow: View {
         HStack(alignment: .firstTextBaseline, spacing: Space.m) {
             VStack(alignment: .leading, spacing: Space.xxs) {
                 Text(commit.subject).lineLimit(3)
-                HStack(spacing: Space.xs) {
-                    Text("\(commit.author) · \(commit.date, format: .relative(presentation: .named))")
-                        .font(.caption).foregroundStyle(.secondary)
-                        .lineLimit(1)
-                    if showsRefs {
-                        ForEach(commit.refs.prefix(3), id: \.self) { RefChip(ref: $0) }
+                Text("\(commit.author) · \(commit.date, format: .relative(presentation: .named))")
+                    .font(.caption).foregroundStyle(.secondary)
+                    .lineLimit(1)
+                // Branches and tags on a row of their own, wrapping, so none gets cut to "…".
+                if showsRefs, !commit.refs.isEmpty {
+                    WrappingRow(spacing: Space.xs) {
+                        ForEach(commit.refs.prefix(4), id: \.self) { RefChip(ref: $0).fixedSize() }
                     }
+                    .padding(.top, Space.xxs)
                 }
             }
             .fixedSize(horizontal: false, vertical: true)
