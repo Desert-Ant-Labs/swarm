@@ -145,16 +145,24 @@ enum ClaudeScreen {
     /// box edges and dashed rules dropped, at most 16 lines.
     private static func context(in lines: [String], above top: Int) -> [String] {
         let end = min(max(top, 0), lines.count)
-        // A plain rule opens the dialog, or a box's top edge (╭───╮).
-        guard let rule = lines[..<end].lastIndex(where: { line in
+        // A plain rule opens the dialog, or a box's top edge (╭───╮). In a pane too short for
+        // the whole dialog, Claude draws it from the top of the screen without that rule.
+        let rule = lines[..<end].lastIndex(where: { line in
             var t = line.trimmingCharacters(in: .whitespaces)
             if t.hasPrefix("╭"), t.hasSuffix("╮") { t = String(t.dropFirst().dropLast()) }
             return t.count > 20 && t.allSatisfy { $0 == "─" || $0 == "━" }
-        }), end - rule <= 60 else { return [] }
+        }) ?? -1
+        guard end - rule <= 60 else { return [] }
+        if rule < 0, lines.first?.trimmingCharacters(in: .whitespaces).isEmpty ?? true { return [] }
+        // Claude's tip, wrapped in a narrow pane: its lines go on in lower case or a quote.
+        var inTip = false
         let body = lines[(rule + 1)..<end].compactMap { line -> String? in
             var t = line.trimmingCharacters(in: .whitespaces)
             if t.hasPrefix("│") { t = String(t.dropFirst()).trimmingCharacters(in: .whitespaces) }
             if t.hasSuffix("│") { t = String(t.dropLast()).trimmingCharacters(in: .whitespaces) }
+            if t.hasPrefix("Tip:") { inTip = true; return nil }
+            if inTip, let c = t.first, c.isLowercase || c == "\"" { return nil }
+            inTip = false
             if t.isEmpty || t.allSatisfy({ "─━═╌┄-".contains($0) }) { return nil }
             return t
         }
