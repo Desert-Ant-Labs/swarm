@@ -40,16 +40,12 @@ struct ConversationView: View {
     /// Paths in messages open in the session's file panel after the click, since resizing the window
     /// mid-click loops AppKit layout and aborts; on Mac the link resigns focus first for the same reason.
     #if os(iOS)
-    /// How far the docked keyboard reaches up into the conversation.
-    private var keyboardOverlap: CGFloat {
-        KeyboardFrame.shared.top.map { max(area.frame.maxY - $0, 0) } ?? 0
-    }
-    private var crease: CreaseFit { CreaseFit(area, keyboard: keyboardOverlap) }
-    /// What the composer rises by above the home indicator band to clear the keyboard.
-    private var keyboardLift: CGFloat { max(keyboardOverlap - area.safeBottom, 0) }
+    private var crease: CreaseFit { CreaseFit(area) }
+    /// The keyboard's safe area is well above the home indicator's.
+    private var keyboardUp: Bool { area.safeBottom > ConversationComposerBar.windowHomeIndicator + Space.l }
     #else
     private var crease: CreaseFit { CreaseFit() }
-    private var keyboardLift: CGFloat { 0 }
+    private var keyboardUp: Bool { false }
     #endif
 
     var body: some View {
@@ -178,14 +174,9 @@ struct ConversationView: View {
         .defaultScrollAnchor(.bottom)
         .onScrollPhaseChange { _, phase in
             if phase == .interacting || phase == .tracking || phase == .decelerating { scrolledByYou = true }
-            #if os(iOS)
-            KeyboardFrame.shared.setDragging(phase == .interacting)
-            #endif
         }
         #if os(iOS)
-        .simultaneousGesture(TapGesture().onEnded {
-            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-        })
+        .simultaneousGesture(TapGesture().onEnded { Keyboard.dismiss() })
         #endif
         .defaultScrollAnchor(.bottom, for: .sizeChanges)
         .onScrollGeometryChange(for: Bool.self) { geo in
@@ -261,15 +252,11 @@ struct ConversationView: View {
             .animation(Motion.quick, value: atBottom)
         }
         .composerBar {
-            ConversationComposerBar(conversation: conversation, crease: crease, keyboard: keyboardLift)
+            ConversationComposerBar(conversation: conversation, crease: crease, keyboardUp: keyboardUp)
         }
         .sensoryFeedback(.impact(weight: .light), trigger: conversation.prompt != nil)
         #if os(iOS)
-        .onGeometryChange(for: CreaseFit.Area.self) { CreaseFit.area($0) } action: { new in
-            withAnimation(Motion.gentle) { area = new }
-        }
-        .background { KeyboardGuideReader().allowsHitTesting(false) }
-        .ignoresSafeArea(.keyboard, edges: .bottom)
+        .onGeometryChange(for: CreaseFit.Area.self) { CreaseFit.area($0) } action: { new in withAnimation(Motion.gentle) { area = new } }
         #endif
 
         .onAppear {

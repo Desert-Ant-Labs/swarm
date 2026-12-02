@@ -30,7 +30,7 @@ struct WorkspaceToolbar: ToolbarContent {
         #if os(iOS)
         ToolbarItem(placement: .navigation) {
             Button {
-                _ = terminal.view.resignFirstResponder()
+                Keyboard.dismiss()
                 if listFillsWindow {
                     withAnimation(Motion.gentle) { model.isSessionDrawerOpen = true }
                 } else {
@@ -47,7 +47,7 @@ struct WorkspaceToolbar: ToolbarContent {
         #endif
         if hasConversation, let agent = session?.agent {
             ToolbarItem(placement: .primaryAction) {
-                Button { model.toggleMode(for: id) } label: {
+                Button { Keyboard.dismiss(); model.toggleMode(for: id) } label: {
                     Group {
                         if mode == .conversation {
                             Image(systemName: "apple.terminal")
@@ -74,7 +74,7 @@ struct WorkspaceToolbar: ToolbarContent {
 
         if !isToolbarCrowded || panelOpen {
             ToolbarItem(placement: .primaryAction) {
-                Button { toggleFiles(terminal) } label: {
+                Button { Keyboard.dismiss(); toggleFiles(terminal) } label: {
                     Image(systemName: panelOpen ? "folder.fill" : "folder")
                         .contentTransition(.symbolEffect(.replace))
                 }
@@ -87,7 +87,7 @@ struct WorkspaceToolbar: ToolbarContent {
         if !isToolbarCrowded {
 
             ToolbarItem(placement: .primaryAction) {
-                Button { showScreen(terminal.host) } label: {
+                Button { Keyboard.dismiss(); showScreen(terminal.host) } label: {
                     Image(systemName: "display").symbolRenderingMode(.monochrome)
                 }
                 .keyboardShortcut("s", modifiers: [.command, .shift])
@@ -144,6 +144,7 @@ struct WorkspaceToolbar: ToolbarContent {
             }
             .accessibilityLabel("Session")
             .menuIndicator(.hidden)
+            .simultaneousGesture(TapGesture().onEnded { Keyboard.dismiss() })
             .onChange(of: photos) { _, items in
                 guard !items.isEmpty else { return }
                 photos = []
