@@ -81,6 +81,13 @@ struct AgentPrompt: Hashable, Codable, Sendable {
     var context: [String] = []
     /// The folder outside the session's that a permission dialog asks Claude may use.
     var folder: String?
+    /// Claude's review before several answers go out: each question and the answer given.
+    var answers: [Answer] = []
+
+    struct Answer: Hashable, Codable, Sendable {
+        var question: String
+        var answer: String
+    }
 
     /// The same choice in this prompt, found by key and label, or nil when the screen moved on.
     func matching(_ option: Option) -> Option? {

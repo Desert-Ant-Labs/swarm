@@ -165,10 +165,12 @@ enum ClaudeScreen {
             question.insert(t, at: 0)
             k -= 1
         }
-        let text = question.joined(separator: " ")
+        let answers = reviewed(question)
+        let text = answers.isEmpty ? question.joined(separator: " ") : "Review your answers"
         guard !text.isEmpty else { return nil }
         guard marked || text.hasSuffix("?") else { return nil }
         var prompt = AgentPrompt(question: text, options: options, selected: selected)
+        prompt.answers = answers
         prompt.canGoBack = tabs.map(isPastFirst) ?? false
         if tabs == nil {
             prompt.context = context(in: lines, above: k + 1)
@@ -177,6 +179,26 @@ enum ClaudeScreen {
                 ? folder(in: prompt.context + options.map(\.label)) : nil
         }
         return prompt
+    }
+
+    /// The questions and answers on Claude's review before submitting several answers:
+    /// `● question` wrapping onto indented lines, then `→ answer`. Empty for any other prompt.
+    private static func reviewed(_ lines: [String]) -> [AgentPrompt.Answer] {
+        guard lines.contains(where: { $0.hasPrefix("● ") }), lines.contains(where: { $0.hasPrefix("→ ") }) else { return [] }
+        var out: [AgentPrompt.Answer] = []
+        var inAnswer = false
+        for line in lines {
+            if line.hasPrefix("● ") {
+                out.append(.init(question: String(line.dropFirst(2)), answer: ""))
+                inAnswer = false
+            } else if line.hasPrefix("→ "), !out.isEmpty {
+                out[out.count - 1].answer = String(line.dropFirst(2))
+                inAnswer = true
+            } else if !out.isEmpty {
+                if inAnswer { out[out.count - 1].answer += " " + line } else { out[out.count - 1].question += " " + line }
+            }
+        }
+        return out
     }
 
     /// A permission dialog's body, between the rule that opens it and its question:

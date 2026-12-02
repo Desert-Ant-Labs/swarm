@@ -51,11 +51,15 @@ struct PromptCard: View {
                     }
                 }
             }
-            InlineMarkdown(prompt.question)
-                .font(.system(size: ChatStyle.bodySize))
-                .lineSpacing(ChatStyle.space(Space.xxs))
-                .fixedSize(horizontal: false, vertical: true)
-                .textSelection(.enabled).selectableTextTint()
+            if prompt.answers.isEmpty {
+                InlineMarkdown(prompt.question)
+                    .font(.system(size: ChatStyle.bodySize))
+                    .lineSpacing(ChatStyle.space(Space.xxs))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled).selectableTextTint()
+            } else {
+                review
+            }
 
             VStack(spacing: ChatStyle.space(Space.s)) {
                 ForEach(Array(prompt.options.enumerated()), id: \.offset) { index, option in
@@ -129,6 +133,27 @@ struct PromptCard: View {
     }
 
     /// One choice: its key, the label, and what it means underneath.
+    /// Each question asked, quiet, with the answer given under it.
+    private var review: some View {
+        VStack(alignment: .leading, spacing: ChatStyle.space(Space.m)) {
+            Text(prompt.question)
+                .font(.system(size: ChatStyle.bodySize, weight: .semibold))
+            ForEach(Array(prompt.answers.enumerated()), id: \.offset) { _, item in
+                VStack(alignment: .leading, spacing: ChatStyle.space(Space.xxs)) {
+                    InlineMarkdown(item.question)
+                        .font(ChatStyle.font(.subheadline))
+                        .foregroundStyle(.secondary)
+                    InlineMarkdown(item.answer)
+                        .font(.system(size: ChatStyle.bodySize))
+                }
+                .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .lineSpacing(ChatStyle.space(Space.xxs))
+        .textSelection(.enabled).selectableTextTint()
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
     private func row(_ option: AgentPrompt.Option, recommended: Bool) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: ChatStyle.space(Space.m)) {
             Text(option.key)
