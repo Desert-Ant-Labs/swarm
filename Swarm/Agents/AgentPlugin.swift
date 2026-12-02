@@ -69,7 +69,8 @@ extension AgentPlugin {
     func content(of lines: [String]) -> [String] { lines }
     /// Most menus take the choice's number; one without numbers is walked with the arrows.
     func keys(choosing option: AgentPrompt.Option, in prompt: AgentPrompt) -> [String] {
-        option.key.isEmpty || prompt.cursorInField ? prompt.arrowKeys(to: option) : [option.key]
+        if option.key.isEmpty || prompt.cursorInField { return prompt.arrowKeys(to: option) }
+        return prompt.needsEnter ? [option.key, "Enter"] : [option.key]
     }
 
     func state(status: String?, screen: AgentScreen) -> AgentState {

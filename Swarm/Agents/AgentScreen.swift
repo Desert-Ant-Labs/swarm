@@ -83,6 +83,8 @@ struct AgentPrompt: Hashable, Codable, Sendable {
     var folder: String?
     /// Claude's review before several answers go out: each question and the answer given.
     var answers: [Answer] = []
+    /// A number key only moves the cursor, as in Claude's questions with previews.
+    var needsEnter = false
 
     struct Answer: Hashable, Codable, Sendable {
         var question: String

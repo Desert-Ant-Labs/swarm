@@ -171,6 +171,7 @@ enum ClaudeScreen {
         guard marked || text.hasSuffix("?") else { return nil }
         var prompt = AgentPrompt(question: text, options: options, selected: selected)
         prompt.answers = answers
+        prompt.needsEnter = lines != screen
         prompt.canGoBack = tabs.map(isPastFirst) ?? false
         if tabs == nil {
             prompt.context = context(in: lines, above: k + 1)
