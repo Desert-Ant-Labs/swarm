@@ -3,6 +3,11 @@ import SwiftUI
 /// A read-only text file with line numbers and syntax colors; long lines scroll
 /// sideways or wrap.
 struct CodeView: View {
+    #if os(macOS)
+    static let fontSize: CGFloat = 12
+    #else
+    static let fontSize: CGFloat = 13
+    #endif
     let text: String
     let fileName: String
     var wrap = false
@@ -24,19 +29,52 @@ struct CodeView: View {
         #endif
     }
 
-    /// One block of numbers beside one block of text: fast for long files, and aligned
-    /// because nothing wraps.
-    private func unwrapped(_ colored: AttributedString) -> some View {
-        let lines = max(text.split(separator: "\n", omittingEmptySubsequences: false).count, 1)
+    /// One block of numbers beside one block of text, aligned because nothing wraps, so a
+    /// selection can span lines. A big file goes a line per row instead: drawn as one text, a
+    /// 580-line HTML file outgrew what the GPU draws in one piece and showed as empty bars.
+    @ViewBuilder private func unwrapped(_ colored: AttributedString) -> some View {
+        let all = text.split(separator: "\n", omittingEmptySubsequences: false)
+        if all.count > 200 || all.contains(where: { $0.count > 400 }) {
+            rows(colored, count: all.count)
+        } else {
+            block(colored, lines: max(all.count, 1))
+        }
+    }
+
+    private func rows(_ colored: AttributedString, count: Int) -> some View {
+        let lines = Self.split(colored, text)
+        let gutter = CGFloat(String(lines.count).count) * 8 + 4
         return ScrollView([.vertical, .horizontal]) {
+            LazyVStack(alignment: .leading, spacing: 2) {
+                ForEach(lines.indices, id: \.self) { i in
+                    HStack(alignment: .firstTextBaseline, spacing: Space.m) {
+                        Text("\(i + 1)")
+                            .foregroundStyle(.tertiary)
+                            .frame(width: gutter, alignment: .trailing)
+                            .accessibilityHidden(true)
+                        Text(lines[i])
+                            .textSelection(.enabled).selectableTextTint()
+                            .fixedSize(horizontal: true, vertical: false)
+                    }
+                    .mono(Self.fontSize)
+                }
+            }
+            .padding(.horizontal, Space.gutter)
+            .padding(.vertical, Space.l)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private func block(_ colored: AttributedString, lines: Int) -> some View {
+        ScrollView([.vertical, .horizontal]) {
             HStack(alignment: .top, spacing: Space.m) {
                 Text((1...lines).map(String.init).joined(separator: "\n"))
-                    .mono(13)
+                    .mono(Self.fontSize)
                     .foregroundStyle(.tertiary)
                     .multilineTextAlignment(.trailing)
                     .accessibilityHidden(true)
                 Text(colored)
-                    .mono(13)
+                    .mono(Self.fontSize)
                     .textSelection(.enabled).selectableTextTint()
                     .fixedSize(horizontal: true, vertical: false)
             }
@@ -64,7 +102,7 @@ struct CodeView: View {
                             .textSelection(.enabled).selectableTextTint()
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
-                    .mono(13)
+                    .mono(Self.fontSize)
                 }
             }
             .padding(.horizontal, Space.gutter)
