@@ -6,7 +6,6 @@ enum Agents {
         ClaudePlugin(),
         CodexPlugin(),
         PiPlugin(),
-        TerminalAgent(kind: AgentKind("gemini"), name: "Gemini", command: "gemini", symbol: "diamond"),
         TerminalAgent(kind: AgentKind("aider"), name: "Aider", command: "aider", symbol: "wand.and.stars"),
     ]
 
