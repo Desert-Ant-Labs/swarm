@@ -64,7 +64,7 @@ struct SessionIconPicker: View {
                 .padding(.vertical, Space.s)
             }
             .scrollEdgeEffectStyle(.soft, for: .vertical)
-            .overlay { if shown.isEmpty { ContentUnavailableView.search(text: query) } }
+            .overlay { if shown.isEmpty { EmptyState.search(query) } }
             .searchable(text: $query, prompt: "Symbols")
             .navigationTitle("Tag")
             .navigationSubtitle(name)
@@ -145,7 +145,7 @@ struct SessionIconPicker: View {
         .scrollEdgeEffectStyle(.soft, for: .vertical)
         .overlay {
             if shown.isEmpty {
-                ContentUnavailableView.search(text: query)
+                EmptyState.search(query)
             }
         }
     }

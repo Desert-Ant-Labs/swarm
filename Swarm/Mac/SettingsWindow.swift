@@ -141,7 +141,7 @@ private struct HostsPane: View {
                 .padding([.horizontal, .bottom], Space.l)
             }
         } else {
-            ContentUnavailableView("No Host", systemImage: "server.rack")
+            EmptyState("No host", symbol: "server.rack")
         }
     }
 

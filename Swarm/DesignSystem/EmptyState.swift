@@ -15,9 +15,9 @@ struct EmptyState<Icon: View, Actions: View>: View {
     var body: some View {
         VStack(spacing: 0) {
             icon()
-                .padding(.bottom, Space.l + Space.xs)
+                .padding(.bottom, Space.m)
             Text(title)
-                .font(.title3.weight(.semibold))
+                .font(.headline)
                 .multilineTextAlignment(.center)
             if let message {
                 Text(message)
@@ -53,6 +53,11 @@ extension EmptyState where Icon == SymbolTile, Actions == EmptyView {
     init(_ title: String, symbol: String, message: String? = nil, tint: Color? = nil) {
         self.init(title: title, message: message, icon: { SymbolTile(symbol: symbol, tint: tint) }, actions: { EmptyView() })
     }
+
+    /// Nothing matched a search.
+    static func search(_ query: String) -> Self {
+        EmptyState("No results for \u{201C}\(query.trimmingCharacters(in: .whitespaces))\u{201D}", symbol: "magnifyingglass")
+    }
 }
 
 /// The glyph of an empty state in a quiet raised tile.
@@ -63,9 +68,9 @@ struct SymbolTile: View {
 
     var body: some View {
         Image(systemName: symbol)
-            .font(.system(size: 22, weight: .medium))
+            .font(.system(size: 18, weight: .medium))
             .foregroundStyle(tint.map { AnyShapeStyle($0) } ?? AnyShapeStyle(.secondary))
-            .frame(width: 60, height: 60)
+            .frame(width: 48, height: 48)
             .background(Theme.surface, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
             .overlay {
                 RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
@@ -80,9 +85,9 @@ struct SymbolTile: View {
 struct MarkTile: View {
     var body: some View {
         DA.Mark(.isolated)
-            .frame(width: 40)
+            .frame(width: 32)
             .foregroundStyle(.primary)
-            .frame(width: 60, height: 60)
+            .frame(width: 48, height: 48)
             .background(Theme.surface, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
             .overlay {
                 RoundedRectangle(cornerRadius: Radius.card, style: .continuous)

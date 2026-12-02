@@ -18,8 +18,7 @@ struct PinnedView: View {
             }
             .overlay {
                 if model.pins.pins.isEmpty {
-                    ContentUnavailableView("No pins yet", systemImage: "pin",
-                                           description: Text("Pin a message from its menu to keep it here."))
+                    EmptyState("No pins yet", symbol: "pin", message: "Pin a message from its menu to keep it here.")
                 }
             }
             .navigationTitle("Pinned")
