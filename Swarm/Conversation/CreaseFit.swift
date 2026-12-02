@@ -50,8 +50,34 @@ struct CreaseFit: Equatable {
 @Observable @MainActor
 final class KeyboardFrame {
     static let shared = KeyboardFrame()
-    /// Nil while the keyboard is hidden, floating or undocked.
-    private(set) var top: CGFloat?
+    /// Nil while the keyboard is hidden, floating or undocked. While you drag the conversation,
+    /// the layout guide's lower top wins, so the composer follows the keyboard down with your finger.
+    var top: CGFloat? {
+        guard let resting else { return nil }
+        guard dragging, let guide else { return resting }
+        return max(resting, guide)
+    }
+    /// Where the notifications last put the keyboard.
+    private var resting: CGFloat?
+    /// The keyboard layout guide's top, which moves during an interactive dismissal.
+    private var guide: CGFloat?
+    private var dragging = false
+    private var dragEnd: Task<Void, Never>?
+
+    /// Set while a scroll view that dismisses the keyboard interactively is under your finger.
+    /// Held a moment after, until the keyboard's own notification says where it ends up.
+    func setDragging(_ on: Bool) {
+        dragEnd?.cancel()
+        if on { dragging = true; return }
+        dragEnd = Task {
+            try? await Task.sleep(for: .milliseconds(600))
+            if !Task.isCancelled { dragging = false }
+        }
+    }
+
+    fileprivate func setGuide(_ top: CGFloat) {
+        if guide != top { guide = top }
+    }
 
     private init() {
         let names = [UIResponder.keyboardWillChangeFrameNotification, UIResponder.keyboardDidChangeFrameNotification,
@@ -72,8 +98,42 @@ final class KeyboardFrame {
             .compactMap { ($0 as? UIWindowScene)?.keyWindow?.bounds.height }.first ?? 0
         var new: CGFloat?
         if !hiding, let end, end.height > 0, end.maxY >= height - 1, end.minY < height { new = end.minY }
-        guard new != top else { return }
-        withAnimation(.smooth(duration: max(duration ?? 0.25, 0.15))) { top = new }
+        guard new != resting else { return }
+        withAnimation(.smooth(duration: max(duration ?? 0.25, 0.15))) { resting = new }
+    }
+}
+
+/// Reports the keyboard layout guide's top to `KeyboardFrame` as it moves, so a drag that
+/// dismisses the keyboard can move the composer with it.
+struct KeyboardGuideReader: UIViewRepresentable {
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView()
+        view.isUserInteractionEnabled = false
+        view.keyboardLayoutGuide.usesBottomSafeArea = false
+        let probe = Probe()
+        probe.translatesAutoresizingMaskIntoConstraints = false
+        probe.isUserInteractionEnabled = false
+        view.addSubview(probe)
+        NSLayoutConstraint.activate([
+            probe.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            probe.widthAnchor.constraint(equalToConstant: 1),
+            probe.heightAnchor.constraint(equalToConstant: 1),
+            probe.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor),
+        ])
+        return view
+    }
+
+    func updateUIView(_ view: UIView, context: Context) {}
+
+    private final class Probe: UIView {
+        override var center: CGPoint { didSet { report() } }
+        override var frame: CGRect { didSet { report() } }
+        override func didMoveToWindow() { super.didMoveToWindow(); report() }
+
+        private func report() {
+            guard let window, let superview else { return }
+            KeyboardFrame.shared.setGuide(superview.convert(frame, to: window).maxY)
+        }
     }
 }
 #endif
