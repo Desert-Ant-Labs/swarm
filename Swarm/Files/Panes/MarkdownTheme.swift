@@ -8,6 +8,8 @@ extension MarkdownUI.Theme {
     #else
     @MainActor static let swarm: MarkdownUI.Theme = prose(body: 16, headings: 1, wideTables: false)
     #endif
+    /// Presenter mode: large enough to read as notes on a call or across a shared screen.
+    @MainActor static let presenter: MarkdownUI.Theme = prose(body: TextPane.presenterSize, headings: 1, wideTables: false)
 
     /// The app's Markdown typography for documents and replies, after the Desertant Obsidian theme.
     /// Every space is in ems, so the theme keeps its proportions at any size.

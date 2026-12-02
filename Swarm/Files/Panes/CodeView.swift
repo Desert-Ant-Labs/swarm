@@ -13,6 +13,10 @@ struct CodeView: View {
     let text: String
     let fileName: String
     var wrap = false
+    var fontSize = CodeView.fontSize
+    private var lineSpacing: CGFloat { (fontSize / 3).rounded() }
+    /// Room for the line numbers, a digit's width each.
+    private func gutter(_ count: Int) -> CGFloat { CGFloat(String(count).count) * fontSize * 0.65 + 4 }
     /// Opens the editor at a line (from 1), offered on each line's context menu.
     var onEditLine: ((Int) -> Void)? = nil
 
@@ -48,9 +52,9 @@ struct CodeView: View {
 
     private func rows(_ colored: AttributedString, count: Int) -> some View {
         let lines = Self.split(colored, text)
-        let gutter = CGFloat(String(lines.count).count) * 8 + 4
+        let gutter = gutter(lines.count)
         return ScrollView([.vertical, .horizontal]) {
-            LazyVStack(alignment: .leading, spacing: Self.lineSpacing) {
+            LazyVStack(alignment: .leading, spacing: lineSpacing) {
                 ForEach(lines.indices, id: \.self) { i in
                     HStack(alignment: .firstTextBaseline, spacing: Space.m) {
                         Text("\(i + 1)")
@@ -61,7 +65,7 @@ struct CodeView: View {
                             .textSelection(.enabled).selectableTextTint()
                             .fixedSize(horizontal: true, vertical: false)
                     }
-                    .mono(Self.fontSize)
+                    .mono(fontSize)
                     .contentShape(Rectangle())
                     .textMenu(editItems(i + 1))
                 }
@@ -76,16 +80,16 @@ struct CodeView: View {
         ScrollView([.vertical, .horizontal]) {
             HStack(alignment: .top, spacing: Space.m) {
                 Text((1...lines).map(String.init).joined(separator: "\n"))
-                    .mono(Self.fontSize)
+                    .mono(fontSize)
                     .foregroundStyle(.tertiary)
                     .multilineTextAlignment(.trailing)
                     .accessibilityHidden(true)
                 Text(colored)
-                    .mono(Self.fontSize)
+                    .mono(fontSize)
                     .textSelection(.enabled).selectableTextTint()
                     .fixedSize(horizontal: true, vertical: false)
             }
-            .lineSpacing(Self.lineSpacing)
+            .lineSpacing(lineSpacing)
             .padding(.horizontal, Space.gutter)
             .padding(.vertical, Space.l)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -96,9 +100,9 @@ struct CodeView: View {
     /// whole file, so multi-line comments stay colored.
     private func wrapped(_ colored: AttributedString) -> some View {
         let lines = Self.split(colored, text)
-        let gutter = CGFloat(String(lines.count).count) * 8 + 4
+        let gutter = gutter(lines.count)
         return ScrollView(.vertical) {
-            LazyVStack(alignment: .leading, spacing: Self.lineSpacing) {
+            LazyVStack(alignment: .leading, spacing: lineSpacing) {
                 ForEach(lines.indices, id: \.self) { i in
                     HStack(alignment: .firstTextBaseline, spacing: Space.m) {
                         Text("\(i + 1)")
@@ -109,7 +113,7 @@ struct CodeView: View {
                             .textSelection(.enabled).selectableTextTint()
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
-                    .mono(Self.fontSize)
+                    .mono(fontSize)
                     .contentShape(Rectangle())
                     .textMenu(editItems(i + 1))
                 }

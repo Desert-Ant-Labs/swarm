@@ -32,6 +32,11 @@ struct TextPane: View {
     @Environment(\.panelShowsClose) private var hasClose
     /// Wrap long lines, remembered per file extension.
     @State private var wrapLines = false
+    /// Large type for notes on a call or a shared screen, per window.
+    @SceneStorage("files.presenter") private var presenterMode = false
+    @Environment(\.isFileWindow) private var isFileWindow
+    private var presenting: Bool { presenterMode && isFileWindow }
+    static let presenterSize: CGFloat = 28
     /// A narrow panel moves Edit into the menu.
     @State private var narrow = false
 
@@ -53,10 +58,16 @@ struct TextPane: View {
                 .onGeometryChange(for: Bool.self) { $0.size.width < 560 } action: { narrow = $0 }
                 .paneBar(title: doc.name, subtitle: subtitle, isRoot: isRoot, onClose: onClose) { paneActions }
                 .background {
-                    Button("") { withAnimation(Motion.quick) { mode = mode == .preview ? .edit : .preview } }
+                    Button("") { toggleEdit() }
                         .keyboardShortcut("e", modifiers: .command)
                         .opacity(0)
                         .accessibilityHidden(true)
+                    if isFileWindow {
+                        Button("") { togglePresenter() }
+                            .keyboardShortcut("p", modifiers: [.command, .shift])
+                            .opacity(0)
+                            .accessibilityHidden(true)
+                    }
                 }
         }
         .animation(Motion.gentle, value: mode)
@@ -87,7 +98,15 @@ struct TextPane: View {
     }
 
     private func toggleEdit() {
+        guard !presenting else { return }
         withAnimation(Motion.quick) { mode = mode == .preview ? .edit : .preview }
+    }
+
+    private func togglePresenter() {
+        withAnimation(Motion.gentle) {
+            presenterMode.toggle()
+            if presenterMode { mode = .preview }
+        }
     }
 
     private var loaded: Bool { !doc.text.isEmpty || doc.error != nil }
@@ -99,7 +118,7 @@ struct TextPane: View {
                     .help("Model")
                     .accessibilityLabel("Show Model")
             }
-            if !narrow {
+            if !narrow, !presenting {
                 Button(action: toggleEdit) {
                     Image(systemName: mode == .preview ? "pencil" : "eye")
                         .contentTransition(.symbolEffect(.replace))
@@ -107,7 +126,7 @@ struct TextPane: View {
                 .accessibilityLabel(mode == .preview ? "Edit" : "Preview")
             }
 
-            if doc.isDirty || doc.saving {
+            if (doc.isDirty || doc.saving) && !presenting {
                 Button {
                     Task { await doc.save() }
                 } label: {
@@ -124,7 +143,14 @@ struct TextPane: View {
 
             Menu {
                 FileWindowMenuItems()
-                if narrow {
+                if isFileWindow {
+                    Toggle(isOn: Binding(get: { presenterMode }, set: { _ in togglePresenter() })) {
+                        Label("Presenter Mode", systemImage: "textformat.size")
+                    }
+                    .keyboardShortcut("p", modifiers: [.command, .shift])
+                    Divider()
+                }
+                if narrow, !presenting {
                     Button(mode == .preview ? "Edit" : "Preview",
                            systemImage: mode == .preview ? "pencil" : "eye", action: toggleEdit)
                     Divider()
@@ -167,7 +193,7 @@ struct TextPane: View {
                 .transition(.opacity)
         } else {
             Group {
-                switch mode {
+                switch presenting ? .preview : mode {
                 case .preview: previewView
                 case .edit: editor
                 case .split:
@@ -192,7 +218,9 @@ struct TextPane: View {
         } else if doc.isHTML {
             HTMLPreview(html: preview, path: doc.path, host: doc.host)
         } else {
-            CodeView(text: preview, fileName: doc.name, wrap: wrapLines, onEditLine: { edit(at: $0) })
+            CodeView(text: preview, fileName: doc.name, wrap: wrapLines,
+                     fontSize: presenting ? Self.presenterSize - 6 : CodeView.fontSize,
+                     onEditLine: presenting ? nil : { edit(at: $0) })
                 #if os(macOS)
                 .scrollTopFade()
                 #endif
@@ -212,9 +240,9 @@ struct TextPane: View {
                     ForEach(Array(blocks.enumerated()), id: \.element.id) { index, block in
                         Markdown(Self.stripHTML(block.text), baseURL: base)
                             // Margins collapse as in one view: the larger of the two, not both.
-                            .padding(.top, index == 0 ? 0 : max(Self.topMargin(block) - Self.bottomMargin(blocks[index - 1]), 0))
-                            .padding(.bottom, index == blocks.count - 1 ? 0 : Self.bottomMargin(block))
-                            .textMenu([
+                            .padding(.top, index == 0 ? 0 : max(Self.topMargin(block, size: bodySize) - Self.bottomMargin(blocks[index - 1], size: bodySize), 0))
+                            .padding(.bottom, index == blocks.count - 1 ? 0 : Self.bottomMargin(block, size: bodySize))
+                            .textMenu(presenting ? [] : [
                                 TextMenuItem(title: "Edit", symbol: "pencil") { edit(at: block.line) },
                                 TextMenuItem(title: "Copy Section", symbol: "text.page") {
                                     Pasteboard.string = Self.section(around: index, in: blocks, source: preview)
@@ -224,11 +252,11 @@ struct TextPane: View {
                     }
                 }
                 .markdownImageProvider(RemoteImageProvider(host: doc.host))
-                .markdownTheme(.swarm)
+                .markdownTheme(presenting ? .presenter : .swarm)
                 .markdownCodeSyntaxHighlighter(.swarm)
                 .textSelection(.enabled).selectableTextTint()
             }
-                .frame(maxWidth: Space.readable, alignment: .leading)
+                .frame(maxWidth: Space.readable * bodySize / Self.baseSize, alignment: .leading)
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { columnWidth = $0 }
                 .environment(\.markdownColumnWidth, columnWidth)
                 .padding(.horizontal, Space.gutter)
@@ -267,19 +295,20 @@ struct TextPane: View {
     }
 
     #if os(macOS)
-    private static let bodySize: CGFloat = 14
+    private static let baseSize: CGFloat = 14
     #else
-    private static let bodySize: CGFloat = 16
+    private static let baseSize: CGFloat = 16
     #endif
+    private var bodySize: CGFloat { presenting ? Self.presenterSize : Self.baseSize }
 
     /// The theme's margins, in points: each block is its own view, and a view drops its
     /// first block's top margin and its last block's bottom one.
-    private static func topMargin(_ block: MarkdownBlock) -> CGFloat {
+    private static func topMargin(_ block: MarkdownBlock, size bodySize: CGFloat) -> CGFloat {
         let ems: [CGFloat] = [1.9 * 1.6, 2.1 * 1.3, 1.8 * 1.1, 1.6, 1.1 * 0.9, 1 * 0.85]
         return block.heading.map { ems[$0 - 1] * bodySize } ?? 0
     }
 
-    private static func bottomMargin(_ block: MarkdownBlock) -> CGFloat {
+    private static func bottomMargin(_ block: MarkdownBlock, size bodySize: CGFloat) -> CGFloat {
         let ems: [CGFloat] = [0.75 * 1.6, 0.65 * 1.3, 0.55 * 1.1, 0.45, 0.25 * 0.9, 0.25 * 0.85]
         return (block.heading.map { ems[$0 - 1] } ?? 1.3) * bodySize
     }

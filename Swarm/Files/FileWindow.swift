@@ -21,6 +21,8 @@ struct FileWindowActions {
 
 extension EnvironmentValues {
     @Entry var fileWindowActions: FileWindowActions? = nil
+    /// In a file's own window, where presenter mode is offered.
+    @Entry var isFileWindow = false
 }
 
 /// Full Screen and Open in New Window, for a pane's menu.
@@ -78,6 +80,12 @@ struct FileWindow: View {
                 .navigationDestination(for: RemoteDocument.self) { pane($0, isRoot: false) }
         }
         .environment(\.panelShowsClose, onClose != nil)
+        .environment(\.isFileWindow, true)
+        #if os(macOS)
+        // The file's header leads the bar; the system's "File" title pushed it off center.
+        .toolbar(removing: .title)
+        .navigationTitle(root.name)
+        #endif
         .background(Theme.canvas.ignoresSafeArea())
     }
 
