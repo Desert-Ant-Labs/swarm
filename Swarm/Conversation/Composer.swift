@@ -170,6 +170,21 @@ struct Composer: View {
         .animation(Motion.quick, value: commandMatches)
         .onAppear {
             if draft.isEmpty, let saved = UserDefaults.standard.string(forKey: draftKey) { draft = saved }
+            #if DEBUG
+            if var text = DebugFlag.draft.value {
+                let expand = text.hasPrefix("expand:")
+                if expand { text.removeFirst("expand:".count) }
+                draft = text.replacingOccurrences(of: "\\n", with: "\n")
+                Task {
+                    try? await Task.sleep(for: .seconds(1))
+                    if expand { showsExpandedEditor = true; return }
+                    focused = true
+                    guard DebugFlag.hideKeyboard.isSet else { return }
+                    try? await Task.sleep(for: .seconds(3))
+                    focused = false
+                }
+            }
+            #endif
         }
         .onChange(of: draft.hasPrefix("/")) { _, typing in
             if typing { conversation.refreshCommands() }
@@ -190,9 +205,13 @@ struct Composer: View {
         .sheet(isPresented: $showsExpandedEditor) {
             ExpandedEditor(draft: $draft, placeholder: replyPrompt, canSend: canSend,
                            onPasteImage: { add($0) },
-                           onSend: { send(); showsExpandedEditor = false })
+                           onSend: { send(); showsExpandedEditor = false },
+                           attach: { attachToolbarButton },
+                           attachments: { if !attachments.isEmpty { attachmentStrip } })
+                .modifier(Pickers { pickers($0, active: true) })
                 .leadingSheet()
         }
+        .modifier(Pickers { pickers($0, active: !showsExpandedEditor) })
         .animation(Motion.quick, value: showsStop)
         .animation(Motion.quick, value: sendError)
         .animation(Motion.quick, value: attachments)
@@ -306,7 +325,16 @@ struct Composer: View {
 
     // MARK: - Controls
 
-    private var attachButton: some View {
+    private var attachButton: some View { attachControl { attachLabel }.buttonStyle(.plain) }
+
+    /// Attach as a plain toolbar button, for the expanded editor.
+    private var attachToolbarButton: some View {
+        attachControl {
+            Label("Attach Image", systemImage: uploading ? "ellipsis" : "plus")
+        }
+    }
+
+    private func attachControl(@ViewBuilder label: () -> some View) -> some View {
         #if os(iOS)
         Menu {
             Button("Choose Photos", systemImage: "photo.on.rectangle") { pick { showsImagePicker = true } }
@@ -314,32 +342,39 @@ struct Composer: View {
                 Button("Take Photo", systemImage: "camera") { pick { showsCamera = true } }
             }
         } label: {
-            attachLabel
+            label()
         }
         .menuIndicator(.hidden)
         .menuOrder(.fixed)
-        .buttonStyle(.plain)
         .foregroundStyle(.primary)
         .disabled(uploading)
         .accessibilityLabel("Attach Image")
-        .photosPicker(isPresented: $showsImagePicker, selection: $photos, maxSelectionCount: 10,
-                      selectionBehavior: .ordered, matching: .images)
-        .fullScreenCover(isPresented: $showsCamera) {
-            CameraPicker { photo in
-                add(photo)
-                focused = true
-            }
-            .ignoresSafeArea()
-        }
         #else
-        Button { showsImagePicker = true } label: { attachLabel }
-            .buttonStyle(.plain)
+        Button { showsImagePicker = true } label: { label() }
             .foregroundStyle(.primary)
             .disabled(uploading)
             .accessibilityLabel("Attach Image")
-            .fileImporter(isPresented: $showsImagePicker, allowedContentTypes: [.image], allowsMultipleSelection: true) { result in
-                guard case .success(let urls) = result else { return }
-                for url in urls { attach(file: url) }
+        #endif
+    }
+
+    /// The image pickers, presented from the composer or, while it's up, the expanded editor.
+    private func pickers(_ view: some View, active: Bool) -> some View {
+        #if os(macOS)
+        view.fileImporter(isPresented: active ? $showsImagePicker : .constant(false),
+                          allowedContentTypes: [.image], allowsMultipleSelection: true) { result in
+            guard case .success(let urls) = result else { return }
+            for url in urls { attach(file: url) }
+        }
+        #else
+        view
+            .photosPicker(isPresented: active ? $showsImagePicker : .constant(false), selection: $photos,
+                          maxSelectionCount: 10, selectionBehavior: .ordered, matching: .images)
+            .fullScreenCover(isPresented: active ? $showsCamera : .constant(false)) {
+                CameraPicker { photo in
+                    add(photo)
+                    focused = !showsExpandedEditor
+                }
+                .ignoresSafeArea()
             }
         #endif
     }
@@ -454,39 +489,46 @@ struct Composer: View {
     }
 }
 
-/// The draft at full height for long messages, with Done to fold it back and Send.
-private struct ExpandedEditor: View {
+/// The draft at full height for long messages, with its images, a button to fold it back, and Send.
+private struct ExpandedEditor<Attach: View, Attachments: View>: View {
     @Binding var draft: String
     let placeholder: String
     let canSend: Bool
     let onPasteImage: (PastedImage) -> Void
     let onSend: () -> Void
+    @ViewBuilder let attach: () -> Attach
+    @ViewBuilder let attachments: () -> Attachments
     @Environment(\.dismiss) private var dismiss
     @State private var focused = true
 
     var body: some View {
         NavigationStack {
-            ComposerTextView(text: $draft, focused: $focused, placeholder: placeholder,
-                             font: .systemFont(ofSize: ChatStyle.bodySize),
-                             fillsHeight: true, onPasteImage: onPasteImage,
-                             onSubmit: { if canSend { onSend(); dismiss() } })
-                .padding(.horizontal, Space.gutter)
-                .padding(.top, Space.m)
-                .background(Theme.canvas.ignoresSafeArea())
-                .navigationTitle("Message")
-                #if os(iOS)
-                .navigationBarTitleDisplayMode(.inline)
-                #endif
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button("Done") { dismiss() }
-                    }
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("Send", action: onSend)
-                            .disabled(!canSend)
-                            .keyboardShortcut(.return, modifiers: .command)
-                    }
+            VStack(alignment: .leading, spacing: 0) {
+                attachments()
+                ComposerTextView(text: $draft, focused: $focused, placeholder: placeholder,
+                                 font: .systemFont(ofSize: ChatStyle.bodySize),
+                                 fillsHeight: true, onPasteImage: onPasteImage,
+                                 onSubmit: { if canSend { onSend(); dismiss() } })
+                    .padding(.horizontal, Space.gutter)
+                    .padding(.top, Space.m)
+            }
+            .background(Theme.canvas.ignoresSafeArea())
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Collapse", systemImage: "arrow.down.right.and.arrow.up.left") { dismiss() }
                 }
+                ToolbarItem(placement: .primaryAction) {
+                    attach()
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Send", systemImage: "arrow.up", action: onSend)
+                        .disabled(!canSend)
+                        .keyboardShortcut(.return, modifiers: .command)
+                }
+            }
         }
         #if os(iOS)
         .presentationDetents([.large])
@@ -494,6 +536,13 @@ private struct ExpandedEditor: View {
         .frame(minWidth: 560, minHeight: 420)
         #endif
     }
+}
+
+/// Applies the composer's pickers to a view.
+private struct Pickers<Result: View>: ViewModifier {
+    let apply: (AnyView) -> Result
+    init(_ apply: @escaping (AnyView) -> Result) { self.apply = apply }
+    func body(content: Content) -> some View { apply(AnyView(content)) }
 }
 
 extension EnvironmentValues {
