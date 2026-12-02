@@ -163,13 +163,40 @@ enum ScreenText {
             }
         }
         guard options.count >= 2, marked, let first else { return nil }
-        let question = lines[..<first].reversed()
-            .map { $0.trimmingCharacters(in: .whitespaces) }
-            .drop { $0.isEmpty }
-            .prefix { !$0.isEmpty && !isChrome($0) }
-            .reversed().joined(separator: " ")
+        // Up to two paragraphs above the choices, as Codex puts a title over the text
+        // ("Update available!", then the release notes link).
+        var paragraphs: [String] = []
+        var rest = lines[..<first].reversed().map { $0.trimmingCharacters(in: .whitespaces) }[...]
+        while paragraphs.count < 2 {
+            rest = rest.drop { $0.isEmpty }
+            let block = rest.prefix { !$0.isEmpty && !isChrome($0) }
+            guard !block.isEmpty, paragraphs.isEmpty || block.count <= 2 else { break }
+            paragraphs.insert(block.reversed().joined(separator: " "), at: 0)
+            rest = rest.dropFirst(block.count)
+            if let next = rest.first, !next.isEmpty { break }
+        }
+        // A question further up (Codex's "Would you like to run the following command?") takes
+        // the paragraphs under it, the reason and the command, as context.
+        var context: [String] = []
+        var above = lines[..<first].reversed().map { $0.trimmingCharacters(in: .whitespaces) }[...]
+        var blocks: [String] = []
+        while blocks.count < 8 {
+            above = above.drop { $0.isEmpty }
+            let block = above.prefix { !$0.isEmpty && !isChrome($0) && !$0.hasPrefix("• ") }
+            guard !block.isEmpty else { break }
+            blocks.insert(block.reversed().joined(separator: " "), at: 0)
+            above = above.dropFirst(block.count)
+        }
+        if let top = blocks.indices.first(where: { blocks[$0].hasSuffix("?") }), top < blocks.count - 1 {
+            let rest = Array(blocks[(top + 1)...])
+            paragraphs = [blocks[top]]
+            context = [rest.contains { $0.hasPrefix("$ ") } ? "Command" : "Details"] + rest
+        }
+        let question = paragraphs.joined(separator: "\n")
         guard !question.isEmpty else { return nil }
-        return AgentPrompt(question: question, options: options, selected: selected)
+        var prompt = AgentPrompt(question: question, options: options, selected: selected)
+        prompt.context = context
+        return prompt
     }
 
     /// A sign-in flow in the screen's last lines, once `marker` starts or ends a line:

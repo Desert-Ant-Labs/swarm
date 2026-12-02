@@ -174,7 +174,8 @@ final class Conversation: TranscriptBuilder {
     @ObservationIgnored private var lastCommandsRead = Date.distantPast
     @ObservationIgnored private var readingCommands = false
     /// The plan limits last read from any host, for hosts that have none yet.
-    static var accountLimits: [SessionUsage.Limit]?
+    /// The latest plan limits per agent, since each agent's plan has its own.
+    static var accountLimits: [AgentKind: [SessionUsage.Limit]] = [:]
     /// When the transcript was last located; repeated periodically since `/clear`
     /// starts a new file.
     @ObservationIgnored private var lastLocate = Date.distantPast
@@ -435,8 +436,8 @@ final class Conversation: TranscriptBuilder {
         lastUsageRead = .now
         guard let id = conversationID, var found = await source.usage(conversation: id, on: host) else { return }
         if !found.limits.isEmpty {
-            Self.accountLimits = found.limits
-        } else if !found.onAPIKey, let shared = Self.accountLimits {
+            Self.accountLimits[agent.kind] = found.limits
+        } else if !found.onAPIKey, let shared = Self.accountLimits[agent.kind] {
             found = found.withLimits(shared)
         }
         if found != usage { usage = found }

@@ -31,13 +31,37 @@ struct CodexPlugin: AgentPlugin {
 
     /// Menus mark the current choice with ›, or > on the sign-in screen.
     func read(screen lines: [String]) -> AgentScreen {
-        var screen = AgentScreen(headline: ScreenText.lastProse(lines))
+        let above = content(of: lines).map { $0.trimmingCharacters(in: .whitespaces) }
+        var screen = AgentScreen(headline: Self.lastMessage(above) ?? ScreenText.lastProse(above))
         screen.working = lines.contains { $0.lowercased().contains("esc to interrupt") }
+        if let line = above.last(where: { $0.hasPrefix("• ") && $0.contains("esc to interrupt") }) {
+            screen.status = String(line.dropFirst(2).prefix { $0 != "(" }).trimmingCharacters(in: .whitespaces)
+        }
         screen.prompt = ScreenText.menu(in: lines, cursors: "›>")
         screen.signIn = ScreenText.signIn(in: lines, marker: "Enter this one-time code", message: "Sign in to Codex")
             ?? ScreenText.signIn(in: lines, marker: "Finish signing in via your browser", message: "Sign in to Codex")
             ?? expiredLogin(lines)
         return screen
+    }
+
+    /// The first line of Codex's last message. Messages and steps both start with •; steps
+    /// name what was done ("Ran", "Edited"), and the running status ends in its timer.
+    private static func lastMessage(_ lines: [String]) -> String? {
+        let steps = ["Ran ", "Edited ", "Explored", "Read ", "Searched ", "Updated Plan", "Added ", "Deleted ",
+                     "Called ", "Waited", "Working", "Interrupted"]
+        return lines.last { line in
+            guard line.hasPrefix("• ") else { return false }
+            let body = line.dropFirst(2)
+            return !steps.contains(where: body.hasPrefix) && !body.contains("esc to interrupt")
+        }.map { String($0.dropFirst(2)) }
+    }
+
+    /// What's above the input box (› Ask Codex…), since the model line and key hints under it
+    /// change on their own.
+    func content(of lines: [String]) -> [String] {
+        guard let box = lines.lastIndex(where: { $0.hasPrefix("› ") }), box > 0,
+              lines[box].firstMatch(of: #/^›\s*\d+\./#) == nil else { return lines }
+        return Array(lines[..<box])
     }
 
     /// Codex's menus move with the arrow keys and take Enter; numbers don't pick.
@@ -72,7 +96,62 @@ struct CodexTranscripts: TranscriptSource {
         """
     }
 
+    /// /new starts a rollout in that day's folder: the newest begun since, in the same project.
+    func newerScript(than path: String, since: Date) -> String? {
+        let since = Int(since.timeIntervalSince1970) - 2
+        return """
+        cwd=$(head -c 4000 \(shellQuoted(path)) | grep -oE '"cwd":"[^"]*"' | head -n 1 | cut -d'"' -f4)
+        [ -n "$cwd" ] || exit 0
+        f=$(\(Self.findScript))
+        [ -n "$f" ] && [ "$f" != \(shellQuoted(path)) ] || exit 0
+        b=$(stat -f %B "$f" 2>/dev/null || stat -c %Y "$f" 2>/dev/null)
+        case $b in ''|*[!0-9]*) exit 0 ;; esac
+        [ "$b" -ge \(since) ] && echo "$f"
+        true
+        """
+    }
+
     @MainActor func makeParser() -> any TranscriptParser { CodexTranscriptParser() }
+
+    /// A turn's reasoning effort: under its collaboration mode in newer rollouts, on the turn in older ones.
+    static func effort(in turn: [String: Any]) -> String? {
+        let mode = (turn["collaboration_mode"] as? [String: Any])?["settings"] as? [String: Any]
+        return ((mode?["reasoning_effort"] as? String) ?? (turn["effort"] as? String))?.capitalized
+    }
+
+    /// The rollout's last token count: context fill and the plan's rate limits, which Codex
+    /// records after each reply. Rejects ids that aren't plain letters, digits and dashes.
+    func usage(conversation: String, on host: Host) async -> SessionUsage? {
+        guard conversation.range(of: "^[A-Za-z0-9-]+$", options: .regularExpression) != nil else { return nil }
+        let cmd = """
+        f=$(ls "$HOME"/.codex/sessions/*/*/*/rollout-*-\(conversation).jsonl 2>/dev/null | head -n 1)
+        [ -n "$f" ] || exit 0
+        tail -c 400000 "$f" | grep '"type":"token_count"' | tail -n 1; echo @@
+        tail -c 400000 "$f" | grep '"type":"turn_context"' | tail -n 1
+        """
+        guard let out = try? await ConnectionPool.shared.run(cmd, on: host, timeout: 8) else { return nil }
+        let parts = out.components(separatedBy: "@@")
+        func json(_ i: Int) -> [String: Any]? {
+            guard parts.indices.contains(i) else { return nil }
+            return (try? JSONSerialization.jsonObject(with: Data(parts[i].utf8)) as? [String: Any])?["payload"] as? [String: Any]
+        }
+        guard let count = json(0) else { return nil }
+        let info = count["info"] as? [String: Any]
+        let used = ((info?["last_token_usage"] as? [String: Any])?["input_tokens"] as? NSNumber)?.doubleValue
+        let window = (info?["model_context_window"] as? NSNumber)?.doubleValue
+        let context = used.flatMap { u in window.flatMap { $0 > 0 ? Int((u / $0 * 100).rounded()) : nil } }
+        let rates = count["rate_limits"] as? [String: Any] ?? [:]
+        let limits: [SessionUsage.Limit] = ["primary", "secondary"].compactMap { name in
+            guard let r = rates[name] as? [String: Any], let p = (r["used_percent"] as? NSNumber)?.doubleValue else { return nil }
+            let minutes = (r["window_minutes"] as? NSNumber)?.intValue ?? 0
+            let key = minutes == 300 ? "five_hour" : minutes == 10080 ? "seven_day" : "\(minutes / 60)_hours"
+            let reset = (r["resets_at"] as? NSNumber).map { Date(timeIntervalSince1970: $0.doubleValue) }
+            return .init(key: key, percent: Int(p.rounded()), resetsAt: reset)
+        }
+        let turn = json(1)
+        return SessionUsage(model: turn?["model"] as? String, effort: turn.flatMap(Self.effort),
+                            contextPercent: context, limits: limits, onAPIKey: false)
+    }
 }
 
 /// Parses Codex's rollout, where `response_item` records carry the conversation.
@@ -87,9 +166,13 @@ final class CodexTranscriptParser: TranscriptParser {
                 let approval = p["approval_policy"] as? String
                 let sandbox = (p["sandbox_policy"] as? [String: Any])?["type"] as? String
                 let permissions = [approval.map { "Approvals: \($0)" }, sandbox.map { "Sandbox: \($0)" }].compactMap { $0 }.joined(separator: " · ")
-                c.settings(model: p["model"] as? String, effort: (p["effort"] as? String)?.capitalized,
+                c.settings(model: p["model"] as? String, effort: CodexTranscripts.effort(in: p),
                            permissions: permissions.isEmpty ? nil : permissions)
             }
+            return
+        }
+        if d["type"] as? String == "event_msg", let p = d["payload"] as? [String: Any], p["type"] as? String == "turn_aborted" {
+            c.event("Interrupted", id: p["turn_id"] as? String ?? UUID().uuidString)
             return
         }
         guard d["type"] as? String == "response_item",
@@ -115,12 +198,13 @@ final class CodexTranscriptParser: TranscriptParser {
             let name = p["name"] as? String ?? "tool"
             let input = p["input"] as? String ?? p["arguments"] as? String ?? ""
             let callID = p["call_id"] as? String ?? id
+            if name == "update_plan", let plan = Self.plan(input) { c.plan(plan) }
             c.tool(Self.call(name: name, input: input, id: callID), id: id)
         case "custom_tool_call_output", "function_call_output":
             guard let callID = p["call_id"] as? String else { return }
             let output: String
             if let parts = p["output"] as? [[String: Any]] {
-                output = parts.compactMap { $0["text"] as? String }.joined(separator: "\n")
+                output = parts.compactMap { $0["text"] as? String }.compactMap(Self.toolOutput).joined(separator: "\n")
                 c.toolResult(of: callID, text: output, isError: false)
                 c.toolImages(of: callID, parts.compactMap(Self.image))
             } else {
@@ -130,6 +214,59 @@ final class CodexTranscriptParser: TranscriptParser {
         default:
             break
         }
+    }
+
+    /// The patch an `exec` script hands to `tools.apply_patch("…")`, unescaped.
+    private static func patchArgument(_ script: String) -> String? {
+        guard let m = script.firstMatch(of: #/tools\.apply_patch\(\s*("(?:[^"\\]|\\.)*")/#),
+              let list = try? JSONSerialization.jsonObject(with: Data("[\(m.output.1)]".utf8)) as? [String] else { return nil }
+        return list.first
+    }
+
+    /// What a tool printed, without the `exec` script's "Script completed / Wall time / Output:"
+    /// header, and taken out of the JSON a script returns with `JSON.stringify`.
+    private static func toolOutput(_ part: String) -> String? {
+        if part.hasPrefix("Script completed\nWall time") { return nil }
+        if part.hasPrefix("{"), let d = try? JSONSerialization.jsonObject(with: Data(part.utf8)) as? [String: Any],
+           let out = d["output"] as? String {
+            return out
+        }
+        return part
+    }
+
+    /// `update_plan`'s steps, as the plan strip shows them.
+    private static func plan(_ arguments: String) -> [Todo]? {
+        guard let d = try? JSONSerialization.jsonObject(with: Data(arguments.utf8)) as? [String: Any],
+              let steps = d["plan"] as? [[String: Any]] else { return nil }
+        return steps.enumerated().compactMap { i, step in
+            guard let text = step["step"] as? String else { return nil }
+            return Todo(id: i, content: text, active: nil,
+                        status: Todo.Status(rawValue: step["status"] as? String ?? "") ?? .pending)
+        }
+    }
+
+    /// Each hunk of an apply_patch as the old and new text, for the diff view: context
+    /// lines in both, `-` lines in the old, `+` lines in the new. An added file is all new.
+    private static func changes(in patch: String) -> [ToolCall.Change] {
+        var out: [ToolCall.Change] = []
+        var old: [Substring] = [], new: [Substring] = []
+        func flush() {
+            if !old.isEmpty || !new.isEmpty {
+                out.append(.init(old: String(old.joined(separator: "\n").prefix(12_000)), new: String(new.joined(separator: "\n").prefix(12_000))))
+            }
+            old = []; new = []
+        }
+        for line in patch.split(separator: "\n", omittingEmptySubsequences: false) {
+            if line.hasPrefix("***") || line.hasPrefix("@@") { flush(); continue }
+            switch line.first {
+            case "-": old.append(line.dropFirst())
+            case "+": new.append(line.dropFirst())
+            case " ": old.append(line.dropFirst()); new.append(line.dropFirst())
+            default: break
+            }
+        }
+        flush()
+        return Array(out.prefix(20))
     }
 
     /// An `input_image` part's bytes, from its data URL.
@@ -143,24 +280,32 @@ final class CodexTranscriptParser: TranscriptParser {
     /// and edits files with `apply_patch`.
     private static func call(name: String, input: String, id: String) -> ToolCall {
         switch name {
-        case "exec" where input.firstMatch(of: #/cmd:\s*"/#) == nil:
+        case "exec" where input.contains("tools.write_stdin"), "write_stdin":
+            return ToolCall(id: id, name: "write_stdin", category: .command, summary: "Send input to a running command", detail: String(input.prefix(4000)))
+        case "exec" where input.contains("tools.apply_patch("):
+            return call(name: "apply_patch", input: patchArgument(input) ?? input, id: id)
+        case "exec" where input.firstMatch(of: #/"?cmd"?\s*:\s*"/#) == nil:
             let tool = input.firstMatch(of: #/tools\.(\w+)/#).map { String($0.output.1) } ?? "script"
             if tool.hasPrefix("web") {
                 return ToolCall(id: id, name: tool, category: .web, summary: "Search the web", detail: String(input.prefix(4000)))
             }
-            return ToolCall(id: id, name: tool, category: ToolCall.asksYou(tool) ? .question : .other, summary: tool, detail: String(input.prefix(4000)))
+            return ToolCall(id: id, name: tool, category: ToolCall.asksYou(tool) ? .question : .other,
+                            summary: tool == "script" ? "Run a script" : tool, detail: String(input.prefix(4000)))
         case "exec", "shell", "exec_command":
-            let cmd = input.firstMatch(of: #/cmd:\s*"((?:[^"\\]|\\.)*)"/#).map { String($0.output.1) }
+            let cmd = input.firstMatch(of: #/"?cmd"?\s*:\s*"((?:[^"\\]|\\.)*)"/#).map { String($0.output.1) }
                 ?? (try? JSONSerialization.jsonObject(with: Data(input.utf8)) as? [String: Any])
                     .flatMap { ($0["command"] as? [String])?.joined(separator: " ") ?? $0["cmd"] as? String }
                 ?? input
             let first = cmd.split(separator: "\n").first.map(String.init) ?? cmd
             return ToolCall(id: id, name: name, category: .command, summary: first, detail: String(cmd.prefix(4000)))
         case "apply_patch":
-            let files = input.matches(of: #/\*\*\* (?:Update|Add|Delete) File: (.+)/#).map { ($0.output.1 as NSString).lastPathComponent }
+            let patch = (try? JSONSerialization.jsonObject(with: Data(input.utf8)) as? [String: Any])?["input"] as? String ?? input
+            let files = patch.matches(of: #/\*\*\* (?:Update|Add|Delete) File: (.+)/#).map { ($0.output.1 as NSString).lastPathComponent }
             return ToolCall(id: id, name: name, category: .edit,
                             summary: files.isEmpty ? "Edit files" : "Edit \(files.joined(separator: ", "))",
-                            detail: String(input.prefix(4000)))
+                            detail: String(patch.prefix(4000)), edits: changes(in: patch))
+        case "update_plan":
+            return ToolCall(id: id, name: name, category: .plan, summary: "Update the plan", detail: "")
         default:
             return ToolCall(id: id, name: name, category: ToolCall.asksYou(name) ? .question : .other, summary: name, detail: String(input.prefix(4000)))
         }

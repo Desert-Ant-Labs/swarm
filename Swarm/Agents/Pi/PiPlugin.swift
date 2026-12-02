@@ -30,7 +30,9 @@ struct PiPlugin: AgentPlugin {
 
     func read(screen lines: [String]) -> AgentScreen {
         let output = Self.output(of: lines)
-        var screen = AgentScreen(headline: ScreenText.lastProse(output.filter { !Self.isTiming($0) }))
+        // Pi prints its reply last, under its thinking, and a reply can be one word.
+        let said = output.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !Self.isTiming($0) }
+        var screen = AgentScreen(headline: said.last { !ScreenText.isChrome($0) })
         screen.working = lines.contains { line in
             let t = line.trimmingCharacters(in: .whitespaces)
             return t.lowercased().contains("esc to interrupt") || t.contains("Working...")
@@ -89,6 +91,20 @@ struct PiTranscripts: TranscriptSource {
         id=$(basename "$f" .jsonl); echo "${id##*_}"
         echo
         echo "$f"
+        """
+    }
+
+    /// /new starts a file in the same project folder: the newest one begun since.
+    func newerScript(than path: String, since: Date) -> String? {
+        let dir = (path as NSString).deletingLastPathComponent
+        let since = Int(since.timeIntervalSince1970) - 2
+        return """
+        n=$(ls -t \(shellQuoted(dir))/*.jsonl 2>/dev/null | head -n 1)
+        [ -n "$n" ] && [ "$n" != \(shellQuoted(path)) ] || exit 0
+        b=$(stat -f %B "$n" 2>/dev/null || stat -c %Y "$n" 2>/dev/null)
+        case $b in ''|*[!0-9]*) exit 0 ;; esac
+        [ "$b" -ge \(since) ] && echo "$n"
+        true
         """
     }
 

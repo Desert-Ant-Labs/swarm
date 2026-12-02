@@ -29,7 +29,7 @@
 	<key>LSSupportsOpeningDocumentsInPlace</key>
 	<true/>
 	<key>NSCameraUsageDescription</key>
-	<string>Swarm takes a photo for you to send to Claude.</string>
+	<string>Swarm takes a photo for you to send to an agent.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Swarm connects to your machines over SSH on the local network and Tailscale.</string>
 	<key>NSMicrophoneUsageDescription</key>
