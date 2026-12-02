@@ -59,7 +59,7 @@ enum ColumnLayout {
     static let detailIdealWidth: CGFloat = 720
     /// The files panel beside a session (the inspector column).
     static let panelMinWidth: CGFloat = 320
-    static let panelIdealWidth: CGFloat = 440
+    static let panelIdealWidth: CGFloat = 560
     static let panelMaxWidth: CGFloat = 1400
     /// A panel narrower than this was squeezed by the window, not set by the user, so the width isn't saved.
     static let panelSavedMinWidth = 330
