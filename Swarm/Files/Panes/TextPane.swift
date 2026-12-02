@@ -27,6 +27,8 @@ struct TextPane: View {
     /// The line the editor opens at, chosen from a block of the rendered file.
     @State private var editLine: Int?
     @State private var columnWidth: CGFloat = 0
+    /// Where each heading starts in the rendered document, by its line, for Left and Right.
+    @State private var headingTops: [Int: CGFloat] = [:]
     @State private var debounce: Task<Void, Never>?
     @Environment(\.isRegularWidth) private var isRegularWidth
     @Environment(\.panelShowsClose) private var hasClose
@@ -249,6 +251,9 @@ struct TextPane: View {
                                 },
                                 TextMenuItem(title: "Copy Document", symbol: "doc.on.clipboard") { Pasteboard.string = preview },
                             ])
+                            .onGeometryChange(for: CGFloat?.self) { proxy in
+                                block.heading == nil ? nil : proxy.frame(in: .named(KeyScrolling.space)).minY
+                            } action: { headingTops[block.line] = $0 }
                     }
                 }
                 .markdownImageProvider(RemoteImageProvider(host: doc.host))
@@ -263,7 +268,9 @@ struct TextPane: View {
                 .padding(.top, Space.l)
                 .padding(.bottom, Space.xxl)
                 .frame(maxWidth: .infinity)
+                .coordinateSpace(.named(KeyScrolling.space))
         }
+        .keyScrolling(stops: presenting ? Array(headingTops.values) : nil)
         #if os(macOS)
         .scrollTopFade()
         #endif

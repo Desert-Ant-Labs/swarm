@@ -74,6 +74,7 @@ struct CodeView: View {
             .padding(.vertical, Space.l)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .keyScrolling()
     }
 
     private func block(_ colored: AttributedString, lines: Int) -> some View {
@@ -94,6 +95,7 @@ struct CodeView: View {
             .padding(.vertical, Space.l)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .keyScrolling()
     }
 
     /// A row per line, so a wrapped line stays beside its number. Colors come from the
@@ -121,6 +123,7 @@ struct CodeView: View {
             .padding(.horizontal, Space.gutter)
             .padding(.vertical, Space.l)
         }
+        .keyScrolling()
     }
 
     private func editItems(_ line: Int) -> [TextMenuItem] {
