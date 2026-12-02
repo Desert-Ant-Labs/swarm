@@ -177,6 +177,9 @@ struct ConversationView: View {
         .defaultScrollAnchor(.bottom)
         .onScrollPhaseChange { _, phase in
             if phase == .interacting || phase == .tracking || phase == .decelerating { scrolledByYou = true }
+            #if os(iOS)
+            KeyboardFrame.shared.setDragging(phase == .interacting)
+            #endif
         }
         #if os(iOS)
         .simultaneousGesture(TapGesture().onEnded {
@@ -205,7 +208,13 @@ struct ConversationView: View {
             }
         }
         .onChange(of: conversation.pending.count) { old, new in
-            if new > old, !atBottom { withAnimation(Motion.gentle) { position.scrollTo(edge: .bottom) } }
+            guard new > old else { return }
+            // Again once the composer has shrunk back from the sent draft, which moves the bottom.
+            Task { @MainActor in
+                withAnimation(Motion.gentle) { position.scrollTo(edge: .bottom) }
+                try? await Task.sleep(for: .milliseconds(350))
+                withAnimation(Motion.gentle) { position.scrollTo(edge: .bottom) }
+            }
         }
 
         .scrollDismissesKeyboard(.interactively)
@@ -258,6 +267,7 @@ struct ConversationView: View {
         .onGeometryChange(for: CreaseFit.Area.self) { CreaseFit.area($0) } action: { new in
             withAnimation(Motion.gentle) { area = new }
         }
+        .background { KeyboardGuideReader().allowsHitTesting(false) }
         .ignoresSafeArea(.keyboard, edges: .bottom)
         #endif
 
