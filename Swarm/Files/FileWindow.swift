@@ -71,7 +71,7 @@ struct FileWindow: View {
         self.host = host
         self.path = path
         self.onClose = onClose
-        _root = State(initialValue: RemoteDocument(host: host, path: path))
+        _root = State(initialValue: RemoteDocument.shared(host: host, path: path))
     }
 
     var body: some View {
@@ -101,7 +101,7 @@ struct FileWindow: View {
         guard !clean.isEmpty else { return }
         let dir = (doc.path as NSString).deletingLastPathComponent
         let target = clean.hasPrefix("/") ? clean : (dir as NSString).appendingPathComponent(clean)
-        stack.append(RemoteDocument(host: host, path: (target as NSString).standardizingPath))
+        stack.append(RemoteDocument.shared(host: host, path: (target as NSString).standardizingPath))
     }
 }
 

@@ -45,7 +45,20 @@ final class RemoteDocument: Identifiable {
     /// Neither text nor drawable: fetched as bytes to open in another app or share.
     var isBinary: Bool { kind == .binary }
 
-    init(host: Host, path: String) {
+    /// The open copy of a file, so every pane and window showing it shares its edits.
+    static func shared(host: Host, path: String) -> RemoteDocument {
+        let key = host.name + ":" + (path as NSString).standardizingPath
+        if let doc = open[key]?.doc { return doc }
+        open = open.filter { $0.value.doc != nil }
+        let doc = RemoteDocument(host: host, path: path)
+        open[key] = Weak(doc: doc)
+        return doc
+    }
+
+    private struct Weak { weak var doc: RemoteDocument? }
+    private static var open: [String: Weak] = [:]
+
+    private init(host: Host, path: String) {
         self.host = host
         self.path = path
         kind = FileKind(name: (path as NSString).lastPathComponent)

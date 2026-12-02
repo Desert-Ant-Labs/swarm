@@ -155,7 +155,7 @@ struct FileInspector: View {
     /// Replaces the top file, so stepping through a folder doesn't stack up pages.
     private func swap(to path: String) {
         guard var docs = model.files.docStacks[id], let top = docs.last else { return }
-        docs[docs.count - 1] = RemoteDocument(host: top.host, path: path)
+        docs[docs.count - 1] = RemoteDocument.shared(host: top.host, path: path)
         model.files.docStacks[id] = docs
     }
 

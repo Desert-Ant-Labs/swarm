@@ -38,7 +38,7 @@ final class FilePanels {
 
     func open(file path: String, for terminalID: String, host: Host) {
         if let doc = topDocuments[terminalID], doc.path == path, doc.host == host { return }
-        docStacks[terminalID, default: []].append(RemoteDocument(host: host, path: path))
+        docStacks[terminalID, default: []].append(RemoteDocument.shared(host: host, path: path))
     }
 
     /// Follows a relative link in a markdown file to another file on the same host.
@@ -90,7 +90,7 @@ final class FilePanels {
             if let root = panel.root { browserRoots[id] = root }
             if let folders = panel.folders, !folders.isEmpty { folderStacks[id] = folders }
             if let files = panel.files, !files.isEmpty, let h = host(TmuxSession.host(ofID: id)) {
-                docStacks[id] = files.map { RemoteDocument(host: h, path: $0) }
+                docStacks[id] = files.map { RemoteDocument.shared(host: h, path: $0) }
             }
         }
         #endif
