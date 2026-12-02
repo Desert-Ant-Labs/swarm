@@ -8,6 +8,8 @@ struct CodeView: View {
     #else
     static let fontSize: CGFloat = 13
     #endif
+    /// Room between lines, in points.
+    static let lineSpacing: CGFloat = 4
     let text: String
     let fileName: String
     var wrap = false
@@ -45,7 +47,7 @@ struct CodeView: View {
         let lines = Self.split(colored, text)
         let gutter = CGFloat(String(lines.count).count) * 8 + 4
         return ScrollView([.vertical, .horizontal]) {
-            LazyVStack(alignment: .leading, spacing: 2) {
+            LazyVStack(alignment: .leading, spacing: Self.lineSpacing) {
                 ForEach(lines.indices, id: \.self) { i in
                     HStack(alignment: .firstTextBaseline, spacing: Space.m) {
                         Text("\(i + 1)")
@@ -78,7 +80,7 @@ struct CodeView: View {
                     .textSelection(.enabled).selectableTextTint()
                     .fixedSize(horizontal: true, vertical: false)
             }
-            .lineSpacing(2)
+            .lineSpacing(Self.lineSpacing)
             .padding(.horizontal, Space.gutter)
             .padding(.vertical, Space.l)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -91,7 +93,7 @@ struct CodeView: View {
         let lines = Self.split(colored, text)
         let gutter = CGFloat(String(lines.count).count) * 8 + 4
         return ScrollView(.vertical) {
-            LazyVStack(alignment: .leading, spacing: 2) {
+            LazyVStack(alignment: .leading, spacing: Self.lineSpacing) {
                 ForEach(lines.indices, id: \.self) { i in
                     HStack(alignment: .firstTextBaseline, spacing: Space.m) {
                         Text("\(i + 1)")

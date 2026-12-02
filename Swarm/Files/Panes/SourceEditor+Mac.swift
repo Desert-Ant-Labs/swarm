@@ -49,6 +49,12 @@ struct SourceEditor: NSViewRepresentable {
 
         init(_ parent: SourceEditor) { self.parent = parent }
 
+        static let paragraph: NSParagraphStyle = {
+            let style = NSMutableParagraphStyle()
+            style.lineSpacing = CodeView.lineSpacing
+            return style
+        }()
+
         func textDidChange(_ note: Notification) {
             guard let view = note.object as? NSTextView else { return }
             parent.text = view.string
@@ -82,12 +88,14 @@ struct SourceEditor: NSViewRepresentable {
             let full = NSRange(location: 0, length: storage.length)
             storage.beginEditing()
             storage.addAttribute(.foregroundColor, value: NSColor.labelColor, range: full)
+            storage.addAttribute(.paragraphStyle, value: Self.paragraph, range: full)
             for (range, color) in CodeHighlighter.spans(text, fileName: parent.fileName)
             where NSMaxRange(range) <= storage.length {
                 storage.addAttribute(.foregroundColor, value: NSColor(color), range: range)
             }
             storage.endEditing()
             view.typingAttributes[.foregroundColor] = NSColor.labelColor
+            view.typingAttributes[.paragraphStyle] = Self.paragraph
             lastLength = storage.length
             completions.update(text: text, fileName: parent.fileName)
         }
