@@ -89,6 +89,7 @@ Each session is a tmux session on one of your machines. Start one in the app, or
 
 - A session running Claude Code, Codex, or Pi shows as a chat.
 - Send messages and images, and queue messages while the agent works.
+- Swarm marks personal data in a draft, like names, email addresses, and card numbers, and checks the draft again before it goes out. Tap the shield to swap what it found for placeholders. The check runs on your device, with the Redact model from [Desert Ant Labs](https://desertant.com).
 
 ### Files and git
 
@@ -198,3 +199,9 @@ scripts/install.sh mac     # builds, then replaces ~/Applications/Swarm.app
 XcodeGen generates `Swarm.xcodeproj` from `project.yml`, so change the project in `project.yml`, not in Xcode. To run several builds at once, give each build its own folder: `DERIVED=.build/dd-mine scripts/build.sh mac`.
 
 Read [ARCHITECTURE.md](ARCHITECTURE.md) before you change the code. ARCHITECTURE.md describes the folders and how data moves between them. One tmux server on each machine runs every agent there, so a wrong tmux command can stop every session on that machine.
+
+## License
+
+Swarm is under the [MIT License](LICENSE). The packages in `Packages/` keep their own MIT licenses.
+
+The personal data check uses the Redact model through the Desert Ant SDK ([desert-ant-core](https://github.com/Desert-Ant-Labs/desert-ant-core)), which is under the [Desert Ant Labs Source-Available License](https://license.desertant.com), not MIT.
