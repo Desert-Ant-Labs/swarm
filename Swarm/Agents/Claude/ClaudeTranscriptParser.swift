@@ -43,12 +43,15 @@ final class ClaudeTranscriptParser: TranscriptParser {
               (d["isSidechain"] as? Bool) != true,
               let message = d["message"] as? [String: Any] else { return }
         let content = message["content"]
+        let isMeta = (d["isMeta"] as? Bool) == true
+        // A command's instructions come in the very next user record, or not at all.
+        let command = lastCommand
+        if type == "user" { lastCommand = nil }
 
-        if type == "user", (d["isMeta"] as? Bool) == true, let command = lastCommand {
+        if type == "user", isMeta, let command {
             let text = (content as? String)
                 ?? (content as? [[String: Any]])?.compactMap { $0["text"] as? String }.joined(separator: "\n") ?? ""
             if !text.isEmpty, !text.hasPrefix("Base directory for this skill:"), !text.hasPrefix("<") {
-                lastCommand = nil
                 c.skill(command, text.trimmingCharacters(in: .whitespacesAndNewlines), id: uuid)
                 return
             }
@@ -66,9 +69,9 @@ final class ClaudeTranscriptParser: TranscriptParser {
 
         if type == "user" {
             if let text = content as? String {
-                user(text, images: [], id: uuid, into: c)
+                user(text, images: [], id: uuid, meta: isMeta, into: c)
             } else if let blocks = content as? [[String: Any]] {
-                userBlocks(blocks, id: uuid, into: c)
+                userBlocks(blocks, id: uuid, meta: isMeta, into: c)
             }
             return
         }
@@ -109,7 +112,7 @@ final class ClaudeTranscriptParser: TranscriptParser {
     }
 
     /// A user message as content blocks: text, pasted images, and tool results.
-    private func userBlocks(_ blocks: [[String: Any]], id: String, into c: TranscriptBuilder) {
+    private func userBlocks(_ blocks: [[String: Any]], id: String, meta: Bool = false, into c: TranscriptBuilder) {
         var texts: [String] = []
         var images: [Data] = []
         for block in blocks {
@@ -125,7 +128,7 @@ final class ClaudeTranscriptParser: TranscriptParser {
         }
         guard !texts.isEmpty || !images.isEmpty else { return }
         let text = images.isEmpty ? texts.joined(separator: "\n") : Self.removingImageMarkers(texts.joined(separator: "\n"))
-        user(text, images: images, id: id, into: c)
+        user(text, images: images, id: id, meta: meta, into: c)
     }
 
     /// The bytes of a base64 image block.
@@ -186,7 +189,9 @@ final class ClaudeTranscriptParser: TranscriptParser {
 
     /// A user message, or something Claude Code records as one: a skill, a task report,
     /// a slash command, an interruption. Drops image size notes and local command output.
-    private func user(_ raw: String, images: [Data], id: String, into c: TranscriptBuilder) {
+    /// A `meta` record is Claude Code's own note ("Your response above was cut off"), never
+    /// the user's words, so only what it carries is kept.
+    private func user(_ raw: String, images: [Data], id: String, meta: Bool = false, into c: TranscriptBuilder) {
         noteTaskNotifications(in: raw, into: c)
         for (n, report) in Self.agentReports(in: raw).enumerated() {
             c.report(report, id: "\(id)-report-\(n)")
@@ -218,6 +223,8 @@ final class ClaudeTranscriptParser: TranscriptParser {
         } else if text.hasPrefix("[Image: original") || text.hasPrefix("[Image: source") {
             return
         } else if text.hasPrefix("<"), !text.hasPrefix("<pasted_content") {
+            if !images.isEmpty { c.user("", images: images, id: id) }
+        } else if meta {
             if !images.isEmpty { c.user("", images: images, id: id) }
         } else {
             c.user(text, images: images, id: id)
