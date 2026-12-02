@@ -108,7 +108,10 @@ struct MediaViewer: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Theme.canvas.ignoresSafeArea())
         .navigationTitle(item.path.map { ($0 as NSString).lastPathComponent } ?? (item.direction == .sent ? "Sent" : "Received"))
-        .task { image = await RemoteImageLoader.image(for: item, host: host) }
+        .task(id: item.id) {
+            image = RemoteImageLoader.cached(item, host: host)
+            image = await RemoteImageLoader.image(for: item, host: host)
+        }
     }
 }
 

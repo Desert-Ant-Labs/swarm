@@ -114,6 +114,7 @@ struct ConversationView: View {
                 }
                 ForEach(blocks.suffix(shownBlocks)) { block in
                     row(block, sent: sent)
+                        .environment(\.threadMedia) { ThreadMedia.items(in: blocks, sent: sent) }
                         .environment(\.findWord, found.indices.contains(findIndex) && found[findIndex] == block.id
                                      ? findQuery.trimmingCharacters(in: .whitespaces) : nil)
                         .background { findHighlight(block.id, in: found) }
@@ -311,13 +312,7 @@ struct ConversationView: View {
                     pinButton(text, id: block.id)
                 }
         case .tools(let calls):
-            let images = calls.filter { !($0.category == .read && sent.contains($0.detail)) }.flatMap { call in
-                call.images.enumerated().map { i, data in
-                    let read = call.category == .read && call.images.count == 1 && !MediaItem.paths(in: call.detail).isEmpty
-                    return MediaItem(id: "\(call.id)-\(i)", direction: .received,
-                                     source: read ? .original(path: call.detail, copy: data) : .inline(data))
-                }
-            }
+            let images = ThreadMedia.tools(calls, sent: sent)
             VStack(alignment: .leading, spacing: ChatStyle.space(Space.s)) {
                 StepsRow(calls: calls)
                 if !images.isEmpty {

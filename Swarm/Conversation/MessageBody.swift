@@ -42,6 +42,9 @@ struct ImageStrip: View {
     /// Replies with one of the images: its bytes, type, and whether to mark it up first.
     var onReply: ((Data, String, Bool) -> Void)? = nil
     @State private var opened: MediaItem?
+    /// The image the viewer shows: the one opened, or another the arrow keys stepped to.
+    @State private var shown: MediaItem?
+    @Environment(\.threadMedia) private var threadMedia
     @Namespace private var zoom
 
     init(items: [MediaItem], direction: MediaItem.Direction, host: Host?, onReply: ((Data, String, Bool) -> Void)? = nil) {
@@ -74,18 +77,40 @@ struct ImageStrip: View {
         }
         #if os(iOS)
         .fullScreenCover(item: $opened) { item in
-            viewer(item)
+            viewer(shown ?? item)
+                .background { arrowKeys }
                 .navigationTransition(.zoom(sourceID: item.id, in: zoom))
         }
         #else
         .sheet(item: $opened) { item in
-            macViewer(item).frame(minWidth: 760, idealWidth: 960, minHeight: 540, idealHeight: 720)
+            macViewer(shown ?? item)
+                .background { arrowKeys }
+                .frame(minWidth: 760, idealWidth: 960, minHeight: 540, idealHeight: 720)
         }
         #endif
+        .onChange(of: opened) { _, new in if new == nil { shown = nil } }
+    }
+
+    /// Left and right go to the conversation's image before and after.
+    private var arrowKeys: some View {
+        Group {
+            Button("Previous Image") { step(-1) }.keyboardShortcut(.leftArrow, modifiers: [])
+            Button("Next Image") { step(1) }.keyboardShortcut(.rightArrow, modifiers: [])
+        }
+        .opacity(0)
+        .accessibilityHidden(true)
+    }
+
+    private func step(_ by: Int) {
+        guard let current = shown ?? opened else { return }
+        let thread = threadMedia?() ?? []
+        let all = thread.contains { $0.id == current.id } ? thread : items
+        guard let i = all.firstIndex(where: { $0.id == current.id }), all.indices.contains(i + by) else { return }
+        shown = all[i + by]
     }
 
     private func button<Label: View>(_ item: MediaItem, @ViewBuilder label: (MediaItem) -> Label) -> some View {
-        Button { opened = item } label: { label(item).contentShape(Rectangle()) }
+        Button { shown = nil; opened = item } label: { label(item).contentShape(Rectangle()) }
             .buttonStyle(.plain)
             #if os(iOS)
             .matchedTransitionSource(id: item.id, in: zoom)

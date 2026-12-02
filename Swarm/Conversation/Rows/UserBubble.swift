@@ -9,8 +9,7 @@ struct UserBubble: View {
     var body: some View {
         let paths = MediaItem.paths(in: text)
         let words = MessageBody.withoutPaths(text, paths)
-        let media = images.enumerated().map { MediaItem(id: "pasted-\($0.offset)-\($0.element.count)", direction: .sent, source: .inline($0.element)) }
-            + paths.map { MediaItem(id: $0, direction: .sent, source: .file($0)) }
+        let media = ThreadMedia.user(text: text, images: images)
         VStack(alignment: .trailing, spacing: ChatStyle.space(Space.s)) {
             if !media.isEmpty {
                 ImageStrip(items: media, direction: .sent, host: host)
