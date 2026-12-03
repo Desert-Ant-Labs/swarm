@@ -130,13 +130,14 @@ struct HostEditor: View {
         #endif
         .toolbar {
             if original == nil {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel", role: .cancel) { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { CancelButton { dismiss() } }
             }
             ToolbarItem(placement: .confirmationAction) {
-                Button("Save") {
+                ConfirmButton("Save") {
                     model.saveHost(draft.host, replacing: original)
                     dismiss()
                 }
+                .keyboardShortcut(.defaultAction)
                 .disabled(!draft.isValid(among: model.hosts.hosts, replacing: original?.name)
                           || original.map { HostDraft($0) == draft } == true)
             }

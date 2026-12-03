@@ -37,7 +37,7 @@ struct SessionIconPicker: View {
                 }
                 Spacer()
                 Button("Done") { dismiss() }
-                    .buttonStyle(.borderedProminent)
+                    .primaryAction()
                     .keyboardShortcut(.cancelAction)
             }
             .controlSize(.large)
@@ -76,7 +76,7 @@ struct SessionIconPicker: View {
                     }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Done", systemImage: "checkmark") { dismiss() }
+                    ConfirmButton("Done") { dismiss() }
                 }
             }
         }

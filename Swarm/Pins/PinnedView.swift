@@ -28,7 +28,7 @@ struct PinnedView: View {
             #if os(iOS)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Done", systemImage: "xmark") { dismiss() }
+                    CancelButton(title: "Close") { dismiss() }
                 }
             }
             #endif
@@ -101,7 +101,7 @@ private struct PinDetail: View {
         .toolbar {
             if editing {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { finishEditing() }
+                    ConfirmButton("Done") { finishEditing() }
                 }
             } else if let pin {
                 ToolbarItem(placement: .primaryAction) {

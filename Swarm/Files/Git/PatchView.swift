@@ -40,7 +40,7 @@ struct PatchView: View {
         .clipShape(RoundedRectangle(cornerRadius: Radius.s + 2, style: .continuous))
         .overlay {
             RoundedRectangle(cornerRadius: Radius.s + 2, style: .continuous)
-                .strokeBorder(Color.primary.opacity(0.07), lineWidth: 0.5)
+                .strokeBorder(Theme.hairline, lineWidth: 0.5)
         }
     }
 
@@ -93,19 +93,13 @@ struct PatchView: View {
 
 // MARK: - Rows
 
+/// A patch line's colors by kind; context lines take none.
 private enum DiffColors {
-    static let added = DiffView.addedTint
-    static let removed = DiffView.removedTint
-    static let addedWord = Theme.adaptive(light: 0xBFDDC6, dark: 0x2F5A3B)
-    static let removedWord = Theme.adaptive(light: 0xEDC3B2, dark: 0x6B3529)
-    static let addedGutter = Theme.adaptive(light: 0xD6E8DA, dark: 0x1A2C20)
-    static let removedGutter = Theme.adaptive(light: 0xF0D8CE, dark: 0x33201C)
-
     static func line(_ kind: GitPatch.Line.Kind) -> Color {
-        switch kind { case .added: added; case .removed: removed; case .context: .clear }
+        switch kind { case .added: Theme.Diff.addedLine; case .removed: Theme.Diff.removedLine; case .context: .clear }
     }
     static func gutter(_ kind: GitPatch.Line.Kind) -> Color {
-        switch kind { case .added: addedGutter; case .removed: removedGutter; case .context: .clear }
+        switch kind { case .added: Theme.Diff.addedGutter; case .removed: Theme.Diff.removedGutter; case .context: .clear }
     }
 }
 
@@ -113,7 +107,7 @@ private enum DiffColors {
 private func lineText(_ line: GitPatch.Line, _ lang: CodeHighlighter.Language?) -> AttributedString {
     var out = CodeHighlighter.attributed(line.text.isEmpty ? " " : line.text, language: lang)
     guard !line.changed.isEmpty, !line.text.isEmpty else { return out }
-    let tint = line.kind == .added ? DiffColors.addedWord : DiffColors.removedWord
+    let tint = line.kind == .added ? Theme.Diff.addedWord : Theme.Diff.removedWord
     let count = out.characters.count
     for r in line.changed where r.lowerBound < count {
         let lo = out.characters.index(out.startIndex, offsetBy: r.lowerBound)
@@ -155,7 +149,7 @@ private struct UnifiedLine: View {
             .background(DiffColors.gutter(line.kind))
             Text(line.kind == .added ? "+" : line.kind == .removed ? "−" : " ")
                 .font(Theme.mono(size))
-                .foregroundStyle(line.kind == .added ? CodeHighlighter.string : CodeHighlighter.number)
+                .foregroundStyle(line.kind == .added ? Theme.Diff.added : Theme.Diff.removed)
                 .frame(width: size * 1.1)
             Text(lineText(line, lang))
                 .font(Theme.mono(size))
@@ -239,7 +233,7 @@ private struct SplitLine: View {
     var body: some View {
         HStack(alignment: .top, spacing: 0) {
             half(row.left, number: row.left?.old)
-            Rectangle().fill(Color.primary.opacity(0.08)).frame(width: 0.5)
+            Rectangle().fill(Theme.hairline).frame(width: 0.5)
             half(row.right, number: row.right?.new)
         }
         .fixedSize(horizontal: false, vertical: true)
@@ -334,14 +328,14 @@ struct PatchStats: View {
     var body: some View {
         HStack(spacing: Space.xs) {
             if let tag { Text(tag).foregroundStyle(.secondary) }
-            if added > 0 { Text("+\(added)").foregroundStyle(CodeHighlighter.string) }
-            if removed > 0 { Text("−\(removed)").foregroundStyle(CodeHighlighter.number) }
+            if added > 0 { Text("+\(added)").foregroundStyle(Theme.Diff.added) }
+            if removed > 0 { Text("−\(removed)").foregroundStyle(Theme.Diff.removed) }
             if added + removed > 0 {
                 HStack(spacing: 1.5) {
                     let green = Int((Double(added) / Double(added + removed) * 5).rounded())
                     ForEach(0..<5, id: \.self) { i in
                         RoundedRectangle(cornerRadius: 1)
-                            .fill(i < green ? CodeHighlighter.string : CodeHighlighter.number)
+                            .fill(i < green ? Theme.Diff.added : Theme.Diff.removed)
                             .frame(width: 6, height: 6)
                     }
                 }

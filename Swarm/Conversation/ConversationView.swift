@@ -244,7 +244,7 @@ struct ConversationView: View {
                             .font(.system(size: ChatStyle.size(17), weight: .semibold))
                             .foregroundStyle(.primary)
                             .frame(width: ChatStyle.control, height: ChatStyle.control)
-                            .background(ChatStyle.elevated, in: Circle())
+                            .background(Theme.elevated, in: Circle())
                             .floatingShadow()
                             .contentShape(Circle())
                     }

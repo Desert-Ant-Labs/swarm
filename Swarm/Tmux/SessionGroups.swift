@@ -156,7 +156,7 @@ struct GroupCardSlice: View {
             let shape = RoundedRectangle(cornerRadius: Radius.m + 2, style: .continuous)
             ZStack {
                 shape.fill(Theme.sidebarSelected.opacity(scheme == .dark ? 0.45 : 0.55))
-                shape.strokeBorder(Theme.sidebarHairline, lineWidth: 0.75)
+                shape.strokeBorder(Theme.hairline, lineWidth: 0.75)
             }
             .frame(height: height)
             .offset(y: y)

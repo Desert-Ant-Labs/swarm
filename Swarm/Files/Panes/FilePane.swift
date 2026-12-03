@@ -24,7 +24,7 @@ struct FilePane: View {
                     }
                     #else
                     ShareLink(item: file) { Label("Share", systemImage: "square.and.arrow.up") }
-                        .buttonStyle(.glassProminent)
+                        .primaryAction()
                     #endif
                 }
             } else {

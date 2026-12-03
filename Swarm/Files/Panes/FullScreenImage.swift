@@ -7,7 +7,7 @@ struct FullScreenImage: View {
 
     var body: some View {
         ZStack(alignment: .topTrailing) {
-            Color.black.ignoresSafeArea()
+            Theme.backdrop.ignoresSafeArea()
             if let image = doc.image {
                 ZoomableImage(image: image, inset: 0)
                     .ignoresSafeArea()

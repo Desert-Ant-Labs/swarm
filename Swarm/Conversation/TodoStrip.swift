@@ -67,7 +67,7 @@ private struct ProgressRing: View {
     let fraction: Double
     var body: some View {
         ZStack {
-            Circle().stroke(Color.primary.opacity(0.12), lineWidth: 2)
+            Circle().stroke(Theme.track, lineWidth: 2)
             Circle()
                 .trim(from: 0, to: fraction)
                 .stroke(Theme.accent, style: StrokeStyle(lineWidth: 2, lineCap: .round))

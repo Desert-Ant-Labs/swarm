@@ -17,16 +17,6 @@ enum CodeHighlighter {
     }
 
 
-    // Close to Xcode's default themes, which most code on these machines is read in.
-    static let keyword = Theme.adaptive(light: 0x9B2393, dark: 0xFC5FA3)
-    static let string = Theme.adaptive(light: 0xC41A16, dark: 0xFC6A5D)
-    static let comment = Theme.adaptive(light: 0x6C7986, dark: 0x7F8C98)
-    static let number = Theme.adaptive(light: 0x1C00CF, dark: 0xD0BF69)
-    static let type = Theme.adaptive(light: 0x0B4F79, dark: 0x5DD8FF)
-    static let call = Theme.adaptive(light: 0x326D74, dark: 0x67B7A4)
-    static let tag = Theme.adaptive(light: 0x0E0EFF, dark: 0x6BDFFF)
-    static let attribute = Theme.adaptive(light: 0x815F03, dark: 0xD0A8FF)
-    static let punctuation = Theme.adaptive(light: 0x8A8D90, dark: 0x8A8F96)
 
 
     static func language(for name: String?) -> Language? {
@@ -127,9 +117,9 @@ enum CodeHighlighter {
             var start = code.startIndex
             for line in code.split(separator: "\n", omittingEmptySubsequences: false) {
                 let end = code.index(start, offsetBy: line.count)
-                let color: Color? = line.hasPrefix("+") && !line.hasPrefix("+++") ? string
-                    : line.hasPrefix("-") && !line.hasPrefix("---") ? number
-                    : line.hasPrefix("@@") ? type : nil
+                let color: Color? = line.hasPrefix("+") && !line.hasPrefix("+++") ? Theme.Diff.added
+                    : line.hasPrefix("-") && !line.hasPrefix("---") ? Theme.Diff.removed
+                    : line.hasPrefix("@@") ? Theme.Code.type : nil
                 if let color { out.append((NSRange(start..<end, in: code), color)) }
                 start = end < code.endIndex ? code.index(after: end) : end
             }
@@ -149,9 +139,9 @@ enum CodeHighlighter {
         var start = code.startIndex
         for line in code.split(separator: "\n", omittingEmptySubsequences: false) {
             let end = code.index(start, offsetBy: line.count)
-            let color: Color? = line.hasPrefix("+") && !line.hasPrefix("+++") ? string
-                : line.hasPrefix("-") && !line.hasPrefix("---") ? number
-                : line.hasPrefix("@@") ? type : nil
+            let color: Color? = line.hasPrefix("+") && !line.hasPrefix("+++") ? Theme.Diff.added
+                : line.hasPrefix("-") && !line.hasPrefix("---") ? Theme.Diff.removed
+                : line.hasPrefix("@@") ? Theme.Code.type : nil
             if let color, let lo = AttributedString.Index(start, within: out), let hi = AttributedString.Index(end, within: out) {
                 out[lo..<hi].foregroundColor = color
             }
@@ -173,13 +163,13 @@ enum CodeHighlighter {
                 let boundary = i == code.startIndex || code[code.index(before: i)].isWhitespace || line != "#"
                 if boundary {
                     let stop = code[i...].firstIndex(of: "\n") ?? end
-                    found.append((i..<stop, comment)); i = stop; continue
+                    found.append((i..<stop, Theme.Code.comment)); i = stop; continue
                 }
             }
             if let (open, close) = lang.blockComment, starts(open, at: i) {
                 let from = code.index(i, offsetBy: open.count)
                 let stop = code.range(of: close, range: from..<end)?.upperBound ?? end
-                found.append((i..<stop, comment)); i = stop; continue
+                found.append((i..<stop, Theme.Code.comment)); i = stop; continue
             }
             if c == "\"" || c == "'" || (c == "`" && lang.backtickStrings) {
                 if c == "'", i > code.startIndex, code[code.index(before: i)].isLetter { i = code.index(after: i); continue }
@@ -190,12 +180,12 @@ enum CodeHighlighter {
                     j = code.index(after: j)
                 }
                 let stop = j < end ? code.index(after: j) : end
-                found.append((i..<stop, string)); i = stop; continue
+                found.append((i..<stop, Theme.Code.string)); i = stop; continue
             }
             if c.isNumber, i == code.startIndex || !(code[code.index(before: i)].isLetter || code[code.index(before: i)] == "_") {
                 var j = i
                 while j < end, code[j].isHexDigit || code[j] == "." || code[j] == "_" || code[j] == "x" { j = code.index(after: j) }
-                found.append((i..<j, number)); i = j; continue
+                found.append((i..<j, Theme.Code.number)); i = j; continue
             }
             if c.isLetter || c == "_" || c == "@" || c == "#" {
                 var j = code.index(after: i)
@@ -205,13 +195,13 @@ enum CodeHighlighter {
                 while after < end, code[after] == " " || code[after] == "\t" { after = code.index(after: after) }
                 let next = after < end ? code[after] : " "
                 if lang.keywords.contains(word) {
-                    found.append((i..<j, keyword))
+                    found.append((i..<j, Theme.Code.keyword))
                 } else if lang.isCSS, next == ":" {
-                    found.append((i..<j, attribute))
+                    found.append((i..<j, Theme.Code.attribute))
                 } else if let first = word.first, first.isUppercase, word.count > 1, !lang.keywords.isEmpty {
-                    found.append((i..<j, type))
+                    found.append((i..<j, Theme.Code.type))
                 } else if next == "(", !lang.keywords.isEmpty {
-                    found.append((i..<j, call))
+                    found.append((i..<j, Theme.Code.call))
                 }
                 i = j; continue
             }
@@ -232,7 +222,7 @@ extension CodeHighlighter {
         while i < end {
             if code[i...].hasPrefix("<!--") {
                 let stop = code.range(of: "-->", range: i..<end)?.upperBound ?? end
-                found.append((i..<stop, comment)); i = stop; continue
+                found.append((i..<stop, Theme.Code.comment)); i = stop; continue
             }
             guard code[i] == "<" else { i = code.index(after: i); continue }
             var j = code.index(after: i)
@@ -240,8 +230,8 @@ extension CodeHighlighter {
             let nameStart = j
             while j < end, isName(code[j]) { j = code.index(after: j) }
             guard j > nameStart else { i = code.index(after: i); continue }
-            found.append((i..<nameStart, punctuation))
-            found.append((nameStart..<j, tag))
+            found.append((i..<nameStart, Theme.Code.punctuation))
+            found.append((nameStart..<j, Theme.Code.tag))
             let name = code[nameStart..<j].lowercased()
             let closing = code[code.index(after: i)] == "/"
             // Attributes until the tag ends.
@@ -250,19 +240,19 @@ extension CodeHighlighter {
                 if c == "\"" || c == "'" {
                     let close = code[code.index(after: j)...].firstIndex(of: c) ?? end
                     let stop = close < end ? code.index(after: close) : end
-                    found.append((j..<stop, string)); j = stop; continue
+                    found.append((j..<stop, Theme.Code.string)); j = stop; continue
                 }
                 if isName(c) {
                     var k = j
                     while k < end, isName(code[k]) { k = code.index(after: k) }
-                    found.append((j..<k, attribute)); j = k; continue
+                    found.append((j..<k, Theme.Code.attribute)); j = k; continue
                 }
-                if c == "=" || c == "/" { found.append((j..<code.index(after: j), punctuation)) }
+                if c == "=" || c == "/" { found.append((j..<code.index(after: j), Theme.Code.punctuation)) }
                 j = code.index(after: j)
             }
             guard j < end else { break }
             let tagEnd = code.index(after: j)
-            found.append((j..<tagEnd, punctuation))
+            found.append((j..<tagEnd, Theme.Code.punctuation))
             i = tagEnd
             // A style or script body in its own language, up to its closing tag.
             if !closing, name == "style" || name == "script" {

@@ -16,9 +16,9 @@ extension MarkdownUI.Theme {
     /// `headings` scales how far headings grow past the body, smaller in a chat reply.
     @MainActor static func prose(body: CGFloat, headings: CGFloat, wideTables: Bool) -> MarkdownUI.Theme {
         func grow(_ size: CGFloat) -> CGFloat { 1 + (size - 1) * headings }
-        let link = Theme.adaptive(light: 0x1C525D, dark: 0x6CA4F8)
-        let rule = Color.primary.opacity(0.1)
-        let edge = Color.primary.opacity(0.07)
+        let link = Theme.link
+        let rule = Theme.hairline
+        let edge = Theme.hairline
 
         var theme = MarkdownUI.Theme()
             .text {

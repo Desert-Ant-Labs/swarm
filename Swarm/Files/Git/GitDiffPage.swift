@@ -151,13 +151,13 @@ struct GitBadge: View {
             let added = change.added ?? 0, removed = change.removed ?? 0
             if added == 0 && removed == 0 {
                 switch change.kind {
-                case .new: Text("New").foregroundStyle(CodeHighlighter.string)
-                case .deleted: Text("Removed").foregroundStyle(CodeHighlighter.number)
+                case .new: Text("New").foregroundStyle(Theme.Diff.added)
+                case .deleted: Text("Removed").foregroundStyle(Theme.Diff.removed)
                 case .modified: EmptyView()
                 }
             } else {
-                if added > 0 { Text("+\(added)").foregroundStyle(CodeHighlighter.string) }
-                if removed > 0 { Text("−\(removed)").foregroundStyle(CodeHighlighter.number) }
+                if added > 0 { Text("+\(added)").foregroundStyle(Theme.Diff.added) }
+                if removed > 0 { Text("−\(removed)").foregroundStyle(Theme.Diff.removed) }
             }
         }
         .font(.caption.monospacedDigit())
@@ -172,12 +172,12 @@ struct GitFolderBadge: View {
     var body: some View {
         HStack(spacing: Space.xs) {
             if summary.added > 0 || summary.removed > 0 {
-                if summary.added > 0 { Text("+\(summary.added)").foregroundStyle(CodeHighlighter.string) }
-                if summary.removed > 0 { Text("−\(summary.removed)").foregroundStyle(CodeHighlighter.number) }
+                if summary.added > 0 { Text("+\(summary.added)").foregroundStyle(Theme.Diff.added) }
+                if summary.removed > 0 { Text("−\(summary.removed)").foregroundStyle(Theme.Diff.removed) }
             } else if summary.newFiles > 0 {
-                Text("\(summary.newFiles) new").foregroundStyle(CodeHighlighter.string)
+                Text("\(summary.newFiles) new").foregroundStyle(Theme.Diff.added)
             } else if summary.deletedFiles > 0 {
-                Text("\(summary.deletedFiles) removed").foregroundStyle(CodeHighlighter.number)
+                Text("\(summary.deletedFiles) removed").foregroundStyle(Theme.Diff.removed)
             } else {
                 Circle().fill(Theme.attention).frame(width: 6, height: 6)
             }
@@ -191,7 +191,7 @@ extension GitChange {
     /// The color a file's name takes in a list.
     var color: Color {
         switch kind {
-        case .new: CodeHighlighter.string
+        case .new: Theme.Diff.added
         case .modified: Theme.attention
         case .deleted: .secondary
         }
@@ -208,7 +208,7 @@ struct GitSheet<Content: View>: View {
             content()
                 .toolbar {
                     ToolbarItem(placement: .confirmationAction) {
-                        Button("Done") { dismiss() }
+                        ConfirmButton("Done") { dismiss() }
                     }
                 }
         }

@@ -56,14 +56,8 @@ struct SessionRow: View {
                             StatusIndicator(state: state)
                                 .transition(.opacity.combined(with: .scale(scale: 0.6)))
                         } else {
-                            TimelineView(.periodic(from: .now, by: 20)) { ctx in
-                                Text(Self.age(model.sessions.lastActive(session), now: ctx.date))
-                                    .font(.subheadline)
-                                    .foregroundStyle(.tertiary)
-                                    .monospacedDigit()
-                                    .fixedSize()
-                            }
-                            .transition(.opacity)
+                            AgeText(date: model.sessions.lastActive(session))
+                                .transition(.opacity)
                         }
                     }
                     .opacity(shortcut == nil ? 1 : 0)
@@ -95,19 +89,10 @@ struct SessionRow: View {
                         Label("\(session.windows)", systemImage: "square.on.square")
                     }
                 }
-                .labelStyle(MetaLabelStyle())
-                .mono(11.5)
-                .foregroundStyle(.tertiary)
-                .lineLimit(1)
-                .padding(.top, Space.xxs)
+                .metaLine()
             }
         }
-        .padding(.vertical, Space.m + Space.xxs)
-        .padding(.horizontal, Space.l)
-        #if os(iOS)
-        .contentShape(.hoverEffect, RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
-        .hoverEffect(.highlight)
-        #endif
+        .sidebarRowPadding()
         .accessibilityElement(children: .combine)
     }
 

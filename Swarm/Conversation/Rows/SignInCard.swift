@@ -22,7 +22,7 @@ struct SignInCard: View {
                     .fontWeight(.semibold)
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, ChatStyle.space(Space.s))
-                    .background(Color.primary.opacity(0.05), in: .rect(cornerRadius: Radius.m, style: .continuous))
+                    .background(Theme.fill, in: .rect(cornerRadius: Radius.m, style: .continuous))
                     .copiesOnTap(one)
             }
             if let url = signIn.url {
@@ -40,7 +40,7 @@ struct SignInCard: View {
                         .onSubmit(submit)
                         .padding(.horizontal, ChatStyle.space(Space.m))
                         .padding(.vertical, ChatStyle.space(Space.sm))
-                        .background(Color.primary.opacity(0.05), in: .rect(cornerRadius: Radius.m, style: .continuous))
+                        .background(Theme.fill, in: .rect(cornerRadius: Radius.m, style: .continuous))
                     Button("Enter", action: submit)
                         .font(ChatStyle.font(.subheadline, weight: .semibold))
                         .disabled(code.trimmingCharacters(in: .whitespaces).isEmpty)

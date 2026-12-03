@@ -41,7 +41,7 @@ struct ScreenView: View {
 
     private var screen: some View {
         ZStack {
-            Color.black.ignoresSafeArea()
+            Theme.backdrop.ignoresSafeArea()
             switch session.phase {
             case .live:
                 ScreenCanvas(session: session, cursorMode: cursorMode, showsKeyBar: showKeyBar, secureKeys: secureKeys, keyboard: $keyboard)
@@ -156,9 +156,7 @@ struct ScreenView: View {
             } label: {
                 Label("Reconnect", systemImage: "arrow.clockwise")
             }
-            .buttonStyle(.glassProminent)
-            .foregroundStyle(Theme.onAccent)
-            .tint(Theme.accent)
+            .primaryAction()
             .keyboardShortcut(.return, modifiers: [])
         }
         .padding(Space.xxl)
@@ -173,7 +171,7 @@ private struct FieldBox: ViewModifier {
         content
             .padding(.horizontal, Space.m)
             .padding(.vertical, Space.s + 2)
-            .background(.white.opacity(0.08), in: .rect(cornerRadius: Radius.s))
+            .background(Theme.onBackdrop.opacity(0.08), in: .rect(cornerRadius: Radius.s))
     }
 }
 
@@ -220,9 +218,7 @@ private struct ScreenSignIn: View {
                 Button("Cancel", action: onCancel)
                     .buttonStyle(.glass)
                 Button("Connect", action: submit)
-                    .buttonStyle(.glassProminent)
-                    .foregroundStyle(Theme.onAccent)
-                    .tint(Theme.accent)
+                    .primaryAction()
                     .disabled(user.isEmpty || password.isEmpty)
             }
         }

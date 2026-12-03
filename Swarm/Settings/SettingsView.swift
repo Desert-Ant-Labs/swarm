@@ -71,7 +71,7 @@ struct DeviceRows: View {
                 HStack {
                     Button("Deny", role: .destructive) { Task { await access.deny(r) } }
                     Button("Allow") { act { try await access.allow(r) } }
-                        .buttonStyle(.borderedProminent)
+                        .primaryAction()
                 }
                 .controlSize(.small)
             } label: {
@@ -102,7 +102,7 @@ struct DeviceRows: View {
         }
         if model.keys.credential() != nil {
             Button(role: .destructive) { confirmOldKey = true } label: {
-                Label("Remove Shared Key…", systemImage: "key.slash").foregroundStyle(.red)
+                Label("Remove Shared Key…", systemImage: "key.slash").foregroundStyle(Theme.destructive)
             }
         }
         if let error {
@@ -204,14 +204,14 @@ private struct DeviceRequestSheet: View {
             Button("Not Now") { access.dismissed.insert(request.id); dismiss() }
                 .keyboardShortcut(.cancelAction)
             Button("Allow", action: allow)
-                .buttonStyle(.borderedProminent)
+                .primaryAction()
         }
         .controlSize(.large)
         .disabled(working)
         #else
         VStack(spacing: Space.s) {
             Button(action: allow) { Text("Allow").frame(maxWidth: .infinity) }
-                .buttonStyle(.borderedProminent)
+                .primaryAction()
             HStack(spacing: Space.s) {
                 Button(role: .destructive, action: deny) { Text("Deny").frame(maxWidth: .infinity) }
                 Button { access.dismissed.insert(request.id); dismiss() } label: { Text("Not Now").frame(maxWidth: .infinity) }
@@ -246,8 +246,8 @@ struct HostKeyActions: View {
     @Binding var confirmReset: Bool
 
     var body: some View {
-        Button(role: .destructive) { confirmForget = true } label: { Label("Forget Host Keys…", systemImage: "lock.rotation").foregroundStyle(.red) }
-        Button(role: .destructive) { confirmReset = true } label: { Label("Reset Hosts…", systemImage: "arrow.counterclockwise").foregroundStyle(.red) }
+        Button(role: .destructive) { confirmForget = true } label: { Label("Forget Host Keys…", systemImage: "lock.rotation").foregroundStyle(Theme.destructive) }
+        Button(role: .destructive) { confirmReset = true } label: { Label("Reset Hosts…", systemImage: "arrow.counterclockwise").foregroundStyle(Theme.destructive) }
     }
 }
 
@@ -310,7 +310,7 @@ struct SettingsView: View {
                         NavigationLink { HostEditor(original: h) } label: { row(h) }
                             .swipeActions {
                                 Button("Delete", role: .destructive) { model.removeHost(h) }
-                                    .tint(.red)
+                                    .tint(Theme.destructive)
                                 if h.name != hosts.defaultHostName {
                                     Button("Default") { hosts.defaultHostName = h.name }
                                 }
@@ -341,7 +341,7 @@ struct SettingsView: View {
             .navigationBarTitleDisplayMode(.inline)
             #endif
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) { ConfirmButton("Done") { dismiss() } }
             }
             .sheet(isPresented: $addingHost) {
                 NavigationStack { HostEditor(original: nil) }

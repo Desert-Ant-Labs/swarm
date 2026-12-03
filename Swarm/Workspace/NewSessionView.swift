@@ -113,10 +113,11 @@ struct NewSessionView: View {
             #endif
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel", role: .cancel) { dismiss() }
+                    CancelButton { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(taken ? "Attach" : "Start", action: create)
+                    ConfirmButton(taken ? "Attach" : "Start", action: create)
+                        .keyboardShortcut(.defaultAction)
                         .disabled((clean.isEmpty && !isShell) || model.hosts.host(named: hostName) == nil)
                 }
             }

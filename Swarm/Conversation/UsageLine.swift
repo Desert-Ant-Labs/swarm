@@ -40,7 +40,7 @@ struct UsageRing: View {
     let percent: Int
     var body: some View {
         ZStack {
-            Circle().stroke(Color.primary.opacity(0.12), lineWidth: 2)
+            Circle().stroke(Theme.track, lineWidth: 2)
             Circle()
                 .trim(from: 0, to: CGFloat(min(max(percent, 0), 100)) / 100)
                 .stroke(percent >= 80 ? Theme.attention : Color.secondary,
@@ -109,7 +109,7 @@ private struct UsageDetail: View {
             .font(.subheadline)
             GeometryReader { geo in
                 ZStack(alignment: .leading) {
-                    Capsule().fill(Color.primary.opacity(0.08))
+                    Capsule().fill(Theme.track)
                     Capsule().fill(percent >= 80 ? Theme.attention : Theme.accent)
                         .frame(width: geo.size.width * CGFloat(min(percent, 100)) / 100)
                 }

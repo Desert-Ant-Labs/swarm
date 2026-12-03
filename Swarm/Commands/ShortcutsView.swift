@@ -63,7 +63,7 @@ struct ShortcutsView: View {
             #endif
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }
+                    ConfirmButton("Done") { dismiss() }
                         .keyboardShortcut(.defaultAction)
                 }
             }

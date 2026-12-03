@@ -79,9 +79,9 @@ private struct SwipeToDelete: ViewModifier {
             .background(alignment: .trailing) {
                 Image(systemName: "trash.fill")
                     .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(Theme.onDestructive)
                     .frame(width: 44, height: 44)
-                    .background(Color.red, in: Circle())
+                    .background(Theme.destructive, in: Circle())
                     .scaleEffect(min(1, -offset / Self.threshold))
                     .opacity(offset < -12 ? 1 : 0)
             }

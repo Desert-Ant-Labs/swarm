@@ -387,7 +387,7 @@ private struct PastedCard: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.leading, ChatStyle.space(Space.sm))
                     .overlay(alignment: .leading) {
-                        Capsule().fill(Color.primary.opacity(0.12)).frame(width: 2)
+                        Capsule().fill(Theme.track).frame(width: 2)
                     }
                     .transition(.opacity)
                 if lines.count > Self.shownLines {

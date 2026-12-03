@@ -14,7 +14,7 @@ struct MediaThumb: View {
     }
 
     var body: some View {
-        Color.primary.opacity(0.05)
+        Theme.fill
             .aspectRatio(aspect, contentMode: .fit)
             .overlay {
                 if let image {
@@ -29,7 +29,7 @@ struct MediaThumb: View {
             .clipShape(.rect(cornerRadius: Radius.card, style: .continuous))
             .overlay {
                 RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
-                    .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5)
+                    .strokeBorder(Theme.hairline, lineWidth: 0.5)
             }
             .animation(Motion.quick, value: image != nil)
             .task(id: item.id) { await load() }
@@ -67,7 +67,7 @@ struct MediaPreview: View {
                     .clipShape(.rect(cornerRadius: Radius.m, style: .continuous))
                     .overlay {
                         RoundedRectangle(cornerRadius: Radius.m, style: .continuous)
-                            .strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.5)
+                            .strokeBorder(Theme.hairline, lineWidth: 0.5)
                     }
                     .shadow(color: .black.opacity(0.10), radius: 6, y: 2)
                     .transition(.opacity)

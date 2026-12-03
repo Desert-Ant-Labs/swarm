@@ -147,7 +147,7 @@ struct Composer: View {
         DictationButton(text: $draft, voice: voice, size: control)
             .buttonStyle(.plain)
             .foregroundStyle(.primary)
-            .background(ChatStyle.controlFill, in: Circle())
+            .background(Theme.fill, in: Circle())
     }
 
     /// The glass is the card's background, not a container: content inside glass is drawn vibrant,
@@ -302,7 +302,7 @@ struct Composer: View {
                             }
                         }
                         .frame(width: 60, height: 60)
-                        .background(ChatStyle.controlFill)
+                        .background(Theme.fill)
                         .clipShape(RoundedRectangle(cornerRadius: Radius.thumbnail, style: .continuous))
                         #if os(iOS)
                         .contentShape(RoundedRectangle(cornerRadius: Radius.thumbnail, style: .continuous))
@@ -316,12 +316,12 @@ struct Composer: View {
                         .overlay {
                             if item.uploading {
                                 RoundedRectangle(cornerRadius: Radius.thumbnail, style: .continuous)
-                                    .fill(.black.opacity(0.25))
-                                ProgressView().controlSize(.small).tint(.white)
+                                    .fill(Theme.backdrop.opacity(0.25))
+                                ProgressView().controlSize(.small).tint(Theme.onBackdrop)
                             } else if item.failed {
                                 RoundedRectangle(cornerRadius: Radius.thumbnail, style: .continuous)
-                                    .fill(.black.opacity(0.35))
-                                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.white)
+                                    .fill(Theme.backdrop.opacity(0.35))
+                                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Theme.onBackdrop)
                             }
                         }
 
@@ -454,7 +454,7 @@ struct Composer: View {
 
     private var attachLabel: some View {
         ZStack {
-            Circle().fill(ChatStyle.controlFill)
+            Circle().fill(Theme.fill)
             if uploading {
                 ProgressView().controlSize(.small)
             } else {
@@ -468,7 +468,7 @@ struct Composer: View {
     private var sendButton: some View {
         Button(action: send) {
             ZStack {
-                Circle().fill(canSend ? Theme.send : ChatStyle.controlFill)
+                Circle().fill(canSend ? Theme.send : Theme.fill)
                 Image(systemName: "arrow.up")
                     .font(.system(size: ChatStyle.size(18), weight: .semibold))
                     .foregroundStyle(canSend ? Theme.onAccent : Color.secondary.opacity(0.55))
@@ -630,6 +630,7 @@ private struct ExpandedEditor<Attach: View, Attachments: View>: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Send", systemImage: "arrow.up", action: onSend)
+                        .primaryAction()
                         .disabled(!canSend)
                         .keyboardShortcut(.return, modifiers: .command)
                 }

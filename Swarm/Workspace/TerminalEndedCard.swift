@@ -20,9 +20,7 @@ struct TerminalEndedCard: View {
             } label: {
                 Label(isShell ? "New Shell" : error == nil ? "Attach Again" : "Reconnect", systemImage: "arrow.clockwise")
             }
-            .buttonStyle(.glassProminent)
-            .foregroundStyle(Theme.onAccent)
-            .tint(Theme.accent)
+            .primaryAction()
             .keyboardShortcut(.return, modifiers: [])
         }
         .padding(Space.xxl)

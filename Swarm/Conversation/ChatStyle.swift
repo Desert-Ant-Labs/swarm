@@ -60,10 +60,6 @@ enum ChatStyle {
     static var control: CGFloat { size(44) }
     static let cardRadius: CGFloat = Radius.field + Space.xs
     static let bubbleRadius: CGFloat = Radius.field
-
-    /// Floating surfaces: white on the light canvas, a step above the canvas in dark.
-    static let elevated = Theme.adaptive(light: 0xFFFFFF, dark: 0x1F2227)
-    static let controlFill = Color.primary.opacity(0.06)
 }
 
 extension View {

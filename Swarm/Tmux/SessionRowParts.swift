@@ -25,7 +25,7 @@ struct KeyHint: View {
             .background {
                 RoundedRectangle(cornerRadius: 5, style: .continuous)
                     .fill(Theme.keyCap)
-                    .strokeBorder(Color.primary.opacity(0.10), lineWidth: 0.5)
+                    .strokeBorder(Theme.hairline, lineWidth: 0.5)
                     .shadow(color: .black.opacity(0.08), radius: 0, y: 1)
             }
             .fixedSize()
@@ -54,7 +54,7 @@ struct RowHighlight: View {
             .fill(selected ? Theme.sidebarSelected : Theme.sidebar.opacity(0))
             .overlay {
                 RoundedRectangle(cornerRadius: Radius.m, style: .continuous)
-                    .strokeBorder(Theme.sidebarHairline.opacity(selected ? 1 : 0), lineWidth: 0.5)
+                    .strokeBorder(Theme.hairline.opacity(selected ? 1 : 0), lineWidth: 0.5)
             }
             .shadow(color: .black.opacity(selected && scheme == .light && !flat ? 0.05 : 0), radius: 8, y: 2)
             .padding(.horizontal, Space.xs)
@@ -126,5 +126,62 @@ struct RowInteraction: ViewModifier {
         }
         .buttonStyle(RowPressStyle())
         #endif
+    }
+}
+
+extension View {
+    /// What every row in the session list shares: selection on tap, no focus ring, the list's own
+    /// selection only where `selects`, no separator, the row insets, and card-shaped previews.
+    func sidebarRow<Background: View>(id: String, selects: Bool, compact: Bool,
+                                      @ViewBuilder background: () -> Background) -> some View {
+        let inset = compact ? Space.xxs : Space.xs
+        return contentShape(Rectangle())
+            .modifier(RowInteraction(id: id))
+            .environment(\.backgroundProminence, .standard)
+            .focusEffectDisabled()
+            .selectionDisabled(!selects)
+            .tag(id)
+            .id(id)
+            .listRowBackground(background())
+            .listRowSeparator(.hidden)
+            .listRowInsets(EdgeInsets(top: 0, leading: inset, bottom: 0, trailing: inset))
+            #if os(iOS)
+            .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
+            .contentShape(.dragPreview, RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
+            #endif
+    }
+
+    /// A row's padding, and its pointer highlight on iPad.
+    func sidebarRowPadding() -> some View {
+        padding(.vertical, Space.m + Space.xxs)
+            .padding(.horizontal, Space.l)
+            #if os(iOS)
+            .contentShape(.hoverEffect, RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
+            .hoverEffect(.highlight)
+            #endif
+    }
+
+    /// The host and command line under a row's name.
+    func metaLine() -> some View {
+        labelStyle(MetaLabelStyle())
+            .mono(11.5)
+            .foregroundStyle(.tertiary)
+            .lineLimit(1)
+            .padding(.top, Space.xxs)
+    }
+}
+
+/// How long ago, as "now", "5m", "2h" or "3d", kept current.
+struct AgeText: View {
+    let date: Date
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 20)) { ctx in
+            Text(SessionRow.age(date, now: ctx.date))
+                .font(.subheadline)
+                .foregroundStyle(.tertiary)
+                .monospacedDigit()
+                .fixedSize()
+        }
     }
 }

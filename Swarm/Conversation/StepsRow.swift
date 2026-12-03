@@ -104,8 +104,8 @@ private struct StepDetail: View {
                     if !call.edits.isEmpty {
                         let n = DiffView.counts(call.edits)
                         HStack(spacing: ChatStyle.space(Space.xs)) {
-                            if n.added > 0 { Text("+\(n.added)").foregroundStyle(CodeHighlighter.string) }
-                            if n.removed > 0 { Text("−\(n.removed)").foregroundStyle(CodeHighlighter.number) }
+                            if n.added > 0 { Text("+\(n.added)").foregroundStyle(Theme.Diff.added) }
+                            if n.removed > 0 { Text("−\(n.removed)").foregroundStyle(Theme.Diff.removed) }
                         }
                         .font(ChatStyle.font(.caption).monospacedDigit())
                     }

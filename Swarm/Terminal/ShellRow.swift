@@ -17,31 +17,16 @@ struct ShellRow: View {
                         .font(.subheadline)
                         .foregroundStyle(.tertiary)
                 } else {
-                    TimelineView(.periodic(from: .now, by: 20)) { ctx in
-                        Text(SessionRow.age(shell.created, now: ctx.date))
-                            .font(.subheadline)
-                            .foregroundStyle(.tertiary)
-                            .monospacedDigit()
-                            .fixedSize()
-                    }
+                    AgeText(date: shell.created)
                 }
             }
             HStack(spacing: Space.m) {
                 Label(shell.host, systemImage: model.sessions.machines[shell.host]?.symbol ?? "macmini")
                 Label("shell", systemImage: "apple.terminal")
             }
-            .labelStyle(MetaLabelStyle())
-            .mono(11.5)
-            .foregroundStyle(.tertiary)
-            .lineLimit(1)
-            .padding(.top, Space.xxs)
+            .metaLine()
         }
-        .padding(.vertical, Space.m + Space.xxs)
-        .padding(.horizontal, Space.l)
-        #if os(iOS)
-        .contentShape(.hoverEffect, RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
-        .hoverEffect(.highlight)
-        #endif
+        .sidebarRowPadding()
         .accessibilityElement(children: .combine)
     }
 

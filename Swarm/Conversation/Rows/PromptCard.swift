@@ -47,7 +47,7 @@ struct PromptCard: View {
                             .textSelection(.enabled).selectableTextTint()
                             .padding(ChatStyle.space(Space.m))
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(ChatStyle.elevated, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+                            .background(Theme.elevated, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
                     }
                 }
             }
@@ -98,7 +98,7 @@ struct PromptCard: View {
                 .font(.system(size: ChatStyle.size(13), weight: .semibold, design: .rounded))
                 .foregroundStyle(.secondary)
                 .frame(width: 22, height: 22)
-                .background(Color.primary.opacity(0.06), in: Circle())
+                .background(Theme.fill, in: Circle())
             TextField("Type something", text: $draft, axis: .vertical)
                 .font(.system(size: ChatStyle.size(16), weight: .medium))
                 .textFieldStyle(.plain)
@@ -114,7 +114,7 @@ struct PromptCard: View {
         }
         .padding(.horizontal, ChatStyle.space(Space.m) + ChatStyle.space(Space.xxs))
         .padding(.vertical, ChatStyle.space(Space.m))
-        .background(ChatStyle.elevated, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+        .background(Theme.elevated, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
         .overlay {
             RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
                 .strokeBorder(fieldFocused ? Theme.accent.opacity(0.55) : Color.primary.opacity(scheme == .dark ? 0.1 : 0.07),
@@ -160,7 +160,7 @@ struct PromptCard: View {
                 .font(.system(size: ChatStyle.size(13), weight: .semibold, design: .rounded))
                 .foregroundStyle(.secondary)
                 .frame(width: 22, height: 22)
-                .background(Color.primary.opacity(0.06), in: Circle())
+                .background(Theme.fill, in: Circle())
                 .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 6 }
             VStack(alignment: .leading, spacing: ChatStyle.space(Space.xs)) {
                 // The outline marks Claude's suggestion, so its "(Recommended)" tag goes.
@@ -180,7 +180,7 @@ struct PromptCard: View {
         }
         .padding(.horizontal, ChatStyle.space(Space.m) + ChatStyle.space(Space.xxs))
         .padding(.vertical, ChatStyle.space(Space.m))
-        .background(ChatStyle.elevated, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+        .background(Theme.elevated, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
         .overlay {
             RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
                 .strokeBorder(recommended ? Theme.accent.opacity(0.55) : Color.primary.opacity(scheme == .dark ? 0.1 : 0.07),

@@ -1,37 +1,96 @@
 import SwiftUI
 import SwiftTerm
 
-/// Colors and fonts: the brand palette, GitHub Dark and Light for the terminal, your monospaced font.
+/// Colors and fonts. Every color comes from `palette`: views read `Theme`, never a hex value or a
+/// system color, so a new theme is another `Palette`.
 enum Theme {
-    static let background = PlatformColor(hex: 0x101216)
-    static let foreground = PlatformColor(hex: 0x8B949E)
-    static let cursor = PlatformColor(hex: 0xC9D1D9)
-    static let selection = PlatformColor(hex: 0x3B5070)
+    static let palette = Palette.swarm
+
+    // MARK: Colors
+
     /// The only hue in the UI: sage in dark mode, brand ink in light, where sage on cream is too faint.
-    static let accentHex: UInt32 = 0xADB49C
-    static let accent = adaptive(light: 0x0E1113, dark: accentHex)
-    /// The send and stop buttons: cream in dark mode, ink in light.
-    static let send = adaptive(light: 0x0E1113, dark: 0xFBFAF4)
+    static let accent = color(palette.accent)
     /// Text on an accent fill.
-    static let onAccent = adaptive(light: 0xFBFAF4, dark: 0x0E1113)
+    static let onAccent = color(palette.onAccent)
+    /// The send and stop buttons: cream in dark mode, ink in light.
+    static let send = color(palette.send)
     /// The app's background: cream in light mode, the terminal's dark in dark.
-    static let canvas = adaptive(light: 0xFBFAF4, dark: 0x101216)
-    /// Raised surfaces on the canvas: message bubbles, cards, code blocks.
-    static let surface = adaptive(light: 0xF2F1EB, dark: 0x1B1E23)
-    /// The session list, a step deeper than the canvas so it reads as its own layer.
-    static let sidebar = adaptive(light: 0xF2F1EB, dark: 0x0B0D10)
-    /// The selected row in the sidebar, a step above it.
-    static let sidebarSelected = adaptive(light: 0xFCFBF7, dark: 0x1D2025)
-    /// A hairline round the selected row.
-    static let sidebarHairline = SwiftUI.Color.primary.opacity(0.07)
-    /// Selected text: a soft blue, since the near-black accent selects in dark gray.
-    static let textSelection = adaptive(light: 0x9CC3EE, dark: 0x3D6A9E)
-    /// The one warm signal, terracotta, used only for agents waiting on you.
-    static let attention = adaptive(light: SharedColors.attentionLight, dark: SharedColors.attentionDark)
-    /// Keyboard hint keycaps.
-    static let keyCap = adaptive(light: 0xFFFFFF, dark: 0x1D3236)
+    static let canvas = color(palette.canvas)
     /// The terminal's background, the same as `canvas`.
-    static let terminal = adaptive(light: 0xFBFAF4, dark: 0x101216)
+    static let terminal = canvas
+    /// Raised surfaces on the canvas: message bubbles, cards, code blocks.
+    static let surface = color(palette.surface)
+    /// Floating surfaces: white on the light canvas, a step above the canvas in dark.
+    static let elevated = color(palette.elevated)
+    /// The session list, a step deeper than the canvas so it reads as its own layer.
+    static let sidebar = color(palette.sidebar)
+    /// The selected row in the sidebar, a step above it.
+    static let sidebarSelected = color(palette.sidebarSelected)
+    /// Selected text: a soft blue, since the near-black accent selects in dark gray.
+    static let textSelection = color(palette.textSelection)
+    /// The one warm signal, terracotta, used only for agents waiting on you.
+    static let attention = color(palette.attention)
+    /// Actions that delete or end something.
+    static let destructive = color(palette.destructive)
+    static let onDestructive = color(palette.onDestructive)
+    /// Secondary actions that need a fill, like Rename beside End in a swipe.
+    static let neutral = color(palette.neutral)
+    /// Keyboard hint keycaps.
+    static let keyCap = color(palette.keyCap)
+    /// Links in Markdown.
+    static let link = color(palette.link)
+    /// Behind full-screen images and a host's screen.
+    static let backdrop = color(palette.backdrop)
+    /// Marks over images and the backdrop.
+    static let onBackdrop = color(palette.onBackdrop)
+
+    /// Strokes round cards, rows and images.
+    static let hairline = SwiftUI.Color.primary.opacity(palette.shades.hairline)
+    /// Quiet fills: chips, controls, wells.
+    static let fill = SwiftUI.Color.primary.opacity(palette.shades.fill)
+    /// The empty part of a ring or bar.
+    static let track = SwiftUI.Color.primary.opacity(palette.shades.track)
+
+    /// Syntax highlighting.
+    enum Code {
+        static let keyword = color(palette.code.keyword)
+        static let string = color(palette.code.string)
+        static let comment = color(palette.code.comment)
+        static let number = color(palette.code.number)
+        static let type = color(palette.code.type)
+        static let call = color(palette.code.call)
+        static let tag = color(palette.code.tag)
+        static let attribute = color(palette.code.attribute)
+        static let punctuation = color(palette.code.punctuation)
+    }
+
+    /// Added and removed lines in diffs and patches.
+    enum Diff {
+        static let added = color(palette.diff.added)
+        static let removed = color(palette.diff.removed)
+        static let addedLine = color(palette.diff.addedLine)
+        static let removedLine = color(palette.diff.removedLine)
+        static let addedWord = color(palette.diff.addedWord)
+        static let removedWord = color(palette.diff.removedWord)
+        static let addedGutter = color(palette.diff.addedGutter)
+        static let removedGutter = color(palette.diff.removedGutter)
+    }
+
+    /// A swatch that follows light and dark.
+    static func color(_ pair: Palette.Pair) -> SwiftUI.Color {
+        SwiftUI.Color(platformColor: platformColor(pair))
+    }
+
+    static func platformColor(_ pair: Palette.Pair) -> PlatformColor {
+        .adaptive(light: pair.light, dark: pair.dark)
+    }
+
+    /// A swatch that's the same in light and dark.
+    static func color(_ hex: UInt32) -> SwiftUI.Color {
+        SwiftUI.Color(platformColor: PlatformColor(hex: hex))
+    }
+
+    // MARK: Terminal
 
     /// The terminal's colors for one appearance.
     struct TerminalPalette {
@@ -44,6 +103,15 @@ enum Theme {
         /// none in dark, where colors stay exactly as sent.
         let minimumContrast: CGFloat
 
+        init(_ t: Palette.Terminal, minimumContrast: CGFloat) {
+            background = PlatformColor(hex: t.background)
+            foreground = PlatformColor(hex: t.foreground)
+            cursor = PlatformColor(hex: t.cursor, alpha: CGFloat(t.cursorAlpha))
+            selection = PlatformColor(hex: t.selection)
+            ansi = t.ansi
+            self.minimumContrast = minimumContrast
+        }
+
         var swiftTermColors: [SwiftTerm.Color] {
             ansi.map { v in
                 SwiftTerm.Color(red8: UInt16((v >> 16) & 0xFF), green8: UInt16((v >> 8) & 0xFF), blue8: UInt16(v & 0xFF))
@@ -51,31 +119,14 @@ enum Theme {
         }
     }
 
-    static let terminalDark = TerminalPalette(
-        background: background, foreground: foreground,
-        cursor: PlatformColor.white.withAlphaComponent(0.7), selection: selection,
-        ansi: ansi, minimumContrast: 1)
-
-    /// GitHub Light, with cream for paper and ink for text.
-    static let terminalLight = TerminalPalette(
-        background: PlatformColor(hex: 0xFBFAF4), foreground: PlatformColor(hex: 0x1F2328),
-        cursor: PlatformColor(hex: 0x0E1113, alpha: 0.7), selection: PlatformColor(hex: 0xB6D7FF),
-        ansi: [0x24292F, 0xCF222E, 0x116329, 0x4D2D00, 0x0969DA, 0x8250DF, 0x1B7C83, 0x6E7781,
-               0x57606A, 0xA40E26, 0x1A7F37, 0x633C01, 0x218BFF, 0xA475F9, 0x3192AA, 0x8C959F],
-        minimumContrast: 4.5)
+    static let terminalDark = TerminalPalette(palette.terminalDark, minimumContrast: 1)
+    static let terminalLight = TerminalPalette(palette.terminalLight, minimumContrast: 4.5)
 
     static func terminalPalette(dark: Bool) -> TerminalPalette {
         dark ? terminalDark : terminalLight
     }
 
-    static func adaptive(light: UInt32, dark: UInt32) -> SwiftUI.Color {
-        SwiftUI.Color(platformColor: .adaptive(light: light, dark: dark))
-    }
-
-    static let ansi: [UInt32] = [
-        0x000000, 0xF78166, 0x56D364, 0xE3B341, 0x6CA4F8, 0xDB61A2, 0x2B7489, 0xFFFFFF,
-        0x4D4D4D, 0xF78166, 0x56D364, 0xE3B341, 0x6CA4F8, 0xDB61A2, 0x2B7489, 0xFFFFFF,
-    ]
+    // MARK: Fonts
 
     static var fontRegular: String { MonoFont.shared.regular ?? "Menlo-Regular" }
 

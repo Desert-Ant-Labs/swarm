@@ -194,7 +194,7 @@ struct FileBrowser: View {
         .font(.system(size: 13))
         .padding(.horizontal, Space.m)
         .padding(.vertical, Space.s)
-        .background(ChatStyle.controlFill, in: Capsule())
+        .background(Theme.fill, in: Capsule())
         .padding(.horizontal, Space.m)
         .padding(.bottom, Space.s)
         .background(Theme.canvas)

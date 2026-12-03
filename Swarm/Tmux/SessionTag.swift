@@ -9,20 +9,20 @@ enum SessionTag: String, CaseIterable, Identifiable {
 
     var color: Color {
         switch self {
-        case .red: Color(platformColor: PlatformColor(hex: 0xD2452F))
-        case .orange: Color(platformColor: PlatformColor(hex: 0xE38A2C))
-        case .yellow: Color(platformColor: PlatformColor(hex: 0xD8B032))
-        case .sage: Color(platformColor: PlatformColor(hex: 0x8EB089))
-        case .green: Color(platformColor: PlatformColor(hex: 0x5E9A55))
-        case .forest: Color(platformColor: PlatformColor(hex: 0x3F6E4A))
-        case .seafoam: Color(platformColor: PlatformColor(hex: 0x5A9C94))
-        case .sky: Color(platformColor: PlatformColor(hex: 0x76A3D3))
-        case .blue: Color(platformColor: PlatformColor(hex: 0x3B78C2))
-        case .navy: Color(platformColor: PlatformColor(hex: 0x2F4D80))
-        case .purple: Color(platformColor: PlatformColor(hex: 0x8B62C4))
-        case .silver: Color(platformColor: PlatformColor(hex: 0xB9B7B0))
-        case .gray: Color(platformColor: PlatformColor(hex: 0x8C8A84))
-        case .graphite: Color(platformColor: PlatformColor(hex: 0x5C5B57))
+        case .red: Theme.color(Theme.palette.tags.red)
+        case .orange: Theme.color(Theme.palette.tags.orange)
+        case .yellow: Theme.color(Theme.palette.tags.yellow)
+        case .sage: Theme.color(Theme.palette.tags.sage)
+        case .green: Theme.color(Theme.palette.tags.green)
+        case .forest: Theme.color(Theme.palette.tags.forest)
+        case .seafoam: Theme.color(Theme.palette.tags.seafoam)
+        case .sky: Theme.color(Theme.palette.tags.sky)
+        case .blue: Theme.color(Theme.palette.tags.blue)
+        case .navy: Theme.color(Theme.palette.tags.navy)
+        case .purple: Theme.color(Theme.palette.tags.purple)
+        case .silver: Theme.color(Theme.palette.tags.silver)
+        case .gray: Theme.color(Theme.palette.tags.gray)
+        case .graphite: Theme.color(Theme.palette.tags.graphite)
         }
     }
 }

@@ -64,7 +64,7 @@ struct BackgroundTasksSheet: View {
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .confirmationAction) {
-                        Button("Done", systemImage: "checkmark") { conversation.sheet = nil }
+                        ConfirmButton("Done") { conversation.sheet = nil }
                     }
                 }
         }

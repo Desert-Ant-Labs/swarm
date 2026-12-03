@@ -91,7 +91,7 @@ struct MarkTile: View {
             .background(Theme.surface, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
             .overlay {
                 RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
-                    .strokeBorder(Color.primary.opacity(0.06), lineWidth: 0.5)
+                    .strokeBorder(Theme.hairline, lineWidth: 0.5)
             }
             .shadow(color: .black.opacity(0.05), radius: 10, y: 3)
             .accessibilityHidden(true)
@@ -110,9 +110,7 @@ struct EmptyStateButton: View {
                 .font(.subheadline.weight(.semibold))
                 .padding(.horizontal, Space.xs)
         }
-        .buttonStyle(.glassProminent)
-        .tint(Theme.accent)
-        .foregroundStyle(Theme.onAccent)
+        .primaryAction()
         .controlSize(.large)
     }
 }

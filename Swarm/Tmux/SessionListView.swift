@@ -165,30 +165,17 @@ struct SessionListView: View {
         if !model.shells.isEmpty {
             Section {
                 ForEach(model.shells) { shell in
-                    let selected = model.selectedID == shell.id
                     ShellRow(shell: shell)
-                        .contentShape(Rectangle())
-                        .modifier(RowInteraction(id: shell.id))
-                        .environment(\.backgroundProminence, .standard)
-                        .focusEffectDisabled()
-                        .selectionDisabled(!listSelects)
-                        .tag(shell.id)
-                        .id(shell.id)
-                        .listRowBackground(RowHighlight(selected: selected, flat: false))
-                        .listRowSeparator(.hidden)
-                        .listRowInsets(compact
-                            ? EdgeInsets(top: 0, leading: Space.xxs, bottom: 0, trailing: Space.xxs)
-                            : EdgeInsets(top: 0, leading: Space.xs, bottom: 0, trailing: Space.xs))
+                        .sidebarRow(id: shell.id, selects: listSelects, compact: compact) {
+                            RowHighlight(selected: model.selectedID == shell.id, flat: false)
+                        }
                         .swipeActions(edge: .trailing) {
                             Button(role: .destructive) { model.closeShell(shell.id) } label: { Label("Close", systemImage: "xmark") }
-                                .tint(.red)
+                                .tint(Theme.destructive)
                         }
-                        #if os(iOS)
-                        .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
-                        #endif
                         .contextMenu {
                             Button("Close Shell", systemImage: "xmark", role: .destructive) { model.closeShell(shell.id) }
-                                .tint(.red)
+                                .tint(Theme.destructive)
                         }
                 }
             }
@@ -241,36 +228,23 @@ struct SessionListView: View {
                           shortcut: model.commandHeld ? numbers[s.id] : nil,
                           editTag: { choosingIcon = s })
             .padding(.bottom, card == .bottom ? Space.xs : 0)
-            .contentShape(Rectangle())
             .opacity(model.sessions.hidden.contains(s.id) ? 0.45
                      : model.sessions.isStale(s) ? 0.6 : 1)
             .animation(Motion.gentle, value: model.sessions.isStale(s))
-            .modifier(RowInteraction(id: s.id))
-            .environment(\.backgroundProminence, .standard)
-            .focusEffectDisabled()
-            .selectionDisabled(!listSelects)
-            .tag(s.id)
-            .id(s.id)
-            .listRowBackground(ZStack {
-                if let card { GroupCardSlice(piece: card) }
-                RowHighlight(selected: selected, flat: card != nil)
-                    .padding(.horizontal, card == nil ? 0 : Space.s)
-                    .padding(.bottom, card == .bottom ? Space.xs : 0)
-            })
-            .listRowSeparator(.hidden)
-            .listRowInsets(compact
-                ? EdgeInsets(top: 0, leading: Space.xxs, bottom: 0, trailing: Space.xxs)
-                : EdgeInsets(top: 0, leading: Space.xs, bottom: 0, trailing: Space.xs))
+            .sidebarRow(id: s.id, selects: listSelects, compact: compact) {
+                ZStack {
+                    if let card { GroupCardSlice(piece: card) }
+                    RowHighlight(selected: selected, flat: card != nil)
+                        .padding(.horizontal, card == nil ? 0 : Space.s)
+                        .padding(.bottom, card == .bottom ? Space.xs : 0)
+                }
+            }
             .swipeActions(edge: .trailing) {
                 Button(role: .destructive) { requestKill(s) } label: { Label("End", systemImage: "xmark") }
-                    .tint(.red)
+                    .tint(Theme.destructive)
                 Button { beginRename(s) } label: { Label("Rename", systemImage: "pencil") }
-                    .tint(.gray)
+                    .tint(Theme.neutral)
             }
-            #if os(iOS)
-            .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
-            .contentShape(.dragPreview, RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
-            #endif
             .contextMenu { menu(for: s) }
     }
 
@@ -352,7 +326,7 @@ struct SessionListView: View {
         }
         Divider()
         Button("End Session", systemImage: "xmark", role: .destructive) { requestKill(s) }
-            .tint(.red)
+            .tint(Theme.destructive)
     }
 
     /// The home folder that contains a path (/Users/you or /home/you), for finding the path on a mounted share.

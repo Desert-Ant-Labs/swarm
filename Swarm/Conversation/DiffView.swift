@@ -97,8 +97,8 @@ struct DiffView: View {
         default:
             HStack(alignment: .firstTextBaseline, spacing: Space.s) {
                 Text(line.kind == .added ? "+" : line.kind == .removed ? "−" : " ")
-                    .foregroundStyle(line.kind == .added ? CodeHighlighter.string
-                                     : line.kind == .removed ? CodeHighlighter.number : .clear)
+                    .foregroundStyle(line.kind == .added ? Theme.Diff.added
+                                     : line.kind == .removed ? Theme.Diff.removed : .clear)
                     .frame(width: 10)
                 Text(CodeHighlighter.attributed(line.text.isEmpty ? " " : line.text, language: lang))
             }
@@ -106,10 +106,7 @@ struct DiffView: View {
             .padding(.horizontal, Space.s)
             .padding(.vertical, 1)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(line.kind == .added ? Self.addedTint : line.kind == .removed ? Self.removedTint : .clear)
+            .background(line.kind == .added ? Theme.Diff.addedLine : line.kind == .removed ? Theme.Diff.removedLine : .clear)
         }
     }
-
-    static let addedTint = Theme.adaptive(light: 0xE4EFE6, dark: 0x1F3326)
-    static let removedTint = Theme.adaptive(light: 0xF6E3DB, dark: 0x3A2420)
 }

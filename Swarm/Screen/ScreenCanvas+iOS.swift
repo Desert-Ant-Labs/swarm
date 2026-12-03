@@ -182,9 +182,9 @@ final class ScreenCanvasView: UIView, UIScrollViewDelegate, UIGestureRecognizerD
             path.close()
             path.lineJoinStyle = .round
             path.lineWidth = 3
-            UIColor.white.setStroke()
+            Theme.platformColor(Theme.palette.onBackdrop).setStroke()
             path.stroke()
-            UIColor.black.setFill()
+            Theme.platformColor(Theme.palette.backdrop).setFill()
             path.fill()
         }
         guard let cg = image.cgImage else { return nil }

@@ -143,7 +143,7 @@ struct WorkspaceToolbar: ToolbarContent {
                 }
                 if let session {
                     Button("End Session", systemImage: "xmark", role: .destructive) { model.endSession(session) }
-                        .tint(.red)
+                        .tint(Theme.destructive)
                 }
                 #if os(iOS)
                 Divider()

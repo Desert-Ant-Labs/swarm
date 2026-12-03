@@ -65,8 +65,8 @@ enum PersonalData {
     }
 
     /// Amber for street and email addresses; red for money and identity.
-    static let cautionColor = PlatformColor.adaptive(light: 0xF29D0B, dark: 0xFFB43A)
-    static let dangerColor = PlatformColor.adaptive(light: 0xD93025, dark: 0xFF6B60)
+    static let cautionColor = Theme.platformColor(Theme.palette.caution)
+    static let dangerColor = Theme.platformColor(Theme.palette.danger)
     static let caution = Color(platformColor: cautionColor)
     static let danger = Color(platformColor: dangerColor)
 
@@ -121,11 +121,11 @@ struct PersonalDataButton: View {
         Button(action: toggle) {
             Image(systemName: redacted ? "checkmark.shield.fill" : "exclamationmark.shield")
                 .font(.system(size: size * 0.45, weight: .medium))
-                .foregroundStyle(redacted ? Color.white : tint)
+                .foregroundStyle(redacted ? Theme.onBackdrop : tint)
                 .contentTransition(.symbolEffect(.replace))
                 .symbolEffect(.bounce, value: nudge)
                 .frame(width: size, height: size)
-                .background(redacted ? AnyShapeStyle(tint) : AnyShapeStyle(ChatStyle.controlFill), in: Circle())
+                .background(redacted ? AnyShapeStyle(tint) : AnyShapeStyle(Theme.fill), in: Circle())
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)

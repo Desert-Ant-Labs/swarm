@@ -87,7 +87,7 @@ struct CommandPanel: View {
         }
         .padding(.horizontal, Space.m)
         .padding(.vertical, Space.s)
-        .background(on ? Color.primary.opacity(0.07) : .clear, in: .rect(cornerRadius: Radius.s, style: .continuous))
+        .background(on ? Theme.fill : .clear, in: .rect(cornerRadius: Radius.s, style: .continuous))
         .contentShape(Rectangle())
     }
 
