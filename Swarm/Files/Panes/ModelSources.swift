@@ -24,8 +24,7 @@ extension RemoteFiles {
     /// A 3MF's model XML parts, unzipped on the host so its G-code and thumbnails aren't
     /// downloaded.
     static func threeMFParts(_ path: String, on host: Host) async throws -> [(name: String, xml: Data)] {
-        let file = path.hasPrefix("~/") ? "$HOME/" + shellQuoted(String(path.dropFirst(2))) : shellQuoted(path)
-        let script = "f=\(file); unzip -Z1 \"$f\" 2>/dev/null | grep -iE '^3D/.*\\.model$' | while IFS= read -r n; do "
+        let script = "f=\(shellPath(path)); unzip -Z1 \"$f\" 2>/dev/null | grep -iE '^3D/.*\\.model$' | while IFS= read -r n; do "
             + "printf '\\n@@SWARM-PART %s\\n' \"$n\"; unzip -p \"$f\" \"$n\" | base64; done"
         let out = try await ConnectionPool.shared.run(script, on: host, timeout: 60)
         var parts: [(String, Data)] = []

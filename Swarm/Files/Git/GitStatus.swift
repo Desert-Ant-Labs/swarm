@@ -93,7 +93,7 @@ enum GitStatus {
     /// The folder's repository, branch and changes, in one round trip. Nil outside a repository.
     static func folder(_ folder: String, on host: Host) async -> GitFolderStatus? {
         let script = """
-        \(homebrewPATH); cd \(shellQuoted(folder)) 2>/dev/null || exit 0
+        \(inFolder(folder)) 2>/dev/null || exit 0
         \(git) rev-parse --is-inside-work-tree >/dev/null 2>&1 || exit 0
         echo "@@swarm:root"; \(git) rev-parse --show-toplevel
         echo "@@swarm:prefix"; \(git) rev-parse --show-prefix
@@ -131,7 +131,7 @@ enum GitStatus {
     /// Every uncommitted change in the repository, by path.
     static func changes(in root: String, on host: Host) async -> [GitFileChange] {
         let script = """
-        \(homebrewPATH); cd \(shellQuoted(root)) || exit 1
+        \(inFolder(root)) || exit 1
         echo "@@swarm:status"; \(git) status --porcelain=v1 --untracked-files=all --no-renames 2>/dev/null
         echo "@@swarm:numstat"; \(git) diff --numstat --no-renames HEAD 2>/dev/null
         """
@@ -146,7 +146,7 @@ enum GitStatus {
     /// has uncommitted changes and how far it is from its upstream.
     static func worktrees(of root: String, on host: Host) async -> [GitWorktree] {
         let script = """
-        \(homebrewPATH); cd \(shellQuoted(root)) || exit 1
+        \(inFolder(root)) || exit 1
         { \(git) worktree list --porcelain 2>/dev/null; echo; } | while IFS= read -r line; do
           case $line in
             "worktree "*) w=${line#worktree }; b="" ;;
@@ -167,7 +167,7 @@ enum GitStatus {
 
     /// The branch new work starts from: local main or master, else the remote's default.
     static func baseBranch(in root: String, on host: Host) async -> String? {
-        let cmd = "\(homebrewPATH); cd \(shellQuoted(root)) && for b in main master; do git rev-parse -q --verify \"refs/heads/$b\" >/dev/null && { echo $b; exit 0; }; done; git symbolic-ref --short -q refs/remotes/origin/HEAD"
+        let cmd = "\(inFolder(root)) && for b in main master; do git rev-parse -q --verify \"refs/heads/$b\" >/dev/null && { echo $b; exit 0; }; done; git symbolic-ref --short -q refs/remotes/origin/HEAD"
         let out = (try? await ConnectionPool.shared.run(cmd, on: host, timeout: timeout))?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         return out.isEmpty ? nil : out
     }
@@ -176,7 +176,7 @@ enum GitStatus {
     /// changed since they forked, and the commit they forked at.
     static func changes(since base: String, in root: String, on host: Host) async -> (fork: String, files: [GitFileChange])? {
         let script = """
-        \(homebrewPATH); cd \(shellQuoted(root)) || exit 1
+        \(inFolder(root)) || exit 1
         fork=$(\(git) merge-base HEAD \(shellQuoted(base)) 2>/dev/null) || exit 1
         echo "@@swarm:fork"; echo "$fork"
         echo "@@swarm:names"; \(git) diff --name-status --no-renames "$fork" 2>/dev/null
@@ -211,7 +211,7 @@ enum GitStatus {
             args += isHash ? " \(shellQuoted(q)) -1 --no-walk" : " -i --grep=\(pattern) --author=\(pattern)"
         }
         if let path { args += " --follow -- \(shellQuoted(path))" }
-        let cmd = "\(homebrewPATH); cd \(shellQuoted(root)) && \(git) log \(args) 2>/dev/null"
+        let cmd = "\(inFolder(root)) && \(git) log \(args) 2>/dev/null"
         guard let out = try? await ConnectionPool.shared.run(cmd, on: host, timeout: timeout) else { return [] }
         return out.split(separator: "\n").compactMap { line in
             let f = line.split(separator: "\u{1f}", omittingEmptySubsequences: false).map(String.init)
@@ -225,7 +225,7 @@ enum GitStatus {
 
     /// A commit's whole message and committer.
     static func detail(of commit: String, in root: String, on host: Host) async -> GitCommitDetail? {
-        let cmd = "\(homebrewPATH); cd \(shellQuoted(root)) && \(git) show -s --format='%ae%x1f%cn%x1f%ct%x1f%b' \(shellQuoted(commit)) 2>/dev/null"
+        let cmd = "\(inFolder(root)) && \(git) show -s --format='%ae%x1f%cn%x1f%ct%x1f%b' \(shellQuoted(commit)) 2>/dev/null"
         guard let out = try? await ConnectionPool.shared.run(cmd, on: host, timeout: timeout) else { return nil }
         let f = out.split(separator: "\u{1f}", maxSplits: 3, omittingEmptySubsequences: false).map(String.init)
         guard f.count == 4 else { return nil }
@@ -245,7 +245,7 @@ enum GitStatus {
             let path = shellQuoted(file.path)
             // An untracked file has nothing to compare in git: diff it against nothing.
             cmd = """
-            \(homebrewPATH); cd \(shellQuoted(root)) || exit 0
+            \(inFolder(root)) || exit 0
             if \(git) ls-files --error-unmatch -- \(path) >/dev/null 2>&1 || ! [ -e \(path) ]; then
               \(git) diff \(opts) \(base) -- \(path)
             else
@@ -253,7 +253,7 @@ enum GitStatus {
             fi
             """
         case .commit(let root, let hash, let file):
-            cmd = "\(homebrewPATH); cd \(shellQuoted(root)) && \(git) show --format= -m --first-parent \(opts) \(shellQuoted(hash)) -- \(shellQuoted(file.path))"
+            cmd = "\(inFolder(root)) && \(git) show --format= -m --first-parent \(opts) \(shellQuoted(hash)) -- \(shellQuoted(file.path))"
         }
         let out = (try? await ConnectionPool.shared.run(Self.capped(cmd), on: host, timeout: 20)) ?? ""
         return GitPatch.parse(out)
@@ -261,7 +261,7 @@ enum GitStatus {
 
     /// Every file's changes in a commit, against its first parent.
     static func patch(of commit: String, in root: String, on host: Host) async -> GitPatch {
-        let cmd = "\(homebrewPATH); cd \(shellQuoted(root)) && \(git) show --format= -m --first-parent --no-color --no-ext-diff --histogram --find-renames -U3 \(shellQuoted(commit))"
+        let cmd = "\(inFolder(root)) && \(git) show --format= -m --first-parent --no-color --no-ext-diff --histogram --find-renames -U3 \(shellQuoted(commit))"
         let out = (try? await ConnectionPool.shared.run(Self.capped(cmd), on: host, timeout: 20)) ?? ""
         return GitPatch.parse(out)
     }
@@ -275,7 +275,7 @@ enum GitStatus {
     static func files(of commit: String, in root: String, on host: Host) async -> [GitFileChange] {
         let rev = shellQuoted(commit)
         let script = """
-        \(homebrewPATH); cd \(shellQuoted(root)) || exit 1
+        \(inFolder(root)) || exit 1
         echo "@@swarm:names"; \(git) show --format= --no-renames --name-status \(rev) 2>/dev/null
         echo "@@swarm:numstat"; \(git) show --format= --no-renames --numstat \(rev) 2>/dev/null
         """
@@ -293,7 +293,7 @@ enum GitStatus {
 
     /// A file's text at a revision, by its path from the root; empty when it isn't there.
     static func file(_ path: String, at revision: String, in root: String, on host: Host) async -> String {
-        let cmd = "\(homebrewPATH); cd \(shellQuoted(root)) && \(git) show \(shellQuoted(revision + ":" + path)) 2>/dev/null"
+        let cmd = "\(inFolder(root)) && \(git) show \(shellQuoted(revision + ":" + path)) 2>/dev/null"
         return (try? await ConnectionPool.shared.run(cmd, on: host, timeout: timeout)) ?? ""
     }
 

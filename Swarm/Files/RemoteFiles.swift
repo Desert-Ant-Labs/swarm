@@ -161,12 +161,11 @@ enum RemoteFiles {
     static func resolve(_ path: String, from folders: [String], on host: Host) async -> (path: String, isDirectory: Bool)? {
         let relative = !(path.hasPrefix("/") || path.hasPrefix("~"))
         let candidates = relative ? folders.map { ($0 as NSString).appendingPathComponent(path) } : [path]
-        func expanded(_ p: String) -> String { p == "~" ? "$HOME" : p.hasPrefix("~/") ? "$HOME/" + shellQuoted(String(p.dropFirst(2))) : shellQuoted(p) }
-        var script = "for p in \(candidates.map(expanded).joined(separator: " ")); do "
+        var script = "for p in \(candidates.map(shellPath).joined(separator: " ")); do "
             + "if [ -e \"$p\" ]; then [ -d \"$p\" ] && echo \"D $p\" || echo \"F $p\"; exit 0; fi; done; "
         if relative, let base = folders.first {
             let clean = path.hasPrefix("./") ? String(path.dropFirst(2)) : path
-            script += "f=$(find \(expanded(base)) -maxdepth 6 \\( -name node_modules -o -name .git -o -name .build -o -name DerivedData -o -name Pods \\) -prune "
+            script += "f=$(find \(shellPath(base)) -maxdepth 6 \\( -name node_modules -o -name .git -o -name .build -o -name DerivedData -o -name Pods \\) -prune "
                 + "-o -path \(shellQuoted("*/" + clean)) -print 2>/dev/null | head -n 1); "
                 + "[ -n \"$f\" ] && { [ -d \"$f\" ] && echo \"D $f\" || echo \"F $f\"; }"
         }
@@ -177,7 +176,7 @@ enum RemoteFiles {
     /// Files under `folder` whose name contains `query`, ignoring case, as paths. Ripgrep lists
     /// them where the host has it, which skips what .gitignore does; otherwise find, without the usual build folders.
     static func search(_ query: String, under folder: String, on host: Host, limit: Int = 300) async throws -> [String] {
-        let script = "export \(homebrewPATH); cd \(shellQuoted(folder)) || exit 1; "
+        let script = "\(inFolder(folder)) || exit 1; "
             + "{ if command -v rg >/dev/null 2>&1; then rg --files --hidden -g '!.git' 2>/dev/null; "
             + "else find . \\( -name node_modules -o -name .git -o -name .build -o -name DerivedData -o -name Pods \\) -prune "
             + "-o -type f -print 2>/dev/null | sed 's|^\\./||'; fi; } "
@@ -198,7 +197,7 @@ enum RemoteFiles {
     /// where the host has it, which skips binaries and what .gitignore does; otherwise grep.
     static func searchContents(_ query: String, under folder: String, on host: Host, limit: Int = 200) async throws -> [ContentHit] {
         let q = shellQuoted(query)
-        let script = "export \(homebrewPATH); cd \(shellQuoted(folder)) || exit 1; "
+        let script = "\(inFolder(folder)) || exit 1; "
             + "if command -v rg >/dev/null 2>&1; then rg -i -F -m 1 -n --null --no-heading --hidden -g '!.git' --max-columns 300 -- \(q) . 2>/dev/null; "
             + "else grep -rIin -F -m 1 --null --exclude-dir=node_modules --exclude-dir=.git --exclude-dir=.build "
             + "--exclude-dir=DerivedData --exclude-dir=Pods -- \(q) . 2>/dev/null; fi | head -n \(limit)"
@@ -228,8 +227,7 @@ enum RemoteFiles {
 
     /// The deepest existing folder along the path.
     static func nearestFolder(of path: String, on host: Host) async -> String? {
-        let start = path == "~" ? "$HOME" : path.hasPrefix("~/") ? "$HOME/" + shellQuoted(String(path.dropFirst(2))) : shellQuoted(path)
-        let script = "p=\(start); while [ ! -d \"$p\" ] && [ \"$p\" != / ] && [ -n \"$p\" ]; do p=$(dirname \"$p\"); done; echo \"@dir:$p\""
+        let script = "p=\(shellPath(path)); while [ ! -d \"$p\" ] && [ \"$p\" != / ] && [ -n \"$p\" ]; do p=$(dirname \"$p\"); done; echo \"@dir:$p\""
         guard let out = try? await ConnectionPool.shared.run(script, on: host, timeout: 8),
               let line = out.split(separator: "\n").last(where: { $0.hasPrefix("@dir:") }) else { return nil }
         let dir = String(line.dropFirst(5))

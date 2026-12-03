@@ -18,3 +18,9 @@ func shellPath(_ path: String) -> String {
     if path.hasPrefix("~/") { return "~/" + shellQuoted(String(path.dropFirst(2))) }
     return shellQuoted(path)
 }
+
+/// The start of a command run in `folder`: Homebrew on PATH, then into the folder. The path
+/// goes through `shellPath`, so a `~` folder expands instead of being looked up literally.
+func inFolder(_ folder: String) -> String {
+    "export \(homebrewPATH); cd \(shellPath(folder))"
+}
