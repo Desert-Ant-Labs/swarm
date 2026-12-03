@@ -103,6 +103,16 @@ struct MediaItem: Identifiable, Equatable {
     let direction: Direction
     let source: Source
 
+    /// Identifies image bytes for the cache: their length and a hash of their start and end,
+    /// which differ between images even of the same size. Hashing all of a photo on every redraw costs too much.
+    static func fingerprint(_ data: Data) -> String {
+        var hasher = Hasher()
+        hasher.combine(data.count)
+        hasher.combine(data.prefix(4096))
+        hasher.combine(data.suffix(4096))
+        return "\(data.count)-\(hasher.finalize())"
+    }
+
     var path: String? {
         switch source {
         case .file(let p), .original(let p, _): p

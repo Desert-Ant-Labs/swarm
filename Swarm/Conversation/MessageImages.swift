@@ -42,9 +42,10 @@ struct MediaThumb: View {
         return min(max(size.width / size.height, 0.5), 2)
     }
 
+    /// Shows the cached copy first, then the file again if it changed since.
     private func load() async {
-        guard image == nil else { return }
-        image = await RemoteImageLoader.image(for: item, host: host)
+        let fresh = await RemoteImageLoader.image(for: item, host: host)
+        if let fresh, fresh !== image { image = fresh }
         failed = image == nil
     }
 }
@@ -78,8 +79,8 @@ struct MediaPreview: View {
         }
         .animation(Motion.quick, value: image != nil)
         .task(id: item.id) {
-            guard image == nil else { return }
-            image = await RemoteImageLoader.image(for: item, host: host)
+            let fresh = await RemoteImageLoader.image(for: item, host: host)
+            if let fresh, fresh !== image { image = fresh }
             failed = image == nil
         }
         .accessibilityLabel("Image")

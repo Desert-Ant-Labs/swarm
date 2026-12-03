@@ -44,7 +44,13 @@ protocol TranscriptSource: Sendable {
 extension TranscriptSource {
     func newerScript(than path: String, since: Date) -> String? { nil }
     /// A single line starting with a slash.
-    func isCommand(_ text: String) -> Bool { text.hasPrefix("/") && !text.contains("\n") }
+    /// A slash command: `/name`, maybe with arguments. A message that starts with a path, such as
+    /// a photo's, isn't one: its first word has more slashes.
+    func isCommand(_ text: String) -> Bool {
+        guard text.hasPrefix("/"), !text.contains("\n") else { return false }
+        let name = text.dropFirst().prefix { !$0.isWhitespace }
+        return !name.isEmpty && !name.contains("/")
+    }
     var newlineKey: String? { nil }
     var interruptKey: String { "Escape" }
     var modeKey: String? { nil }

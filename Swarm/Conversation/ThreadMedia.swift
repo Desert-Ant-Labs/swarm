@@ -4,7 +4,7 @@ import SwiftUI
 /// viewer can step from one to the next across messages.
 enum ThreadMedia {
     static func user(text: String, images: [Data]) -> [MediaItem] {
-        images.enumerated().map { MediaItem(id: "pasted-\($0.offset)-\($0.element.count)", direction: .sent, source: .inline($0.element)) }
+        images.enumerated().map { MediaItem(id: "pasted-\($0.offset)-\(MediaItem.fingerprint($0.element))", direction: .sent, source: .inline($0.element)) }
             + MediaItem.paths(in: text).map { MediaItem(id: $0, direction: .sent, source: .file($0)) }
     }
 
