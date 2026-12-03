@@ -171,13 +171,14 @@ final class AppModel {
         return terminals.terminal(for: tmuxSession, host: host, fontSize: prefs.fontSize)
     }
 
-    /// Starts or attaches a tmux session, running `agent` in it if given.
-    func startSession(name: String, directory: String?, agent: (any AgentPlugin)? = nil, host: Host) {
+    /// Starts or attaches a tmux session, running `agent` in it if given, and making the folder first with `createFolder`.
+    func startSession(name: String, directory: String?, agent: (any AgentPlugin)? = nil, createFolder: Bool = false, host: Host) {
         let clean = SessionStore.sanitize(name)
         guard !clean.isEmpty else { return }
         let existing = sessions.sessions.contains { $0.host == host.name && $0.socket == nil && $0.name == clean }
         if !existing { discardState(for: TmuxSession.id(host: host.name, socket: nil, name: clean)) }
         let (_, id) = terminals.newSession(name: clean, directory: directory, run: agent?.command,
+                                           createFolder: createFolder && !existing,
                                            host: host, fontSize: prefs.fontSize)
         if let from = selectedID, from != id { sessions.startedFrom[id] = from }
         selectedID = id
@@ -185,6 +186,30 @@ final class AppModel {
             try? await Task.sleep(for: Timing.newSessionListDelay)
             await sessions.refresh()
         }
+    }
+
+    /// Shells outside tmux, oldest first. Not saved: they end with the app.
+    private(set) var shells: [AppShell] = []
+
+    func shell(id: String) -> AppShell? { shells.first { $0.id == id } }
+
+    /// Opens a login shell outside tmux and selects it.
+    func startShell(name: String, directory: String?, createFolder: Bool = false, host: Host) {
+        let folder = directory?.trimmingCharacters(in: .whitespaces) ?? ""
+        let trimmed = name.trimmingCharacters(in: .whitespaces)
+        let shell = AppShell(host: host.name, name: trimmed.isEmpty ? "shell" : trimmed, folder: folder)
+        shells.append(shell)
+        _ = terminals.newShell(shell, createFolder: createFolder, host: host, fontSize: prefs.fontSize)
+        selectedID = shell.id
+        isSessionDrawerOpen = false
+    }
+
+    /// Ends the shell: its terminal closes, and with it the SSH channel and the shell.
+    func closeShell(_ id: String) {
+        terminals.close(id)
+        discardState(for: id)
+        shells.removeAll { $0.id == id }
+        if selectedID == id { selectedID = nil }
     }
 
     func endSession(_ s: TmuxSession) {

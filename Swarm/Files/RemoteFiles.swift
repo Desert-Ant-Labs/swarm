@@ -215,6 +215,17 @@ enum RemoteFiles {
         }
     }
 
+    /// Whether the folder exists on the host; nil when the host didn't answer.
+    static func folderExists(_ path: String, on host: Host) async -> Bool? {
+        #if DEBUG
+        if DemoMode.isOn { return true }
+        #endif
+        let script = "[ -d \(shellPath(path)) ] && echo @yes || echo @no"
+        guard let out = try? await ConnectionPool.shared.run(script, on: host, timeout: 8) else { return nil }
+        if out.contains("@yes") { return true }
+        return out.contains("@no") ? false : nil
+    }
+
     /// The deepest existing folder along the path.
     static func nearestFolder(of path: String, on host: Host) async -> String? {
         let start = path == "~" ? "$HOME" : path.hasPrefix("~/") ? "$HOME/" + shellQuoted(String(path.dropFirst(2))) : shellQuoted(path)

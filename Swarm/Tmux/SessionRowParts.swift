@@ -109,16 +109,17 @@ struct RowPressStyle: ButtonStyle {
 
 /// Selects a row: a button on touch, a tap gesture on the Mac.
 struct RowInteraction: ViewModifier {
-    let session: TmuxSession
+    /// A tmux session's or a shell's id.
+    let id: String
     @Environment(AppModel.self) private var model
 
     func body(content: Content) -> some View {
         #if os(macOS)
         content
-            .onTapGesture { model.selectedID = session.id }
+            .onTapGesture { model.selectedID = id }
         #else
         Button {
-            model.selectedID = session.id
+            model.selectedID = id
             withAnimation(Motion.gentle) { model.isSessionDrawerOpen = false }
         } label: {
             content

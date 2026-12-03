@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// The new session sheet: a name, a machine, a folder, and optionally an agent to start.
+/// The new session sheet: a name, a machine, a folder, and optionally an agent to start,
+/// or a shell outside tmux that lives only in the app.
 struct NewSessionView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
@@ -9,6 +10,8 @@ struct NewSessionView: View {
     @State private var directory = ""
     @State private var agentKind = UserDefaults.standard.string(forKey: DefaultsKey.newSessionAgent) ?? ""
     @State private var installed: [String: [String]] = AgentInstalls.cached
+    /// Whether the folder exists on the machine; nil until the check answers.
+    @State private var folderExists: Bool?
     @FocusState private var nameFocused: Bool
 
     var body: some View {
@@ -45,6 +48,7 @@ struct NewSessionView: View {
                         Menu {
                             Picker("Run", selection: $agentKind) {
                                 Label("Terminal", systemImage: "terminal").tag("")
+                                Label("Shell outside tmux", systemImage: "apple.terminal").tag(Self.shellKind)
                                 ForEach(agents, id: \.kind) { a in
                                     Label { Text(a.name) } icon: { a.mark.image(size: 15) }
                                         .tag(a.kind.rawValue)
@@ -56,10 +60,10 @@ struct NewSessionView: View {
                             HStack(spacing: Space.s) {
                                 Group {
                                     if let a = agent { a.mark.view(size: 15) }
-                                    else { Image(systemName: "terminal").font(.system(size: 15)) }
+                                    else { Image(systemName: isShell ? "apple.terminal" : "terminal").font(.system(size: 15)) }
                                 }
                                 .frame(width: 22)
-                                Text(agent?.name ?? "Terminal")
+                                Text(agent?.name ?? (isShell ? "Shell outside tmux" : "Terminal"))
                                 Image(systemName: "chevron.up.chevron.down")
                                     .font(.caption.weight(.semibold))
                                     .foregroundStyle(.tertiary)
@@ -80,11 +84,23 @@ struct NewSessionView: View {
                 } header: {
                     Text("Session")
                 } footer: {
-                    if taken {
+                    if isShell {
+                        VStack(alignment: .leading, spacing: Space.xs) {
+                            Text("Not in tmux. It ends when you close it or quit Swarm.")
+                            if folderExists == false { Text("New folder. Start creates it.") }
+                        }
+                    } else if taken {
                         Text("\(clean) already runs on \(hostName). Starting it attaches to it, like tn"
                              + (agent == nil ? "." : ", without starting \(agent!.shortName)."))
-                    } else if clean != name.trimmingCharacters(in: .whitespaces), !clean.isEmpty {
-                        Text("Will be called \(clean). tmux doesn't allow : . or spaces in names.")
+                    } else {
+                        VStack(alignment: .leading, spacing: Space.xs) {
+                            if clean != name.trimmingCharacters(in: .whitespaces), !clean.isEmpty {
+                                Text("Will be called \(clean). tmux doesn't allow : . or spaces in names.")
+                            }
+                            if folderExists == false {
+                                Text("New folder. Start creates it.")
+                            }
+                        }
                     }
                 }
             }
@@ -101,7 +117,7 @@ struct NewSessionView: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(taken ? "Attach" : "Start", action: create)
-                        .disabled(clean.isEmpty || model.hosts.host(named: hostName) == nil)
+                        .disabled((clean.isEmpty && !isShell) || model.hosts.host(named: hostName) == nil)
                 }
             }
         }
@@ -118,6 +134,7 @@ struct NewSessionView: View {
             nameFocused = true
         }
         .task(id: hostName) { await findAgents(on: hostName) }
+        .task(id: [hostName, folder]) { await checkFolder() }
         .onChange(of: hostName) { old, new in
             if directory.isEmpty || directory == lastFolder(on: old) {
                 directory = lastFolder(on: new)
@@ -126,7 +143,7 @@ struct NewSessionView: View {
     }
 
     private var nameField: some View {
-        TextField("Name", text: $name, prompt: Text("Name"))
+        TextField("Name", text: $name, prompt: Text(isShell ? "shell" : "Name"))
             .mono(16)
             #if os(iOS)
             .textInputAutocapitalization(.never)
@@ -170,8 +187,26 @@ struct NewSessionView: View {
 
     private var clean: String { SessionStore.sanitize(name) }
 
+    private var folder: String { directory.trimmingCharacters(in: .whitespaces) }
+
+    /// Checks the folder once typing pauses, so each keystroke isn't a round trip.
+    private func checkFolder() async {
+        folderExists = nil
+        guard !folder.isEmpty, folder != "~", let host = model.hosts.host(named: hostName) else { return }
+        try? await Task.sleep(for: .milliseconds(400))
+        guard !Task.isCancelled else { return }
+        let exists = await RemoteFiles.folderExists(folder, on: host)
+        guard !Task.isCancelled else { return }
+        folderExists = exists
+    }
+
+    /// The Run choice for a shell outside tmux; not an agent kind.
+    private static let shellKind = "shell"
+
+    private var isShell: Bool { agentKind == Self.shellKind }
+
     private var taken: Bool {
-        model.sessions.sessions.contains { $0.host == hostName && $0.socket == nil && $0.name == clean }
+        !isShell && model.sessions.sessions.contains { $0.host == hostName && $0.socket == nil && $0.name == clean }
     }
 
     private func symbol(_ host: String) -> String {
@@ -206,15 +241,21 @@ struct NewSessionView: View {
     }
 
     private func create() {
-        guard !clean.isEmpty, let host = model.hosts.host(named: hostName) else { return }
+        guard !clean.isEmpty || isShell, let host = model.hosts.host(named: hostName) else { return }
         let d = UserDefaults.standard
-        let folder = directory.trimmingCharacters(in: .whitespaces)
         let used = folder.isEmpty ? "~" : folder
         d.set(used, forKey: DefaultsKey.newSessionFolder(host: hostName))
         let recent = [used] + Self.recentFolders(on: hostName).filter { $0 != used }
         d.set(Array(recent.prefix(10)), forKey: DefaultsKey.newSessionRecentFolders(host: hostName))
         d.set(agent?.kind.rawValue ?? "", forKey: DefaultsKey.newSessionAgent)
-        model.startSession(name: clean, directory: folder, agent: agent, host: host)
+        if isShell {
+            model.startShell(name: name, directory: folder, createFolder: folderExists != true, host: host)
+            dismiss()
+            return
+        }
+        // Unless the check found the folder, mkdir -p it: harmless when it exists, and Start
+        // may come before the check answers.
+        model.startSession(name: clean, directory: folder, agent: agent, createFolder: folderExists != true, host: host)
         dismiss()
     }
 }

@@ -27,6 +27,7 @@ struct SessionListView: View {
                 keyPrompt
                 attentionPill(waiting, proxy: proxy)
                 pinnedButton
+                shellRows
                 sessionRows(sessions)
                 hiddenToggle(hiddenCount)
             }
@@ -56,7 +57,7 @@ struct SessionListView: View {
         .overlay {
             if sessions.isEmpty && !model.refusedHosts.isEmpty {
                 AccessOnboarding()
-            } else if sessions.isEmpty {
+            } else if sessions.isEmpty && model.shells.isEmpty {
                 if model.sessions.lastScan == nil {
                     EmptyState(title: "Looking for sessions", icon: { Loading(size: .large) }, actions: { EmptyView() })
                 } else {
@@ -159,6 +160,41 @@ struct SessionListView: View {
         }
     }
 
+    /// Shells outside tmux, above the tmux sessions since only this app has them.
+    @ViewBuilder private var shellRows: some View {
+        if !model.shells.isEmpty {
+            Section {
+                ForEach(model.shells) { shell in
+                    let selected = model.selectedID == shell.id
+                    ShellRow(shell: shell)
+                        .contentShape(Rectangle())
+                        .modifier(RowInteraction(id: shell.id))
+                        .environment(\.backgroundProminence, .standard)
+                        .focusEffectDisabled()
+                        .selectionDisabled(!listSelects)
+                        .tag(shell.id)
+                        .id(shell.id)
+                        .listRowBackground(RowHighlight(selected: selected, flat: false))
+                        .listRowSeparator(.hidden)
+                        .listRowInsets(compact
+                            ? EdgeInsets(top: 0, leading: Space.xxs, bottom: 0, trailing: Space.xxs)
+                            : EdgeInsets(top: 0, leading: Space.xs, bottom: 0, trailing: Space.xs))
+                        .swipeActions(edge: .trailing) {
+                            Button(role: .destructive) { model.closeShell(shell.id) } label: { Label("Close", systemImage: "xmark") }
+                                .tint(.red)
+                        }
+                        #if os(iOS)
+                        .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
+                        #endif
+                        .contextMenu {
+                            Button("Close Shell", systemImage: "xmark", role: .destructive) { model.closeShell(shell.id) }
+                                .tint(.red)
+                        }
+                }
+            }
+        }
+    }
+
     /// The session rows. Where the app keeps the selection itself, rows can't be selected by
     /// the list, since a click would paint the table's highlight behind the card with nothing to clear it.
     private func sessionRows(_ sessions: [TmuxSession]) -> some View {
@@ -209,7 +245,7 @@ struct SessionListView: View {
             .opacity(model.sessions.hidden.contains(s.id) ? 0.45
                      : model.sessions.isStale(s) ? 0.6 : 1)
             .animation(Motion.gentle, value: model.sessions.isStale(s))
-            .modifier(RowInteraction(session: s))
+            .modifier(RowInteraction(id: s.id))
             .environment(\.backgroundProminence, .standard)
             .focusEffectDisabled()
             .selectionDisabled(!listSelects)

@@ -74,19 +74,22 @@ struct TmuxCommand {
     }
 
     /// Attaches if the name is taken, else creates the session and types `run` into its shell.
-    /// A leading `~` stays unquoted so the remote shell expands it.
-    static func newSession(name: String, directory: String?, run: String?) -> String {
+    /// With `createFolder`, makes the folder first: tmux silently starts in the home folder
+    /// when `-c` names one that doesn't exist. This writes on the machine because the New
+    /// Session sheet says it will.
+    static func newSession(name: String, directory: String?, run: String?, createFolder: Bool = false) -> String {
         var folder = ""
+        var mkdir = ""
         if let dir = directory?.trimmingCharacters(in: .whitespaces), !dir.isEmpty {
-            let d = dir.hasPrefix("~/") ? "~/" + shellQuoted(String(dir.dropFirst(2))) : (dir == "~" ? "~" : shellQuoted(dir))
-            folder = " -c \(d)"
+            folder = " -c \(shellPath(dir))"
+            if createFolder, dir != "~" { mkdir = "mkdir -p \(shellPath(dir)); " }
         }
         if let run, !run.isEmpty {
             let target = shellQuoted("=" + name)
-            return "export \(homebrewPATH); tmux has-session -t \(target) 2>/dev/null"
+            return "export \(homebrewPATH); \(mkdir)tmux has-session -t \(target) 2>/dev/null"
                 + " || { tmux new-session -d -s \(shellQuoted(name))\(folder) && tmux send-keys -t \(shellQuoted("=" + name + ":")) \(shellQuoted(run)) Enter; }"
                 + "; exec tmux -u attach -t \(target)"
         }
-        return "\(homebrewPATH) exec tmux -u new-session -A -s \(shellQuoted(name))\(folder)"
+        return "\(mkdir)\(homebrewPATH) exec tmux -u new-session -A -s \(shellQuoted(name))\(folder)"
     }
 }

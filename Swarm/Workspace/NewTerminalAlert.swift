@@ -36,6 +36,7 @@ struct NewTerminalAlert: ViewModifier {
         Task {
             var folder: String?
             if let s = model.session(id: id) { folder = await RemoteFiles.currentDirectory(of: s, on: terminal.host) }
+            else if let shell = model.shell(id: id), !shell.folder.isEmpty { folder = shell.folder }
             model.startSession(name: name, directory: folder, host: terminal.host)
         }
     }

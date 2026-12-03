@@ -44,6 +44,7 @@ struct SwarmCommands: Commands {
     }
 
     /// Ends the selected session, after asking, in the main window; closes any other window.
+    /// A shell outside tmux closes at once, like a Terminal tab.
     private func closeCommand() {
         #if os(macOS)
         if let window = NSApp.keyWindow, !window.frameAutosaveName.contains("RootView") {
@@ -51,7 +52,9 @@ struct SwarmCommands: Commands {
             return
         }
         #endif
-        guard let id = model.selectedID, let s = model.session(id: id) else { return }
+        guard let id = model.selectedID else { return }
+        if model.shell(id: id) != nil { model.closeShell(id); return }
+        guard let s = model.session(id: id) else { return }
         model.confirmEnd = s
     }
 }

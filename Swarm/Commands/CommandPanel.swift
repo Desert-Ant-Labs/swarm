@@ -123,6 +123,10 @@ struct CommandPanel: View {
         }
         list.append(Command(id: "new", title: "New Session", symbol: "plus", shortcut: "⌘N") { model.showNewSession = true })
         list.append(Command(id: "pinned", title: "Pinned", symbol: "pin", shortcut: "⇧⌘P") { model.showPinned = true })
+        for shell in model.shells where shell.id != model.selectedID {
+            list.append(Command(id: "go-\(shell.id)", title: shell.name, subtitle: "\(shell.host) · outside tmux",
+                                symbol: "apple.terminal") { model.selectedID = shell.id })
+        }
         for s in model.visibleSessions where s.id != model.selectedID {
             list.append(Command(id: "go-\(s.id)", title: s.name, subtitle: [s.hostLabel, s.agent?.command].compactMap { $0 }.joined(separator: " · "),
                                 symbol: "rectangle.stack") { model.selectedID = s.id })
@@ -139,6 +143,11 @@ struct CommandPanel: View {
         }
         list.append(Command(id: "settings", title: "Settings", symbol: "gearshape", shortcut: "⌘,") { model.showSettings = true })
         list.append(Command(id: "shortcuts", title: "Keyboard Shortcuts", symbol: "keyboard", shortcut: "⌘/") { model.showShortcuts = true })
+        if let id = model.selectedID, let shell = model.shell(id: id) {
+            list.append(Command(id: "close", title: "Close Shell", subtitle: shell.name, symbol: "xmark", destructive: true) {
+                model.closeShell(id)
+            })
+        }
         if let id = model.selectedID, let session = model.session(id: id) {
             list.append(Command(id: "close", title: "Close", subtitle: session.name, symbol: "rectangle.portrait.and.arrow.right") {
                 model.terminals.close(id)

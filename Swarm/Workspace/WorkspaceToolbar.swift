@@ -130,11 +130,16 @@ struct WorkspaceToolbar: ToolbarContent {
                     newTerminalName = freeName("\(terminal.sessionName)-terminal", on: terminal.host)
                 }
                 .keyboardShortcut("n", modifiers: [.command, .shift])
-                Button("Reconnect", systemImage: "arrow.clockwise") { terminal.reconnect() }
-                Divider()
-                Button("Close", systemImage: "rectangle.portrait.and.arrow.right") {
-                    model.terminals.close(id)
-                    model.selectedID = nil
+                if terminal.isShell {
+                    Divider()
+                    Button("Close Shell", systemImage: "xmark") { model.closeShell(id) }
+                } else {
+                    Button("Reconnect", systemImage: "arrow.clockwise") { terminal.reconnect() }
+                    Divider()
+                    Button("Close", systemImage: "rectangle.portrait.and.arrow.right") {
+                        model.terminals.close(id)
+                        model.selectedID = nil
+                    }
                 }
                 if let session {
                     Button("End Session", systemImage: "xmark", role: .destructive) { model.endSession(session) }
@@ -233,6 +238,8 @@ struct WorkspaceToolbar: ToolbarContent {
         var start = "~"
         if let s = model.session(id: id) {
             start = await RemoteFiles.currentDirectory(of: s, on: terminal.host)
+        } else if let shell = model.shell(id: id), !shell.folder.isEmpty {
+            start = shell.folder
         }
         model.files.browseFiles(for: id, from: start)
     }

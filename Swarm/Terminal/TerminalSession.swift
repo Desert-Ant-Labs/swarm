@@ -8,7 +8,7 @@ import Citadel
 import NIOCore
 import NIOSSH
 
-/// A live terminal attached to one tmux session: the SSH PTY, its pump and redraws.
+/// A live terminal attached to one tmux session, or a plain shell outside tmux: the SSH PTY, its pump and redraws.
 /// The session owns its view, so switching sessions keeps each terminal as it was without a reconnect.
 @MainActor
 @Observable
@@ -21,9 +21,12 @@ final class TerminalSession: NSObject {
 
     let id: String
     let host: Host
-    /// The tmux attach or new-session command run on the PTY.
+    /// The tmux attach or new-session command run on the PTY, or the login shell.
     let command: String
     let sessionName: String
+    /// A shell outside tmux: nothing to reattach to, so a new connection is a new shell,
+    /// and nothing repaints the screen after a resize.
+    let isShell: Bool
     private(set) var state: State = .connecting
     private(set) var title: String = ""
     /// A selection was just copied, for a brief "Copied" badge.
@@ -53,11 +56,12 @@ final class TerminalSession: NSObject {
     @ObservationIgnored var keyboardWasUp = false
     #endif
 
-    init(id: String, host: Host, sessionName: String, command: String, fontSize: CGFloat) {
+    init(id: String, host: Host, sessionName: String, command: String, isShell: Bool = false, fontSize: CGFloat) {
         self.id = id
         self.host = host
         self.sessionName = sessionName
         self.command = command
+        self.isShell = isShell
         self.view = SwarmTerminalView(frame: CGRect(x: 0, y: 0, width: 400, height: 600))
         super.init()
         configure(fontSize: fontSize)
@@ -106,6 +110,7 @@ final class TerminalSession: NSObject {
     /// Once a resize settles, clears SwiftTerm's reflowed copy and resizes tmux one row smaller and back
     /// so it repaints fully. Only plain resizes: `refresh-client` can send tmux into a repaint loop that freezes the server.
     private func scheduleRedraw() {
+        guard !isShell else { return }
         redrawTask?.cancel()
         redrawTask = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(400))
@@ -209,10 +214,15 @@ final class TerminalSession: NSObject {
     }
 
     /// Resets the screen with RIS before reattaching, then reapplies the palette RIS cleared.
+    /// A shell keeps its old output above the new shell's prompt instead.
     func reconnect() {
         stop()
-        view.feed(text: "\u{1b}c")
-        applyColors()
+        if isShell {
+            view.feed(text: "\r\n")
+        } else {
+            view.feed(text: "\u{1b}c")
+            applyColors()
+        }
         start()
     }
 
@@ -249,9 +259,10 @@ final class TerminalSession: NSObject {
         if case .ended(let error) = state, error != nil { reconnect() }
     }
 
-    /// Reattaches if the connection may have died while the app was away.
+    /// Reattaches if the connection may have died while the app was away. Never for a shell,
+    /// since that would replace one that may still be alive with a new one.
     func refreshIfStale() {
-        if stale { reconnect() }
+        if stale, !isShell { reconnect() }
     }
 }
 
@@ -361,21 +372,37 @@ final class TerminalRegistry {
 
     /// Attaches to the named session, or creates it and types `run` into its shell so the
     /// shell's rc files set the PATH and quitting leaves a prompt.
-    func newSession(name: String, directory: String?, run: String? = nil, host: Host, fontSize: CGFloat) -> (TerminalSession, String) {
+    func newSession(name: String, directory: String?, run: String? = nil, createFolder: Bool = false,
+                    host: Host, fontSize: CGFloat) -> (TerminalSession, String) {
         let id = TmuxSession.id(host: host.name, socket: nil, name: name)
         if let t = terminals[id], t.state != .ended(nil) { return (t, id) }
         terminals[id] = nil
-        let cmd = TmuxCommand.newSession(name: name, directory: directory, run: run)
+        let cmd = TmuxCommand.newSession(name: name, directory: directory, run: run, createFolder: createFolder)
         return (open(id: id, host: host, name: name, command: cmd, fontSize: fontSize), id)
     }
 
-    private func open(id: String, host: Host, name: String, command: String, fontSize: CGFloat) -> TerminalSession {
-        let t = TerminalSession(id: id, host: host, sessionName: name, command: command, fontSize: fontSize)
+    /// Opens a login shell outside tmux in the shell's folder, making it first with `createFolder`
+    /// (the New Session sheet says it will), else in the home folder.
+    func newShell(_ shell: AppShell, createFolder: Bool = false, host: Host, fontSize: CGFloat) -> TerminalSession {
+        if let t = terminals[shell.id] { return t }
+        var cd = ""
+        if !shell.folder.isEmpty, shell.folder != "~" {
+            cd = (createFolder ? "mkdir -p \(shellPath(shell.folder)); " : "") + "cd \(shellPath(shell.folder)) 2>/dev/null; "
+        }
+        let command = cd + "exec \"${SHELL:-/bin/sh}\" -l"
+        return open(id: shell.id, host: host, name: shell.name, command: command, isShell: true, fontSize: fontSize)
+    }
+
+    /// Closes the least recently used tmux terminals past `maxOpen`; they reattach when shown again.
+    /// Shells stay, since closing one ends it.
+    private func open(id: String, host: Host, name: String, command: String, isShell: Bool = false, fontSize: CGFloat) -> TerminalSession {
+        let t = TerminalSession(id: id, host: host, sessionName: name, command: command, isShell: isShell, fontSize: fontSize)
         t.setKeyBarVisible(showKeyBar)
         terminals[id] = t
         touch(id)
-        while order.count > maxOpen, let oldest = order.first {
-            order.removeFirst()
+        while let oldest = order.first(where: { terminals[$0]?.isShell != true }),
+              order.filter({ terminals[$0]?.isShell != true }).count > maxOpen {
+            order.removeAll { $0 == oldest }
             terminals.removeValue(forKey: oldest)?.stop()
         }
         return t

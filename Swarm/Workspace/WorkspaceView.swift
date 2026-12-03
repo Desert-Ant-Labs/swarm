@@ -92,7 +92,8 @@ struct WorkspaceView: View {
         .gesture(SessionSwipe(direction: .right) { step(terminal, -1) })
         #endif
         .navigationTitle(terminal.sessionName)
-        .navigationSubtitle([terminal.host.name, model.session(id: id)?.branch].compactMap { $0 }.joined(separator: " · "))
+        .navigationSubtitle([terminal.host.name, terminal.isShell ? "outside tmux" : model.session(id: id)?.branch]
+            .compactMap { $0 }.joined(separator: " · "))
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
@@ -141,7 +142,7 @@ struct WorkspaceView: View {
             case .live:
                 EmptyView()
             case .ended(let error):
-                TerminalEndedCard(error: error, reconnect: { terminal.reconnect() })
+                TerminalEndedCard(error: error, isShell: terminal.isShell, reconnect: { terminal.reconnect() })
                     .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.96)))
             }
         }
