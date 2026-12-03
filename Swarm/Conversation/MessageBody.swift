@@ -45,6 +45,7 @@ struct ImageStrip: View {
     /// The image the viewer shows: the one opened, or another the arrow keys stepped to.
     @State private var shown: MediaItem?
     @Environment(\.threadMedia) private var threadMedia
+    @Environment(\.imagesUseMessageMenu) private var imagesUseMessageMenu
     @Namespace private var zoom
 
     init(items: [MediaItem], direction: MediaItem.Direction, host: Host?, onReply: ((Data, String, Bool) -> Void)? = nil) {
@@ -115,7 +116,7 @@ struct ImageStrip: View {
             #if os(iOS)
             .matchedTransitionSource(id: item.id, in: zoom)
             #endif
-            .contextMenu { actions(item) }
+            .modifier(ImageMenu(enabled: !imagesUseMessageMenu) { actions(item) })
             .accessibilityLabel("Open Image")
     }
 
@@ -167,9 +168,15 @@ struct ImageStrip: View {
         MediaViewer(item: item, host: host, inset: 68)
             .overlay(alignment: .top) {
                 HStack(spacing: ChatStyle.space(Space.m)) {
+                    // Neutral glass like the menu beside it: the glass button style fills with the
+                    // app's tint on the Mac, a white X on light sage.
                     Button { opened = nil } label: {
-                        Image(systemName: "xmark").frame(width: 20, height: 20)
+                        Image(systemName: "xmark")
+                            .font(.system(size: 15, weight: .medium))
+                            .frame(width: 36, height: 36)
+                            .glassEffect(.regular.interactive(), in: .circle)
                     }
+                    .buttonStyle(.plain)
                     .keyboardShortcut(.cancelAction)
                     .help("Close")
                     .accessibilityLabel("Close")
@@ -196,9 +203,6 @@ struct ImageStrip: View {
                     .help("Copy or reply with this image")
                     .accessibilityLabel("Image")
                 }
-                .buttonStyle(.glass)
-                .buttonBorderShape(.circle)
-                .controlSize(.large)
                 .padding(ChatStyle.space(Space.l))
             }
     }
@@ -488,4 +492,20 @@ enum FileLinks {
         }
         return out + ns.substring(from: cursor)
     }
+}
+
+/// An image's own menu, or none so the message's menu shows instead.
+private struct ImageMenu<Items: View>: ViewModifier {
+    let enabled: Bool
+    @ViewBuilder let items: () -> Items
+
+    func body(content: Content) -> some View {
+        if enabled { content.contextMenu { items() } } else { content }
+    }
+}
+
+extension EnvironmentValues {
+    /// Images in a message that has its own menu, a queued one's with Send Now and Delete, leave
+    /// right-click and long-press to it.
+    @Entry var imagesUseMessageMenu = false
 }

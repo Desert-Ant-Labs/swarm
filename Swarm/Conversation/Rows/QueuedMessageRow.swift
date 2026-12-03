@@ -15,6 +15,7 @@ struct QueuedMessageRow: View {
         VStack(alignment: .trailing, spacing: ChatStyle.space(Space.xs)) {
             UserBubble(text: message.text, host: conversation.host)
                 .environment(\.textSelectable, false)
+                .environment(\.imagesUseMessageMenu, true)
                 .opacity(working ? 0.55 : 1)
             if working {
                 let armed = sendNow == message
