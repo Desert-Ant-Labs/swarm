@@ -8,6 +8,8 @@ struct WorkspaceToolbar: ToolbarContent {
     let id: String
     let terminal: TerminalSession
     let isToolbarCrowded: Bool
+    /// Only the ••• menu, which then holds the sessions and mode buttons too.
+    var isMinimal = false
     let transcriptBlocked: Bool
     @Binding var photos: [PhotosPickerItem]
     @Binding var uploading: Bool
@@ -28,24 +30,20 @@ struct WorkspaceToolbar: ToolbarContent {
 
     var body: some ToolbarContent {
         #if os(iOS)
-        ToolbarItem(placement: .navigation) {
-            Button {
-                Keyboard.dismiss()
-                if listFillsWindow {
-                    withAnimation(Motion.gentle) { model.isSessionDrawerOpen = true }
-                } else {
-                    withAnimation(Motion.gentle) {
-                        model.columns = model.columns == .detailOnly ? .all : .detailOnly
-                    }
+        if !isMinimal {
+            ToolbarItem(placement: .navigation) {
+                Button {
+                    Keyboard.dismiss()
+                    toggleSessions()
+                } label: {
+                    Image(systemName: "sidebar.leading")
                 }
-            } label: {
-                Image(systemName: "sidebar.leading")
+                .accessibilityLabel(sessionsTitle)
+                .keyboardShortcut("l", modifiers: [.command, .shift])
             }
-            .accessibilityLabel(listFillsWindow ? "Sessions" : "Toggle Sidebar")
-            .keyboardShortcut("l", modifiers: [.command, .shift])
         }
         #endif
-        if hasConversation, let agent = session?.agent {
+        if !isMinimal, hasConversation, let agent = session?.agent {
             ToolbarItem(placement: .primaryAction) {
                 Button { Keyboard.dismiss(); model.toggleMode(for: id) } label: {
                     Group {
@@ -96,10 +94,22 @@ struct WorkspaceToolbar: ToolbarContent {
             .toolbarPriority(high: false)
         }
 
-        ToolbarSpacer(.fixed, placement: .primaryAction)
+        if !isMinimal {
+            ToolbarSpacer(.fixed, placement: .primaryAction)
+        }
 
         ToolbarItem(placement: .primaryAction) {
             Menu {
+                #if os(iOS)
+                if isMinimal {
+                    Button(sessionsTitle, systemImage: "sidebar.leading") { Keyboard.dismiss(); toggleSessions() }
+                    if hasConversation {
+                        Button(mode == .conversation ? "Show Terminal" : "Show Conversation",
+                               systemImage: mode == .conversation ? "apple.terminal" : "bubble.left") { Keyboard.dismiss(); model.toggleMode(for: id) }
+                    }
+                    Divider()
+                }
+                #endif
                 if isToolbarCrowded {
                     if !panelOpen {
                         Button(filesTitle, systemImage: "folder") { toggleFiles(terminal) }
@@ -144,7 +154,7 @@ struct WorkspaceToolbar: ToolbarContent {
             }
             .accessibilityLabel("Session")
             .menuIndicator(.hidden)
-            .simultaneousGesture(TapGesture().onEnded { Keyboard.dismiss() })
+            .simultaneousGesture(TapGesture().onEnded { if !isMinimal { Keyboard.dismiss() } })
             .onChange(of: photos) { _, items in
                 guard !items.isEmpty else { return }
                 photos = []
@@ -153,6 +163,20 @@ struct WorkspaceToolbar: ToolbarContent {
         }
         .toolbarPriority(high: true)
     }
+
+    #if os(iOS)
+    private var sessionsTitle: String { listFillsWindow ? "Sessions" : "Toggle Sidebar" }
+
+    private func toggleSessions() {
+        withAnimation(Motion.gentle) {
+            if listFillsWindow {
+                model.isSessionDrawerOpen = true
+            } else {
+                model.columns = model.columns == .detailOnly ? .all : .detailOnly
+            }
+        }
+    }
+    #endif
 
     private var filesTitle: String {
         panelOpen ? "Close Files" : "Open Files"

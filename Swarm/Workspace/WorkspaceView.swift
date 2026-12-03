@@ -31,6 +31,14 @@ struct WorkspaceView: View {
         false
         #endif
     }
+    /// The Duo's rail with the keyboard up: room for one button, so everything goes in the ••• menu.
+    private var isToolbarMinimal: Bool {
+        #if os(iOS)
+        onRail && keyboardUp
+        #else
+        false
+        #endif
+    }
     /// Read only; `prepareWorkspace` creates the conversation.
     private var conversation: Conversation? {
         guard let session else { return nil }
@@ -94,7 +102,7 @@ struct WorkspaceView: View {
         .toolbarBackgroundVisibility(mode == .terminal ? .visible : .hidden, for: .navigationBar)
         #endif
         .toolbar {
-            WorkspaceToolbar(id: id, terminal: terminal, isToolbarCrowded: isToolbarCrowded, transcriptBlocked: transcriptBlocked,
+            WorkspaceToolbar(id: id, terminal: terminal, isToolbarCrowded: isToolbarCrowded, isMinimal: isToolbarMinimal, transcriptBlocked: transcriptBlocked,
                              photos: $photos, uploading: $uploading, newTerminalName: $newTerminalName)
         }
         .newTerminalAlert(name: $newTerminalName, id: id, terminal: terminal)
