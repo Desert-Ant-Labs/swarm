@@ -9,6 +9,7 @@ struct Composer: View {
 
     @State private var draft = ""
     @State private var attachments: [Attachment] = []
+    @State private var voice = VoiceInput()
     @State private var sendError: String?
     @State private var hapticTrigger = 0
     @State private var photos: [PhotosPickerItem] = []
@@ -55,7 +56,7 @@ struct Composer: View {
     private var uploadedPaths: [String] { attachments.compactMap(\.path) }
     /// Claude Code's suggested next message, while nothing is typed.
     private var suggestion: String? { isEmpty && uploadedPaths.isEmpty ? conversation.suggestion : nil }
-    private var placeholder: String { conversation.suggestion ?? replyPrompt }
+    private var placeholder: String { voice.status ?? conversation.suggestion ?? replyPrompt }
     private var replyPrompt: String { "Reply to \(conversation.agent.shortName)" }
     private var canSend: Bool { !uploading && (!isEmpty || !uploadedPaths.isEmpty || suggestion != nil) }
     /// The slash commands that match what's typed.
@@ -143,7 +144,7 @@ struct Composer: View {
     }
 
     private var dictation: some View {
-        DictationButton(text: $draft, size: control)
+        DictationButton(text: $draft, voice: voice, size: control)
             .buttonStyle(.plain)
             .foregroundStyle(.primary)
             .background(ChatStyle.controlFill, in: Circle())

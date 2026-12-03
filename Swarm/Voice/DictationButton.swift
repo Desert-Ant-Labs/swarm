@@ -4,9 +4,9 @@ import SwiftUI
 /// with revised words changing in place.
 struct DictationButton: View {
     @Binding var text: String
+    var voice: VoiceInput
     var size: CGFloat = 36
 
-    @State private var voice = VoiceInput()
     @State private var showsProblem = false
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.openURL) private var openURL

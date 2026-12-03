@@ -30,6 +30,16 @@ final class VoiceInput {
 
     var isListening: Bool { phase == .listening }
 
+    /// What the input shows while it's empty: the download, the wait, then that it hears you.
+    var status: String? {
+        switch phase {
+        case .downloading(let fraction): "Downloading Voz, \(Int(fraction * 100))%"
+        case .preparing: "Getting Voz ready"
+        case .listening: "Listening"
+        case .idle, .finishing: nil
+        }
+    }
+
     private var onTranscript: ((String) -> Void)?
     private var engine: AVAudioEngine?
     private var transcriber: LiveTranscriber?
@@ -60,6 +70,7 @@ final class VoiceInput {
         guard phase == .idle else { return }
         problem = nil
         self.onTranscript = onTranscript
+        phase = .preparing
         attempt += 1
         let current = attempt
         setup = Task { await prepareAndListen(attempt: current) }
