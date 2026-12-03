@@ -541,6 +541,7 @@ struct Composer: View {
     /// written. Names and other yellow finds don't hold it.
     private func send() {
         guard canSend else { return }
+        voice.discard()
         guard !checksPersonalData || isEmpty || isReplaced || heldBack == draft else {
             Task { await checkThenSend() }
             return

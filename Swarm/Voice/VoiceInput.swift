@@ -97,6 +97,17 @@ final class VoiceInput {
         }
     }
 
+    /// Ends dictation at once, without the final pass, so no words land after a send.
+    func discard() {
+        switch phase {
+        case .idle: break
+        case .downloading, .preparing: cancel()
+        case .listening, .finishing:
+            attempt += 1
+            teardown()
+        }
+    }
+
     private func cancel() {
         setup?.cancel()
         setup = nil
@@ -278,13 +289,16 @@ final class VoiceInput {
         phase = .idle
     }
 
-    /// Restarts the engine on a route change and stops on interruptions such as a call or Siri.
+    /// Restarts the engine on a route change, and stops when the app leaves the foreground or on interruptions such as a call or Siri.
     private func observeSession() {
         let center = NotificationCenter.default
         observers = [
             center.addObserver(forName: .AVAudioEngineConfigurationChange, object: nil,
                                queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated { self?.restartEngine() }
+            },
+            center.addObserver(forName: Platform.leftForeground, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.stop() }
             },
         ]
         #if os(iOS)

@@ -89,6 +89,15 @@ enum Platform {
         #endif
     }
 
+    /// When the app leaves the foreground: into the background on iOS, behind another app on the Mac.
+    static var leftForeground: Notification.Name {
+        #if os(iOS)
+        UIApplication.didEnterBackgroundNotification
+        #else
+        NSApplication.didResignActiveNotification
+        #endif
+    }
+
     /// The low-memory notification, nil on the Mac.
     static var memoryWarning: Notification.Name? {
         #if os(iOS)
