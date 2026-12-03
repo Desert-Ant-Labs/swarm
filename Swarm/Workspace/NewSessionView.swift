@@ -133,7 +133,7 @@ struct NewSessionView: View {
                 directory = preset.folder
             } else {
                 if hostName.isEmpty { hostName = model.hosts.defaultHost?.name ?? "" }
-                directory = lastFolder(on: hostName)
+                directory = startFolder(on: hostName)
             }
             suggestName()
             directorySelection = TextSelection(insertionPoint: directory.endIndex)
@@ -142,8 +142,8 @@ struct NewSessionView: View {
         .task(id: hostName) { await findAgents(on: hostName) }
         .task(id: [hostName, folder]) { await checkFolder() }
         .onChange(of: hostName) { old, new in
-            if directory.isEmpty || directory == lastFolder(on: old) {
-                directory = lastFolder(on: new)
+            if directory.isEmpty || directory == startFolder(on: old) {
+                directory = startFolder(on: new)
             }
             suggestName()
         }
@@ -167,7 +167,9 @@ struct NewSessionView: View {
         guard name == suggested else { return }
         let folder = directory.trimmingCharacters(in: .whitespaces)
         let last = (folder as NSString).lastPathComponent
-        let base = SessionStore.sanitize(last == "~" || last == "/" ? "" : last)
+        // The default folder itself, like ~/Developer/, is where you pick a project, not one.
+        let isStart = (folder as NSString).standardizingPath == (startFolder(on: hostName) as NSString).standardizingPath
+        let base = SessionStore.sanitize(last == "~" || last == "/" || isStart ? "" : last)
         var next = base
         if !base.isEmpty {
             let running = Set(model.sessions.sessions.filter { $0.host == hostName && $0.socket == nil }.map(\.name))
@@ -250,10 +252,9 @@ struct NewSessionView: View {
         agents.first { $0.kind.rawValue == agentKind }
     }
 
-    /// The folder last used on this machine, or its configured start folder.
-    private func lastFolder(on host: String) -> String {
-        UserDefaults.standard.string(forKey: DefaultsKey.newSessionFolder(host: host))
-            ?? model.hosts.host(named: host)?.startFolder ?? ""
+    /// The machine's Default Folder from Settings.
+    private func startFolder(on host: String) -> String {
+        model.hosts.host(named: host)?.startFolder ?? ""
     }
 
     /// Folders used on this machine, latest first, at most ten.
@@ -271,7 +272,6 @@ struct NewSessionView: View {
         guard !clean.isEmpty || isShell, let host = model.hosts.host(named: hostName) else { return }
         let d = UserDefaults.standard
         let used = folder.isEmpty ? "~" : folder
-        d.set(used, forKey: DefaultsKey.newSessionFolder(host: hostName))
         let recent = [used] + Self.recentFolders(on: hostName).filter { $0 != used }
         d.set(Array(recent.prefix(10)), forKey: DefaultsKey.newSessionRecentFolders(host: hostName))
         d.set(agent?.kind.rawValue ?? "", forKey: DefaultsKey.newSessionAgent)

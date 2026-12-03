@@ -87,7 +87,7 @@ struct HostFields: View {
         }
         Section {
             field("Sockets", text: $draft.sockets, prompt: "reachy")
-            field("Start Folder", text: $draft.folder, prompt: Host.defaultFolder)
+            field("Default Folder", text: $draft.folder, prompt: Host.defaultFolder)
         } footer: {
             Text("Sockets: extra tmux servers (tmux -L), space-separated.")
         }

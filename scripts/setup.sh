@@ -44,7 +44,7 @@ set +a
 [ -n "${SWARM_HOSTS:-}" ] || fail "SWARM_HOSTS is empty in .env"
 ok ".env"
 
-# The start folder as ~/…: the shell expands an unquoted ~ in .env to this Mac's home,
+# The default folder as ~/…: the shell expands an unquoted ~ in .env to this Mac's home,
 # but the folder is on the hosts.
 tilde() { case $1 in "$HOME"/*) printf '~/%s' "${1#"$HOME"/}" ;; *) printf '%s' "$1" ;; esac; }
 start=$(tilde "${SWARM_START_FOLDER:-}")

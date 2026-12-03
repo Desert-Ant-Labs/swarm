@@ -12,7 +12,7 @@ struct Host: Codable, Hashable, Identifiable, Sendable {
     var port: Int = 22
     /// Extra tmux servers on named sockets (tmux -L), like studio:reachy.
     var sockets: [String] = []
-    /// Where new sessions start until a folder there has been used; nil means the default folder.
+    /// Where the New Session sheet starts; nil means the default folder.
     var folder: String?
 
     /// SWARM_USER from .env, else the local user name.

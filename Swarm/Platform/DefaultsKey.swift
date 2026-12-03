@@ -34,7 +34,6 @@ enum DefaultsKey {
     static let followOpenSession = "pref.followOpenSession"
 
     static let newSessionAgent = "newSession.agent"
-    static func newSessionFolder(host: String) -> String { "newSession.folder.\(host)" }
     static func newSessionRecentFolders(host: String) -> String { "newSession.recentFolders.\(host)" }
     static let newSessionInstalledAgents = "newSession.installedAgents"
 
