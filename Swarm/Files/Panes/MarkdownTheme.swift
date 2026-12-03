@@ -10,6 +10,8 @@ extension MarkdownUI.Theme {
     #endif
     /// Presenter mode: large enough to read as notes on a call or across a shared screen.
     @MainActor static let presenter: MarkdownUI.Theme = prose(body: TextPane.presenterSize, headings: 1, wideTables: false)
+    /// A table cell in a copied picture of the table.
+    @MainActor static let tableImage: MarkdownUI.Theme = prose(body: 15, headings: 1, wideTables: false)
 
     /// The app's Markdown typography for documents and replies, after the Desertant Obsidian theme.
     /// Every space is in ems, so the theme keeps its proportions at any size.
@@ -159,6 +161,7 @@ extension MarkdownUI.Theme {
                             .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
                     }
                 }
+                .tableMenu(configuration.content)
                 .markdownMargin(top: .em(1.1), bottom: .em(1.6))
             }
             .tableCell { configuration in
