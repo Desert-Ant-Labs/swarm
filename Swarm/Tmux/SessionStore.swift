@@ -207,11 +207,15 @@ final class SessionStore {
         let fresh = sessions.filter { !known.contains($0.id) }.sorted { $0.created > $1.created }
         if !fresh.isEmpty {
             let at: Int
-            let anchor = fresh.lazy.compactMap { self.startedFrom[$0.id] }.first ?? selected?()
+            // A session started from another (New Terminal Here, an agent's `swarm new`) goes under
+            // it, in its group. Any other goes under the selected session only outside a group,
+            // so a group gains only sessions made from one of its own.
+            let origin = fresh.lazy.compactMap { self.startedFrom[$0.id] }.first
+            let anchor = origin ?? selected?().flatMap { marks.groups[$0] == nil ? $0 : nil }
             for s in fresh { startedFrom[s.id] = nil }
             if let anchor, let i = marks.order.firstIndex(of: anchor) {
                 at = i + 1
-                if let group = marks.groups[anchor] {
+                if let origin, let group = marks.groups[origin] {
                     for s in fresh where marks.groups[s.id] == nil { marks.setGroup(group, for: s.id) }
                 }
             } else {
