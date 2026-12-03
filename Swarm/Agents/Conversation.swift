@@ -508,6 +508,13 @@ final class Conversation: TranscriptBuilder {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
         let isCommand = source.isCommand(trimmed)
+        // A question with a free-text row is open: the message is the answer, typed into that row
+        // and submitted. Typed into the menu as a message, its letters went nowhere.
+        if !isCommand, let other = prompt?.options.first(where: \.isFreeText) {
+            if await answer(trimmed, in: other) { return }
+            // Still open and not answered, another answer going out: the message goes back in the field.
+            if prompt != nil { throw CancellationError() }
+        }
         let echo = PendingMessage(text: trimmed)
         if !isCommand { pending.append(echo) }
         let previous = lastSend
@@ -571,10 +578,12 @@ final class Conversation: TranscriptBuilder {
         }
     }
 
-    /// Types an answer into the question's free-text row and submits it.
-    func answer(_ text: String, in option: AgentPrompt.Option) async {
-        guard !text.isEmpty else { return }
-        await answering { prompt in
+    /// Types an answer into the question's free-text row and submits it. False when it didn't
+    /// go: the question closed, or another answer is on its way.
+    @discardableResult
+    func answer(_ text: String, in option: AgentPrompt.Option) async -> Bool {
+        guard !text.isEmpty else { return false }
+        return await answering { prompt in
             guard let option = prompt.matching(option) else { return false }
             // In the field a number key types itself, so it only moves there from another row.
             let moving = prompt.cursorInField ? [] : (option.key.isEmpty ? Array(prompt.arrowKeys(to: option).dropLast()) : [option.key])
@@ -585,14 +594,16 @@ final class Conversation: TranscriptBuilder {
     /// Runs one answer at a time against the screen as it is now, not as last polled: a
     /// stale cursor or a second tap once sent number keys into the free-text field. The
     /// card stays, marked busy, until the screen shows the next question or none.
-    private func answering(_ send: (AgentPrompt) async -> Bool) async {
-        guard !isAnswering else { return }
+    @discardableResult
+    private func answering(_ send: (AgentPrompt) async -> Bool) async -> Bool {
+        guard !isAnswering else { return false }
         isAnswering = true
         defer { isAnswering = false }
         await readScreen()
-        guard let prompt, await send(prompt) else { return }
+        guard let prompt, await send(prompt) else { return false }
         try? await Task.sleep(for: Timing.afterChoice)
         await readScreen()
+        return true
     }
 
     /// Steps through the agent's modes until the footer shows `target`, as Shift-Tab does

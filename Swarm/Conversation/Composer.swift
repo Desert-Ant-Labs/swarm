@@ -57,7 +57,12 @@ struct Composer: View {
     /// Claude Code's suggested next message, while nothing is typed.
     private var suggestion: String? { isEmpty && uploadedPaths.isEmpty ? conversation.suggestion : nil }
     private var placeholder: String { voice.status ?? conversation.suggestion ?? replyPrompt }
-    private var replyPrompt: String { "Reply to \(conversation.agent.shortName)" }
+    /// With a question open that takes its own answer, what's sent here answers it.
+    private var replyPrompt: String {
+        conversation.prompt?.options.contains(where: \.isFreeText) == true
+            ? "Answer \(conversation.agent.shortName) in your own words"
+            : "Reply to \(conversation.agent.shortName)"
+    }
     private var canSend: Bool { !uploading && (!isEmpty || !uploadedPaths.isEmpty || suggestion != nil) }
     /// The slash commands that match what's typed.
     private var commandMatches: [SlashCommand] { SlashCommand.matches(draft, in: conversation.slashCommands) }
