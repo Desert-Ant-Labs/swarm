@@ -119,7 +119,8 @@ enum ClaudeScreen {
         var marked = false
         var selected: Int?
         var labelIndent = 0
-        for (i, line) in lines.enumerated() {
+        let start = lastMenuStart(in: lines) ?? 0
+        for (i, line) in lines.enumerated() where i >= start {
             if let m = line.firstMatch(of: option) {
                 if firstOption == nil { firstOption = i }
                 if m.output.1 != nil { marked = true; selected = options.count }
@@ -268,8 +269,7 @@ enum ClaudeScreen {
     /// From the first choice down, cuts each line at the box's left edge so the preview
     /// isn't read as the choices' labels and descriptions.
     static func withoutPreview(_ lines: [String]) -> [String] {
-        let choice = #/^\s*[│|]?\s*([❯>]\s*)?\d{1,2}\.\s+\S/#
-        guard let first = lines.firstIndex(where: { $0.firstMatch(of: choice) != nil }) else { return lines }
+        guard let first = lastMenuStart(in: lines) else { return lines }
         let corner = #/\S {2,}([┌╭│])/#
         var edge: Int?
         for line in lines[first...] {
@@ -281,6 +281,14 @@ enum ClaudeScreen {
         return lines.enumerated().map { i, line in
             i >= first && line.count > edge ? String(line.prefix(edge)) : line
         }
+    }
+
+    /// The line of the last "1." on screen that a "2." follows. A message sent as a numbered
+    /// list ("❯ 1. Fix this") stays in the scrollback above a menu and reads as one too.
+    static func lastMenuStart(in lines: [String]) -> Int? {
+        let choice = #/^\s*[│|]?\s*(?:[❯>]\s*)?(\d{1,2})\.\s+\S/#
+        let numbered = lines.indices.compactMap { i in lines[i].firstMatch(of: choice).map { (i, $0.output.1) } }
+        return zip(numbered, numbered.dropFirst()).reversed().first { $0.1 == "1" && $1.1 == "2" }?.0.0
     }
 
     /// Forks and subagents listed under the input box: "◯ fork  Reading tagrt.c   4m 25s · ↓ 362.7k tokens".
