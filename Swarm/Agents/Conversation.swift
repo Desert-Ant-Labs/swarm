@@ -228,16 +228,16 @@ final class Conversation: TranscriptBuilder {
     private func poll() async {
         do {
             if path == nil || Date.now.timeIntervalSince(lastLocate) > Timing.relocateInterval { try await locate() }
-            notFound = path == nil
+            update(\.notFound, to: path == nil)
             guard let path else {
                 // No transcript yet: a new conversation, not a failure.
                 await readScreen()
-                error = nil
-                loading = false
+                update(\.error, to: nil)
+                update(\.loading, to: false)
                 return
             }
             try await readNew(from: path)
-            loading = false
+            update(\.loading, to: false)
             updateBlocked()
             let usage = Date.now.timeIntervalSince(lastUsageRead) > Timing.usageInterval
             let account = Date.now.timeIntervalSince(lastAccountRead) > Timing.accountInterval
@@ -249,11 +249,17 @@ final class Conversation: TranscriptBuilder {
                 group.addTask { await self.readScreen() }
             }
             updateBlocked()
-            error = nil
+            update(\.error, to: nil)
         } catch {
-            self.error = error.localizedDescription
+            update(\.error, to: error.localizedDescription)
         }
-        loading = false
+        update(\.loading, to: false)
+    }
+
+    /// Writes only a changed value. Every write redraws the views that read the property,
+    /// even of the same value, and a poll runs every 1.5 seconds.
+    private func update<Value: Equatable>(_ property: ReferenceWritableKeyPath<Conversation, Value>, to value: Value) {
+        if self[keyPath: property] != value { self[keyPath: property] = value }
     }
 
     private func locate() async throws {

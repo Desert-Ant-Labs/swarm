@@ -32,6 +32,14 @@ struct ConversationView: View {
     @State private var findQuery = ""
     @State private var findIndex = 0
     @State private var searchingEarlier = false
+    @State private var media: ThreadMediaSource
+
+    init(conversation: Conversation) {
+        self.conversation = conversation
+        _media = State(initialValue: ThreadMediaSource {
+            ThreadMedia.items(in: ChatBlock.group(conversation.items), sent: Self.sentImagePaths(in: conversation))
+        })
+    }
 
     private var state: AgentState {
         conversation.agent.state(status: nil, screen: AgentScreen(working: conversation.working, prompt: conversation.prompt))
@@ -94,7 +102,7 @@ struct ConversationView: View {
     /// On Mac a gradient stands in for the scroll edge effect, which doesn't reach a split view's detail column.
     private var messages: some View {
         let blocks = self.blocks
-        let sent = sentImagePaths
+        let sent = Self.sentImagePaths(in: conversation)
         let found = matches
         return ScrollView {
             VStack(alignment: .leading, spacing: ChatStyle.space(Space.xl)) {
@@ -110,7 +118,7 @@ struct ConversationView: View {
                 }
                 ForEach(blocks.suffix(shownBlocks)) { block in
                     row(block, sent: sent)
-                        .environment(\.threadMedia) { ThreadMedia.items(in: blocks, sent: sent) }
+                        .environment(\.threadMedia, media)
                         .environment(\.findWord, found.indices.contains(findIndex) && found[findIndex] == block.id
                                      ? findQuery.trimmingCharacters(in: .whitespaces) : nil)
                         .background { findHighlight(block.id, in: found) }
@@ -142,11 +150,8 @@ struct ConversationView: View {
                                back: { Task { await conversation.press("Left") } },
                                answer: { option, text in Task { await conversation.answer(text, in: option) } })
                         .transition(Motion.appear)
-                } else if model.session(id: conversation.session.id)?.state == .needsYou, !conversation.screenTail.isEmpty {
-                    WaitingCard(agent: conversation.agent.shortName, lines: conversation.screenTail) {
-                        withAnimation(Motion.gentle) { model.chosenModes[conversation.session.id] = .terminal }
-                    }
-                    .transition(Motion.appear)
+                } else {
+                    WaitingSlot(conversation: conversation)
                 }
                 if state == .working || state == .needsYou {
                     StatusBadge(state: state)
@@ -272,7 +277,7 @@ struct ConversationView: View {
     }
 
     /// Images you sent, by path: an agent reading one doesn't show it a second time.
-    private var sentImagePaths: Set<String> {
+    private static func sentImagePaths(in conversation: Conversation) -> Set<String> {
         var paths = Set(conversation.pending.flatMap { MediaItem.paths(in: $0.text) })
         for item in conversation.items {
             if case .user(let text, _) = item.kind { paths.formUnion(MediaItem.paths(in: text)) }
@@ -462,6 +467,22 @@ extension ConversationView {
                                                    conversation: conversation.conversationID, message: id))
                 Haptics.selection()
             }
+        }
+    }
+}
+
+/// The agent's screen when it waits for something the conversation can't show. A view of its
+/// own, since it reads the session list: each scan then redraws this, not every message.
+private struct WaitingSlot: View {
+    @Environment(AppModel.self) private var model
+    let conversation: Conversation
+
+    var body: some View {
+        if model.session(id: conversation.session.id)?.state == .needsYou, !conversation.screenTail.isEmpty {
+            WaitingCard(agent: conversation.agent.shortName, lines: conversation.screenTail) {
+                withAnimation(Motion.gentle) { model.chosenModes[conversation.session.id] = .terminal }
+            }
+            .transition(Motion.appear)
         }
     }
 }

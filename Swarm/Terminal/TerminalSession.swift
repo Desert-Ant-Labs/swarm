@@ -45,6 +45,13 @@ final class TerminalSession: NSObject {
     /// 80 columns, and narrowing rewraps its first output up into the scrollback.
     @ObservationIgnored private var sized = false
     @ObservationIgnored private var waitingForSize: Task<Void, Never>?
+    /// Disconnects a tmux terminal that stays off screen, so hidden terminals stop parsing
+    /// an agent's redraws (several a second) on the main thread. Cancelled when it's shown again.
+    @ObservationIgnored private var suspension: Task<Void, Never>?
+    /// Disconnected while off screen; showing it again reattaches.
+    @ObservationIgnored private var suspended = false
+    /// Long enough that switching away and back stays instant.
+    private static let offscreenGrace: Duration = .seconds(20)
 
     private enum Outbound {
         case data([UInt8])
@@ -138,6 +145,13 @@ final class TerminalSession: NSObject {
 
     /// Opens the PTY and pumps it; a detach ends it with tmux's exit status, which isn't an error.
     func start() {
+        suspension?.cancel()
+        suspension = nil
+        if suspended {
+            suspended = false
+            reconnect()
+            return
+        }
         if stale, task != nil { reconnect(); return }
         guard task == nil else { return }
         if !sized {
@@ -226,8 +240,21 @@ final class TerminalSession: NSObject {
         start()
     }
 
+    /// Called when the terminal leaves the screen. A shell stays connected, since disconnecting ends it.
+    func didLeaveScreen() {
+        guard !isShell, task != nil else { return }
+        suspension?.cancel()
+        suspension = Task { [weak self] in
+            try? await Task.sleep(for: Self.offscreenGrace)
+            guard let self, !Task.isCancelled else { return }
+            self.stop()
+            self.suspended = true
+        }
+    }
+
     func stop() {
         generation += 1
+        suspension?.cancel()
         redrawTask?.cancel()
         task?.cancel()
         task = nil

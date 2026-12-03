@@ -103,7 +103,7 @@ struct ImageStrip: View {
 
     private func step(_ by: Int) {
         guard let current = shown ?? opened else { return }
-        let thread = threadMedia?() ?? []
+        let thread = threadMedia?.items() ?? []
         let all = thread.contains { $0.id == current.id } ? thread : items
         guard let i = all.firstIndex(where: { $0.id == current.id }), all.indices.contains(i + by) else { return }
         shown = all[i + by]

@@ -167,9 +167,10 @@ final class SessionStore {
         marks.meet(found)
         marks.noteScreens(found, host: name)
         failingSince[name] = nil
-        sessions.removeAll { $0.host == name }
-        sessions.append(contentsOf: found)
-        hostState[name] = .ok(found.count)
+        // One write, and none when nothing changed: every write redraws the list and the open session.
+        let updated = sessions.filter { $0.host != name } + found
+        if updated != sessions { sessions = updated }
+        if hostState[name] != .ok(found.count) { hostState[name] = .ok(found.count) }
     }
 
     /// Keeps a failing host's rows, dimmed, until it has failed for `staleHostRemoval`.

@@ -83,6 +83,7 @@ struct WorkspaceView: View {
             } else {
                 terminalView(terminal)
                     .onAppear { terminal.start() }
+                    .onDisappear { terminal.didLeaveScreen() }
                     .transition(.opacity)
             }
         }

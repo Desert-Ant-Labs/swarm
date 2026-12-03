@@ -37,7 +37,18 @@ enum ThreadMedia {
     }
 }
 
+/// Builds every image in a conversation when the viewer steps, not on every redraw. One per
+/// conversation view: a closure would be a new environment value each render and redraw every
+/// row that reads it, where this keeps its identity.
+@MainActor
+final class ThreadMediaSource {
+    private let build: @MainActor () -> [MediaItem]
+
+    init(_ build: @escaping @MainActor () -> [MediaItem]) { self.build = build }
+
+    func items() -> [MediaItem] { build() }
+}
+
 extension EnvironmentValues {
-    /// Every image in the conversation, built when the viewer steps, not on every redraw.
-    @Entry var threadMedia: (() -> [MediaItem])? = nil
+    @Entry var threadMedia: ThreadMediaSource? = nil
 }
