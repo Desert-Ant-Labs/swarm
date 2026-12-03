@@ -169,6 +169,12 @@ struct ConversationView: View {
             .padding(.bottom, ChatStyle.space(Space.xl))
             .frame(maxWidth: .infinity)
         }
+        #if os(macOS)
+        // Right-clicking around the messages, above them too while they don't fill the view:
+        // the session's own actions. A message's menu wins over it.
+        .contentShape(Rectangle())
+        .contextMenu { backgroundMenu }
+        #endif
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
             let room = max((width - ChatStyle.space(Space.gutter) * 2 - ChatStyle.space(Space.readable)) / 2, 0)
             if abs(room - overhang) >= 1 { overhang = room }
@@ -285,6 +291,26 @@ struct ConversationView: View {
         }
         return paths
     }
+
+    #if os(macOS)
+    @ViewBuilder private var backgroundMenu: some View {
+        let id = conversation.session.id
+        Button("Show Terminal", systemImage: "apple.terminal") {
+            withAnimation(Motion.gentle) { model.toggleMode(for: id) }
+        }
+        Button("Find", systemImage: "magnifyingglass") { model.findInConversation += 1 }
+        if model.panesFit {
+            Divider()
+            Button("Split Right", systemImage: "rectangle.split.2x1") { withAnimation(Motion.gentle) { model.split(.sideBySide) } }
+                .disabled(!model.canSplit)
+            Button("Split Down", systemImage: "rectangle.split.1x2") { withAnimation(Motion.gentle) { model.split(.stacked) } }
+                .disabled(!model.canSplit)
+            if model.layout.isSplit {
+                Button("Close Pane", systemImage: "xmark.rectangle") { withAnimation(Motion.gentle) { model.closePane() } }
+            }
+        }
+    }
+    #endif
 
     /// One block of the conversation, with what a long-press offers for it.
     @ViewBuilder private func row(_ block: ChatBlock, sent: Set<String>) -> some View {
