@@ -3,6 +3,7 @@ import Foundation
 /// Every UserDefaults key the app uses. Changing a string loses what was saved under it.
 enum DefaultsKey {
     static let lastSession = "session.last"
+    static let paneLayout = "session.panes"
     static let textZoom = "text.zoom"
     static let codeEditor = "mac.codeEditor"
     static let deviceKeyCreated = "deviceKey.created"

@@ -4,6 +4,7 @@ import MarkdownUI
 /// An agent's session as a conversation: messages, replies, the steps between, and a reply field.
 struct ConversationView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.paneIsFocused) private var paneIsFocused
     let conversation: Conversation
     /// Where the composer goes on a folded Duo, so it never sits on the crease.
     @State private var area = CreaseFit.Area()
@@ -80,7 +81,7 @@ struct ConversationView: View {
                 .leadingSheet()
             }
             #endif
-            .onChange(of: model.findInConversation) { withAnimation(Motion.quick) { finding = true } }
+            .onChange(of: model.findInConversation) { if paneIsFocused { withAnimation(Motion.quick) { finding = true } } }
             .onChange(of: findQuery) {
                 findIndex = max(matches.count - 1, 0)
                 if let id = matches.last { jump(to: id) }

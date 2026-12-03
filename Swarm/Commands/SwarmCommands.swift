@@ -18,7 +18,23 @@ struct SwarmCommands: Commands {
             .keyboardShortcut("t", modifiers: .command)
             .disabled(model.selectedID.flatMap(model.session(id:))?.hasConversation != true)
             Button("End Session…") { closeCommand() }
-                .keyboardShortcut("w", modifiers: .command)
+                .keyboardShortcut(split ? nil : KeyboardShortcut("w", modifiers: .command))
+            Divider()
+            Button("Split Right") { withAnimation(Motion.gentle) { model.split(.sideBySide) } }
+                .keyboardShortcut("d", modifiers: .command)
+                .disabled(!model.canSplit)
+            Button("Split Down") { withAnimation(Motion.gentle) { model.split(.stacked) } }
+                .keyboardShortcut("d", modifiers: [.command, .shift])
+                .disabled(!model.canSplit)
+            Button("Close Pane") { closePaneCommand() }
+                .keyboardShortcut(split ? KeyboardShortcut("w", modifiers: .command) : nil)
+                .disabled(!split)
+            Button("Next Pane") { model.layout.focus(offset: 1) }
+                .keyboardShortcut(.rightArrow, modifiers: [.command, .option])
+                .disabled(!split)
+            Button("Previous Pane") { model.layout.focus(offset: -1) }
+                .keyboardShortcut(.leftArrow, modifiers: [.command, .option])
+                .disabled(!split)
             Divider()
             Button("Next Session") { model.selectSession(offset: 1) }
                 .keyboardShortcut(.downArrow, modifiers: [.command, .option])
@@ -43,18 +59,33 @@ struct SwarmCommands: Commands {
         }
     }
 
+    /// More than one pane shows, so ⌘W closes the focused pane instead of ending its session.
+    private var split: Bool { model.layout.isSplit && model.panesFit }
+
     /// Ends the selected session, after asking, in the main window; closes any other window.
     /// A shell outside tmux closes at once, like a Terminal tab.
     private func closeCommand() {
-        #if os(macOS)
-        if let window = NSApp.keyWindow, !window.frameAutosaveName.contains("RootView") {
-            window.performClose(nil)
-            return
-        }
-        #endif
+        if closedOtherWindow() { return }
         guard let id = model.selectedID else { return }
         if model.shell(id: id) != nil { model.closeShell(id); return }
         guard let s = model.session(id: id) else { return }
         model.confirmEnd = s
+    }
+
+    /// Closes the focused pane in the main window; closes any other window.
+    private func closePaneCommand() {
+        if closedOtherWindow() { return }
+        withAnimation(Motion.gentle) { model.closePane() }
+    }
+
+    /// ⌘W in a window other than the main one, such as a file's, closes that window.
+    private func closedOtherWindow() -> Bool {
+        #if os(macOS)
+        if let window = NSApp.keyWindow, !window.frameAutosaveName.contains("RootView") {
+            window.performClose(nil)
+            return true
+        }
+        #endif
+        return false
     }
 }

@@ -30,7 +30,7 @@ struct SessionRow: View {
                     if let icon {
                         Image(systemName: icon)
                             .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(tag?.color ?? Color.secondary)
+                            .foregroundStyle(tag.map { AnyShapeStyle($0.color) } ?? AnyShapeStyle(.secondary))
                             .accessibilityLabel(tag.map { "\($0.label) tag" } ?? "Tag")
                             .padding(Space.xs)
                             .contentShape(Rectangle())

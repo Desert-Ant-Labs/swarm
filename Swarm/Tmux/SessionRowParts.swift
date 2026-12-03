@@ -185,3 +185,19 @@ struct AgeText: View {
         }
     }
 }
+
+extension View {
+    /// The row's primary, secondary and tertiary text in fixed colors for `scheme`. The Mac draws a
+    /// dragged row's image again in light mode, whatever the window's, so the system's adaptive text
+    /// colors came out black on the dark preview. A fixed color draws the same anywhere.
+    func fixedInk(_ scheme: ColorScheme) -> some View {
+        #if os(macOS)
+        var environment = EnvironmentValues()
+        environment.colorScheme = scheme
+        func fixed(_ color: NSColor) -> Color { Color(Color(nsColor: color).resolve(in: environment)) }
+        return foregroundStyle(fixed(.labelColor), fixed(.secondaryLabelColor), fixed(.tertiaryLabelColor))
+        #else
+        return self
+        #endif
+    }
+}

@@ -15,6 +15,8 @@ struct WorkspaceView: View {
     @State private var width: CGFloat = 1000
     #endif
     @Environment(\.listFillsWindow) private var listFillsWindow
+    @Environment(\.paneIsFocused) private var paneIsFocused
+    @Environment(\.inSplit) private var inSplit
     @State private var photos: [PhotosPickerItem] = []
     @State private var uploading = false
     @State private var newTerminalName: String?
@@ -92,20 +94,19 @@ struct WorkspaceView: View {
         .gesture(SessionSwipe(direction: .left) { step(terminal, 1) })
         .gesture(SessionSwipe(direction: .right) { step(terminal, -1) })
         #endif
-        .navigationTitle(terminal.sessionName)
-        .navigationSubtitle([terminal.host.name, terminal.isShell ? "outside tmux" : model.session(id: id)?.branch]
-            .compactMap { $0 }.joined(separator: " · "))
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
         .scrollEdgeEffectStyle(.soft, for: [.top, .bottom])
         #if os(iOS)
         .toolbarBackground(Theme.terminal, for: .navigationBar)
-        .toolbarBackgroundVisibility(mode == .terminal ? .visible : .hidden, for: .navigationBar)
+        .toolbarBackgroundVisibility(mode == .terminal && !inSplit ? .visible : .hidden, for: .navigationBar)
         #endif
         .toolbar {
-            WorkspaceToolbar(id: id, terminal: terminal, isToolbarCrowded: isToolbarCrowded, isMinimal: isToolbarMinimal, transcriptBlocked: transcriptBlocked,
-                             photos: $photos, uploading: $uploading, newTerminalName: $newTerminalName)
+            if paneIsFocused {
+                WorkspaceToolbar(id: id, terminal: terminal, isToolbarCrowded: isToolbarCrowded, isMinimal: isToolbarMinimal, transcriptBlocked: transcriptBlocked,
+                                 photos: $photos, uploading: $uploading, newTerminalName: $newTerminalName)
+            }
         }
         .newTerminalAlert(name: $newTerminalName, id: id, terminal: terminal)
         #if os(iOS)

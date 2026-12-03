@@ -6,7 +6,8 @@ import UserNotifications
 final class Alerts: NSObject, UNUserNotificationCenterDelegate {
     static let shared = Alerts()
     var open: ((String) -> Void)?
-    var current: () -> String? = { nil }
+    /// The sessions on screen, which need no notification.
+    var visible: () -> Set<String> = { [] }
     private var waiting: Set<String> = []
     private var primed = false
     /// Set for test launches, so no permission prompt holds the app inactive.
@@ -25,7 +26,7 @@ final class Alerts: NSObject, UNUserNotificationCenterDelegate {
         let now = Set(sessions.filter { $0.state == .needsYou }.map(\.id))
         defer { waiting = now; primed = true }
         guard primed else { return }
-        for s in sessions where now.contains(s.id) && !waiting.contains(s.id) && s.id != current() {
+        for s in sessions where now.contains(s.id) && !waiting.contains(s.id) && !visible().contains(s.id) {
             let content = UNMutableNotificationContent()
             content.title = "\(s.name) needs you"
             content.body = s.screen.prompt?.question ?? "\(s.agent?.shortName ?? "It") is waiting for your answer."

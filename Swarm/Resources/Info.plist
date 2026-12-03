@@ -84,5 +84,18 @@
 	<string>$(SWARM_START_FOLDER)</string>
 	<key>SwarmUser</key>
 	<string>$(SWARM_USER)</string>
+	<key>UTExportedTypeDeclarations</key>
+	<array>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>com.desertant.swarm.session</string>
+			<key>UTTypeDescription</key>
+			<string>Swarm Session</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
+			</array>
+		</dict>
+	</array>
 </dict>
 </plist>

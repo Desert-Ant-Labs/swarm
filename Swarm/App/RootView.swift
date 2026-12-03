@@ -15,6 +15,7 @@ struct RootView: View {
             if !isRegularWidth { CompactRoot(session: { sessionStack }) } else { splitView }
         }
         .environment(\.listFillsWindow, !isRegularWidth)
+        .onChange(of: isRegularWidth, initial: true) { model.panesFit = $1 }
         #if DEBUG
         .overlay {
             if DebugFlag.showLoader.isSet {
@@ -209,8 +210,11 @@ struct RootView: View {
     private var sessionStack: some View {
         NavigationStack {
             Group {
-                if let id = model.selectedID {
+                if isRegularWidth, !model.isRestoringSelection || model.selectedID != nil || model.layout.isSplit {
+                    PaneArea()
+                } else if let id = model.selectedID {
                     WorkspaceView(id: id).id(id)
+                        .workspaceTitle(id)
                         .transition(.opacity)
                 } else {
                     Group {

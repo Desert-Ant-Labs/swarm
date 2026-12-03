@@ -130,6 +130,16 @@ struct WorkspaceToolbar: ToolbarContent {
                     newTerminalName = freeName("\(terminal.sessionName)-terminal", on: terminal.host)
                 }
                 .keyboardShortcut("n", modifiers: [.command, .shift])
+                if model.panesFit {
+                    Divider()
+                    Button("Split Right", systemImage: "rectangle.split.2x1") { withAnimation(Motion.gentle) { model.split(.sideBySide) } }
+                        .disabled(!model.canSplit)
+                    Button("Split Down", systemImage: "rectangle.split.1x2") { withAnimation(Motion.gentle) { model.split(.stacked) } }
+                        .disabled(!model.canSplit)
+                    if model.layout.isSplit {
+                        Button("Close Pane", systemImage: "xmark.rectangle") { withAnimation(Motion.gentle) { model.closePane() } }
+                    }
+                }
                 if terminal.isShell {
                     Divider()
                     Button("Close Shell", systemImage: "xmark") { model.closeShell(id) }

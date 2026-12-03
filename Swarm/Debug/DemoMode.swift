@@ -47,6 +47,9 @@ enum DemoMode {
         model.sessions.showDemo(sessions)
         // Selected, the session covers the list on iPhone; the list shot asks for the list instead.
         if !DebugFlag.listOpen.isSet { model.selectedID = mainSession }
+        if let split = DebugFlag.demoSplit.value {
+            model.split(split == "down" ? .stacked : .sideBySide, showing: split == "empty" ? nil : sessions[1].id)
+        }
         model.isRestoringSelection = false
     }
 

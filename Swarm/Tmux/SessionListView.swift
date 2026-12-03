@@ -5,6 +5,7 @@ import DesertAntUI
 /// Focus effects are off because iPadOS with a keyboard paints a ring and white text over the row's card.
 struct SessionListView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.isRegularWidth) private var isRegularWidth
     @Environment(\.listFillsWindow) private var compact
     @State private var renaming: TmuxSession?
@@ -164,14 +165,17 @@ struct SessionListView: View {
             Section {
                 ForEach(model.shells) { shell in
                     ShellRow(shell: shell)
+                        .fixedInk(colorScheme)
                         .sidebarRow(id: shell.id, selects: listSelects, compact: compact) {
                             RowHighlight(selected: model.selectedID == shell.id, flat: false)
                         }
+                        .itemProvider { SessionDrag.provider(shell.id) }
                         .swipeActions(edge: .trailing) {
                             Button(role: .destructive) { model.closeShell(shell.id) } label: { Label("Close", systemImage: "xmark") }
                                 .tint(Theme.destructive)
                         }
                         .contextMenu {
+                            OpenInSplitButtons(id: shell.id)
                             Button("Close Shell", systemImage: "xmark", role: .destructive) { model.closeShell(shell.id) }
                                 .tint(Theme.destructive)
                         }
@@ -226,6 +230,7 @@ struct SessionListView: View {
                           shortcut: model.commandHeld ? numbers[s.id] : nil,
                           editTag: { choosingIcon = s })
             .padding(.bottom, card == .bottom ? Space.xs : 0)
+            .fixedInk(colorScheme)
             .opacity(model.sessions.hidden.contains(s.id) ? 0.45
                      : model.sessions.isStale(s) ? 0.6 : 1)
             .animation(Motion.gentle, value: model.sessions.isStale(s))
@@ -237,6 +242,7 @@ struct SessionListView: View {
                         .padding(.bottom, card == .bottom ? Space.xs : 0)
                 }
             }
+            .itemProvider { SessionDrag.provider(s.id) }
             .swipeActions(edge: .trailing) {
                 Button(role: .destructive) { requestKill(s) } label: { Label("End", systemImage: "xmark") }
                     .tint(Theme.destructive)
@@ -282,6 +288,7 @@ struct SessionListView: View {
     }
 
     @ViewBuilder private func menu(for s: TmuxSession) -> some View {
+        OpenInSplitButtons(id: s.id)
         Button("Rename…", systemImage: "pencil") { beginRename(s) }
         Button("Tag…", systemImage: model.sessions.icons[s.id] ?? "tag") { choosingIcon = s }
         Menu("Group", systemImage: "folder") {

@@ -25,9 +25,56 @@ final class AppModel {
         hosts.hosts.map(\.name).filter { sessions.hostState[$0] == .failed(SwarmError.authFailed("").shortLabel) }
     }
 
-    /// The TmuxSession id on screen; a new session shares it once tmux lists it.
+    /// The panes on screen, saved as they change.
+    var layout = PaneLayout() {
+        didSet { if layout != oldValue { layout.save() } }
+    }
+
+    /// The focused pane's TmuxSession id; a new session shares it once tmux lists it. Picking a
+    /// session another pane shows focuses that pane.
     var selectedID: String? {
-        didSet { if let selectedID { UserDefaults.standard.set(selectedID, forKey: DefaultsKey.lastSession) } }
+        get { layout.focusedSession }
+        set {
+            var next = layout
+            next.focusedSession = newValue
+            if next != layout { layout = next }
+            if let newValue { UserDefaults.standard.set(newValue, forKey: DefaultsKey.lastSession) }
+        }
+    }
+
+    /// The window is wide enough for panes; a phone or a narrow iPad window shows only the focused one.
+    var panesFit = true
+
+    /// The sessions you can see: every pane's, or only the focused one's when the panes don't fit.
+    var sessionsOnScreen: [String] {
+        panesFit ? layout.sessions : selectedID.map { [$0] } ?? []
+    }
+    var canSplit: Bool { panesFit && layout.canSplit && selectedID != nil }
+
+    /// Splits the focused pane, the new pane right of or below it, showing `session` or waiting for one.
+    func split(_ orientation: PaneLayout.Orientation, showing session: String? = nil) {
+        guard canSplit else { return }
+        layout.split(layout.focused, orientation, showing: session)
+        isSessionDrawerOpen = false
+    }
+
+    /// A session dropped on a pane: at an edge it opens in a new pane on that side, in the middle it
+    /// takes the pane's place.
+    func drop(_ session: String, on pane: UUID, at edge: Edge?) {
+        if let edge {
+            guard panesFit, layout.canSplit(showing: session) else { return }
+            let orientation: PaneLayout.Orientation = edge == .leading || edge == .trailing ? .sideBySide : .stacked
+            layout.split(pane, orientation, showing: session, before: edge == .leading || edge == .top)
+        } else {
+            layout.show(session, in: pane)
+        }
+        UserDefaults.standard.set(session, forKey: DefaultsKey.lastSession)
+        isSessionDrawerOpen = false
+    }
+
+    /// Closes a pane, the focused one by default. The session keeps running.
+    func closePane(_ pane: UUID? = nil) {
+        layout.close(pane ?? layout.focused)
     }
     @ObservationIgnored private var restoredSelection = false
 
@@ -43,6 +90,18 @@ final class AppModel {
         #if DEBUG
         if DebugFlag.open.isSet || DebugFlag.noRestore.isSet || DebugFlag.screen.isSet || DebugFlag.newSession.isSet { return }
         #endif
+        if selectedID == nil, var saved = PaneLayout.saved(), saved.isSplit {
+            saved.closePanes(where: AppShell.isShell)
+            if saved.isSplit {
+                if !saved.sessions.allSatisfy({ id in sessions.sessions.contains { $0.id == id } }) {
+                    for _ in 0..<Timing.firstScanChecks where sessions.lastScan == nil { try? await Task.sleep(for: Timing.firstScanCheckInterval) }
+                }
+                guard selectedID == nil else { return }
+                layout = saved
+                isSessionDrawerOpen = false
+                return
+            }
+        }
         let last = UserDefaults.standard.string(forKey: DefaultsKey.lastSession)
         if selectedID == nil, let last, sessions.sessions.contains(where: { $0.id == last }) {
             selectedID = last
@@ -143,7 +202,7 @@ final class AppModel {
                                      unread: Set(store.sessions.filter { store.isUnread($0) }.map(\.id)))
             #endif
         }
-        Alerts.shared.current = { [weak self] in self?.isActive == true ? self?.selectedID : nil }
+        Alerts.shared.visible = { [weak self] in self?.isActive == true ? Set(self?.sessionsOnScreen ?? []) : [] }
         Alerts.shared.open = { [weak self] id in
             self?.selectedID = id
             self?.isSessionDrawerOpen = false
@@ -211,13 +270,13 @@ final class AppModel {
         terminals.close(id)
         discardState(for: id)
         shells.removeAll { $0.id == id }
-        if selectedID == id { selectedID = nil }
+        layout.remove(session: id)
     }
 
     func endSession(_ s: TmuxSession) {
         terminals.close(s.id)
         discardState(for: s.id)
-        if selectedID == s.id { selectedID = nil }
+        layout.remove(session: s.id)
         Task { try? await sessions.kill(s) }
     }
 
@@ -231,13 +290,12 @@ final class AppModel {
     }
 
     func rename(_ s: TmuxSession, to name: String) {
-        let wasSelected = selectedID == s.id
         Task {
             try? await sessions.rename(s, to: name)
             let newID = TmuxSession.id(host: s.host, socket: s.socket, name: SessionStore.sanitize(name))
-            if wasSelected, sessions.sessions.contains(where: { $0.id == newID }) {
+            if layout.pane(showing: s.id) != nil, sessions.sessions.contains(where: { $0.id == newID }) {
                 terminals.close(s.id)
-                selectedID = newID
+                layout.rename(session: s.id, to: newID)
             }
         }
     }
@@ -265,9 +323,10 @@ final class AppModel {
 
     let screens = ScreenRegistry()
 
-    /// Selects the session `offset` rows away, wrapping around.
+    /// Selects the session `offset` rows away, wrapping around, skipping those other panes show.
     func selectSession(offset: Int) {
-        let list = visibleSessions
+        let elsewhere = Set(layout.sessions).subtracting([selectedID].compactMap { $0 })
+        let list = visibleSessions.filter { !elsewhere.contains($0.id) }
         guard !list.isEmpty else { return }
         let current = selectedID.flatMap { id in list.firstIndex { $0.id == id } } ?? (offset > 0 ? -1 : 0)
         selectedID = list[(current + offset + list.count) % list.count].id
