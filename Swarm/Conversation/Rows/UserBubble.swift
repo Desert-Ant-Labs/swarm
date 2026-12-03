@@ -18,7 +18,7 @@ struct UserBubble: View {
                 MessageBody(text: words, host: host)
                     .padding(.horizontal, ChatStyle.space(Space.m) + ChatStyle.space(Space.xxs))
                     .padding(.vertical, ChatStyle.space(Space.sm))
-                    .background(Theme.surface, in: RoundedRectangle(cornerRadius: ChatStyle.bubbleRadius - ChatStyle.space(Space.xs), style: .continuous))
+                    .background(Theme.surface, in: .rounded(ChatStyle.bubbleRadius - ChatStyle.space(Space.xs)))
             }
         }
         .frame(maxWidth: Size.userBubbleMaxWidth, alignment: .trailing)

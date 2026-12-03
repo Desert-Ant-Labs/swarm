@@ -64,7 +64,7 @@ struct GitRepositoryView: View {
         }
         .formStyle(.grouped)
         .scrollContentBackground(.hidden)
-        .background(Theme.canvas.ignoresSafeArea())
+        .canvasBackground()
         .overlay { if !loaded { Loading() } }
         #if os(iOS)
         .navigationTitle("")
@@ -193,7 +193,7 @@ struct GitCommitView: View {
             .padding(Space.l)
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-        .background(Theme.canvas.ignoresSafeArea())
+        .canvasBackground()
         .navigationTitle(commit.shortHash)
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
@@ -317,7 +317,7 @@ struct GitHistoryView: View {
             }
         }
         .scrollContentBackground(.hidden)
-        .background(Theme.canvas.ignoresSafeArea())
+        .canvasBackground()
         .searchable(text: $query, prompt: "Message, author or hash")
         .navigationTitle(path.map { ($0 as NSString).lastPathComponent } ?? "History")
         #if os(iOS)

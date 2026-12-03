@@ -23,6 +23,6 @@ struct WaitingCard: View {
             .buttonStyle(PrimaryCardButtonStyle())
         }
         .padding(ChatStyle.space(Space.l))
-        .background(Theme.surface, in: .rect(cornerRadius: Radius.l, style: .continuous))
+        .background(Theme.surface, in: .rounded(Radius.l))
     }
 }

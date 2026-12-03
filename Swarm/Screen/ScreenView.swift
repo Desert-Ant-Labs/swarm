@@ -161,7 +161,7 @@ struct ScreenView: View {
         }
         .padding(Space.xxl)
         .frame(maxWidth: 360)
-        .glassEffect(in: .rect(cornerRadius: Radius.l))
+        .glassEffect(in: .rounded(Radius.l))
         .environment(\.colorScheme, .dark)
     }
 }
@@ -171,7 +171,7 @@ private struct FieldBox: ViewModifier {
         content
             .padding(.horizontal, Space.m)
             .padding(.vertical, Space.s + 2)
-            .background(Theme.onBackdrop.opacity(0.08), in: .rect(cornerRadius: Radius.s))
+            .background(Theme.onBackdrop.opacity(0.08), in: .rounded(Radius.s))
     }
 }
 
@@ -224,7 +224,7 @@ private struct ScreenSignIn: View {
         }
         .padding(Space.xxl)
         .frame(maxWidth: 360)
-        .glassEffect(in: .rect(cornerRadius: Radius.l))
+        .glassEffect(in: .rounded(Radius.l))
         .environment(\.colorScheme, .dark)
         .onAppear {
             user = session.username

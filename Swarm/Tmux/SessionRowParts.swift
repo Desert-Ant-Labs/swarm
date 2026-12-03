@@ -23,7 +23,7 @@ struct KeyHint: View {
             .padding(.horizontal, Space.s)
             .padding(.vertical, 2)
             .background {
-                RoundedRectangle(cornerRadius: 5, style: .continuous)
+                RoundedRectangle.rounded(5)
                     .fill(Theme.keyCap)
                     .strokeBorder(Theme.hairline, lineWidth: 0.5)
                     .shadow(color: .black.opacity(0.08), radius: 0, y: 1)
@@ -50,10 +50,10 @@ struct RowHighlight: View {
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        RoundedRectangle(cornerRadius: Radius.m, style: .continuous)
+        RoundedRectangle.rounded(Radius.m)
             .fill(selected ? Theme.sidebarSelected : Theme.sidebar.opacity(0))
             .overlay {
-                RoundedRectangle(cornerRadius: Radius.m, style: .continuous)
+                RoundedRectangle.rounded(Radius.m)
                     .strokeBorder(Theme.hairline.opacity(selected ? 1 : 0), lineWidth: 0.5)
             }
             .shadow(color: .black.opacity(selected && scheme == .light && !flat ? 0.05 : 0), radius: 8, y: 2)
@@ -146,8 +146,8 @@ extension View {
             .listRowSeparator(.hidden)
             .listRowInsets(EdgeInsets(top: 0, leading: inset, bottom: 0, trailing: inset))
             #if os(iOS)
-            .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
-            .contentShape(.dragPreview, RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
+            .contentShape(.contextMenuPreview, RoundedRectangle.rounded(Radius.m))
+            .contentShape(.dragPreview, RoundedRectangle.rounded(Radius.m))
             #endif
     }
 
@@ -156,7 +156,7 @@ extension View {
         padding(.vertical, Space.m + Space.xxs)
             .padding(.horizontal, Space.l)
             #if os(iOS)
-            .contentShape(.hoverEffect, RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
+            .contentShape(.hoverEffect, RoundedRectangle.rounded(Radius.m))
             .hoverEffect(.highlight)
             #endif
     }

@@ -56,7 +56,7 @@ struct TextPane: View {
             content
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .scrollEdgeEffectStyle(.soft, for: [.top, .bottom])
-                .background(Theme.canvas.ignoresSafeArea())
+                .canvasBackground()
                 .onGeometryChange(for: Bool.self) { $0.size.width < 560 } action: { narrow = $0 }
                 .paneBar(title: doc.name, subtitle: subtitle, isRoot: isRoot, onClose: onClose) { paneActions }
                 .background {

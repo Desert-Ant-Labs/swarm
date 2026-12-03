@@ -25,7 +25,7 @@ struct TerminalEndedCard: View {
         }
         .padding(Space.xxl)
         .frame(maxWidth: 340)
-        .glassEffect(in: .rect(cornerRadius: Radius.l))
+        .glassEffect(in: .rounded(Radius.l))
     
     }
 }

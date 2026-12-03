@@ -32,7 +32,7 @@ struct PromptCard: View {
                 }
                 .padding(ChatStyle.space(Space.m))
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Theme.attention.opacity(0.08), in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+                .background(Theme.attention.opacity(0.08), in: RoundedRectangle.card)
             }
             if let title = prompt.context.first {
                 VStack(alignment: .leading, spacing: ChatStyle.space(Space.xs)) {
@@ -47,7 +47,7 @@ struct PromptCard: View {
                             .textSelection(.enabled).selectableTextTint()
                             .padding(ChatStyle.space(Space.m))
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(Theme.elevated, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+                            .background(Theme.elevated, in: RoundedRectangle.card)
                     }
                 }
             }
@@ -114,13 +114,13 @@ struct PromptCard: View {
         }
         .padding(.horizontal, ChatStyle.space(Space.m) + ChatStyle.space(Space.xxs))
         .padding(.vertical, ChatStyle.space(Space.m))
-        .background(Theme.elevated, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+        .background(Theme.elevated, in: RoundedRectangle.card)
         .overlay {
-            RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
+            RoundedRectangle.card
                 .strokeBorder(fieldFocused ? Theme.accent.opacity(0.55) : Color.primary.opacity(scheme == .dark ? 0.1 : 0.07),
                               lineWidth: fieldFocused ? 1 : 0.5)
         }
-        .contentShape(RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+        .contentShape(RoundedRectangle.card)
         .onTapGesture { fieldFocused = true }
         .onAppear { if draft.isEmpty, let typed = option.typed { draft = typed } }
     }
@@ -180,12 +180,12 @@ struct PromptCard: View {
         }
         .padding(.horizontal, ChatStyle.space(Space.m) + ChatStyle.space(Space.xxs))
         .padding(.vertical, ChatStyle.space(Space.m))
-        .background(Theme.elevated, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+        .background(Theme.elevated, in: RoundedRectangle.card)
         .overlay {
-            RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
+            RoundedRectangle.card
                 .strokeBorder(recommended ? Theme.accent.opacity(0.55) : Color.primary.opacity(scheme == .dark ? 0.1 : 0.07),
                               lineWidth: recommended ? 1 : 0.5)
         }
-        .contentShape(RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+        .contentShape(RoundedRectangle.card)
     }
 }

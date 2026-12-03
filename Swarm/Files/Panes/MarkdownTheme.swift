@@ -139,9 +139,9 @@ extension MarkdownUI.Theme {
                             .relativePadding(.bottom, length: .em(1))
                     }
                 }
-                .background(Theme.surface, in: RoundedRectangle(cornerRadius: Radius.s + 2, style: .continuous))
+                .background(Theme.surface, in: RoundedRectangle.rounded(Radius.s + 2))
                 .overlay {
-                    RoundedRectangle(cornerRadius: Radius.s + 2, style: .continuous)
+                    RoundedRectangle.rounded(Radius.s + 2)
                         .strokeBorder(edge, lineWidth: 0.5)
                 }
                 .copiesOnTap(configuration.content)
@@ -182,7 +182,7 @@ extension MarkdownUI.Theme {
             }
             .image { configuration in
                 configuration.label
-                    .clipShape(RoundedRectangle(cornerRadius: Radius.s + 2, style: .continuous))
+                    .clipShape(RoundedRectangle.rounded(Radius.s + 2))
                     .markdownMargin(top: .em(0.5), bottom: .em(1.2))
             }
         return theme

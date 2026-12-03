@@ -40,8 +40,7 @@ struct ModelPane: View {
                 }
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Theme.canvas.ignoresSafeArea())
+        .fillsCanvas()
         .siblingKeys(doc)
         .paneBar(title: doc.name, subtitle: [doc.host.name, loadedModel?.size].compactMap { $0 }.joined(separator: " · "),
                  isRoot: isRoot, onClose: onClose) { actions }

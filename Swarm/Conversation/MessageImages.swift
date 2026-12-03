@@ -26,9 +26,9 @@ struct MediaThumb: View {
                     Loading(size: .small)
                 }
             }
-            .clipShape(.rect(cornerRadius: Radius.card, style: .continuous))
+            .clipShape(.card)
             .overlay {
-                RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
+                RoundedRectangle.card
                     .strokeBorder(Theme.hairline, lineWidth: 0.5)
             }
             .animation(Motion.quick, value: image != nil)
@@ -64,9 +64,9 @@ struct MediaPreview: View {
                     .resizable()
                     .aspectRatio(aspect, contentMode: .fit)
                     .frame(maxWidth: min(image.size.width, Size.mediaPreviewMaxWidth, Size.mediaPreviewMaxHeight * aspect))
-                    .clipShape(.rect(cornerRadius: Radius.m, style: .continuous))
+                    .clipShape(.rounded(Radius.m))
                     .overlay {
-                        RoundedRectangle(cornerRadius: Radius.m, style: .continuous)
+                        RoundedRectangle.rounded(Radius.m)
                             .strokeBorder(Theme.hairline, lineWidth: 0.5)
                     }
                     .shadow(color: .black.opacity(0.10), radius: 6, y: 2)
@@ -105,8 +105,7 @@ struct MediaViewer: View {
                 Loading()
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Theme.canvas.ignoresSafeArea())
+        .fillsCanvas()
         .navigationTitle(item.path.map { ($0 as NSString).lastPathComponent } ?? (item.direction == .sent ? "Sent" : "Received"))
         .task(id: item.id) {
             image = RemoteImageLoader.cached(item, host: host)

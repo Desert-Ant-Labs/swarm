@@ -14,7 +14,7 @@ struct StepsRow: View {
                 HStack(spacing: ChatStyle.space(Space.s)) {
                     Image(systemName: calls.count == 1 ? calls[0].symbol : "list.bullet")
                         .font(.system(size: ChatStyle.size(12.5), weight: .regular))
-                        .frame(width: 16)
+                        .frame(width: Size.stepIcon)
                     Text(Self.describe(calls))
                         .lineLimit(1)
                     if calls.contains(where: \.isError) {
@@ -99,7 +99,7 @@ private struct StepDetail: View {
                 withAnimation(Motion.quick) { expanded.toggle() }
             } label: {
                 HStack(alignment: .firstTextBaseline, spacing: ChatStyle.space(Space.s)) {
-                    Image(systemName: call.symbol).frame(width: 16)
+                    Image(systemName: call.symbol).frame(width: Size.stepIcon)
                     Text(call.summary).lineLimit(open ? nil : 1)
                     if !call.edits.isEmpty {
                         let n = DiffView.counts(call.edits)
@@ -140,7 +140,7 @@ private struct StepDetail: View {
                 }
                 .padding(ChatStyle.space(Space.m))
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Theme.surface, in: RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
+                .background(Theme.surface, in: RoundedRectangle.rounded(Radius.m))
                 .transition(.opacity)
     }
 }

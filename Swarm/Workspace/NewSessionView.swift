@@ -33,7 +33,7 @@ struct NewSessionView: View {
                             HStack(spacing: Space.s) {
                                 Image(systemName: symbol(hostName))
                                     .font(.system(size: 15))
-                                    .frame(width: 22)
+                                    .frame(width: Size.rowIcon)
                                 Text(hostName).mono(16)
                                 Image(systemName: "chevron.up.chevron.down")
                                     .font(.caption.weight(.semibold))
@@ -62,7 +62,7 @@ struct NewSessionView: View {
                                     if let a = agent { a.mark.view(size: 15) }
                                     else { Image(systemName: isShell ? "apple.terminal" : "terminal").font(.system(size: 15)) }
                                 }
-                                .frame(width: 22)
+                                .frame(width: Size.rowIcon)
                                 Text(agent?.name ?? (isShell ? "Shell outside tmux" : "Terminal"))
                                 Image(systemName: "chevron.up.chevron.down")
                                     .font(.caption.weight(.semibold))

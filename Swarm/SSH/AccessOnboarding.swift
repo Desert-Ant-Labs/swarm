@@ -43,7 +43,7 @@ struct AccessOnboarding: View {
                 .padding(.horizontal, Space.s)
                 .padding(.vertical, Space.xs)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Theme.surface, in: RoundedRectangle(cornerRadius: Radius.s, style: .continuous))
+                .background(Theme.surface, in: RoundedRectangle.rounded(Radius.s))
             if let line = model.access.publicLine {
                 Button {
                     Pasteboard.string = line

@@ -8,7 +8,7 @@ struct PrimaryCardButtonStyle: PrimitiveButtonStyle {
                 .font(ChatStyle.font(.subheadline, weight: .semibold))
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, ChatStyle.space(Space.sm))
-                .background(Theme.accent, in: RoundedRectangle(cornerRadius: Radius.l, style: .continuous))
+                .background(Theme.accent, in: RoundedRectangle.rounded(Radius.l))
                 .foregroundStyle(Theme.onAccent)
         }
         .buttonStyle(.plain)

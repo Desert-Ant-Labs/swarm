@@ -178,7 +178,7 @@ private struct AgentSettingsPanel: View {
             HStack(spacing: Space.s) {
                 Image(systemName: selected ? "checkmark" : (symbol ?? "circle"))
                     .foregroundStyle(selected ? AnyShapeStyle(Theme.accent) : AnyShapeStyle(.tertiary))
-                    .frame(width: 16)
+                    .frame(width: Size.stepIcon)
                 Text(title)
                 Spacer(minLength: 0)
             }

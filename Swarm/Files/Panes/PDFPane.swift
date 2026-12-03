@@ -19,8 +19,7 @@ struct PDFPane: View {
                 Loading()
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Theme.canvas.ignoresSafeArea())
+        .fillsCanvas()
         .siblingKeys(doc)
         .paneBar(title: doc.name, subtitle: doc.host.name, isRoot: isRoot, onClose: onClose) { FileWindowMenu() }
         .task(id: doc.id) {

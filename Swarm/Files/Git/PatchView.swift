@@ -37,9 +37,9 @@ struct PatchView: View {
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { viewport = $0 }
         .background(Theme.surface.opacity(0.35))
-        .clipShape(RoundedRectangle(cornerRadius: Radius.s + 2, style: .continuous))
+        .clipShape(RoundedRectangle.rounded(Radius.s + 2))
         .overlay {
-            RoundedRectangle(cornerRadius: Radius.s + 2, style: .continuous)
+            RoundedRectangle.rounded(Radius.s + 2)
                 .strokeBorder(Theme.hairline, lineWidth: 0.5)
         }
     }
@@ -334,7 +334,7 @@ struct PatchStats: View {
                 HStack(spacing: 1.5) {
                     let green = Int((Double(added) / Double(added + removed) * 5).rounded())
                     ForEach(0..<5, id: \.self) { i in
-                        RoundedRectangle(cornerRadius: 1)
+                        RoundedRectangle.rounded(1)
                             .fill(i < green ? Theme.Diff.added : Theme.Diff.removed)
                             .frame(width: 6, height: 6)
                     }

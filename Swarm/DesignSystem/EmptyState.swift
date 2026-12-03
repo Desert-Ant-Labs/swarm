@@ -71,9 +71,9 @@ struct SymbolTile: View {
             .font(.system(size: 18, weight: .medium))
             .foregroundStyle(tint.map { AnyShapeStyle($0) } ?? AnyShapeStyle(.secondary))
             .frame(width: 48, height: 48)
-            .background(Theme.surface, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+            .background(Theme.surface, in: RoundedRectangle.card)
             .overlay {
-                RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
+                RoundedRectangle.card
                     .strokeBorder(Color.primary.opacity(scheme == .dark ? 0.08 : 0.05), lineWidth: 0.5)
             }
             .shadow(color: .black.opacity(scheme == .dark ? 0 : 0.06), radius: 10, y: 3)
@@ -88,9 +88,9 @@ struct MarkTile: View {
             .frame(width: 32)
             .foregroundStyle(.primary)
             .frame(width: 48, height: 48)
-            .background(Theme.surface, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+            .background(Theme.surface, in: RoundedRectangle.card)
             .overlay {
-                RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
+                RoundedRectangle.card
                     .strokeBorder(Theme.hairline, lineWidth: 0.5)
             }
             .shadow(color: .black.opacity(0.05), radius: 10, y: 3)

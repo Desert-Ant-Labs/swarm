@@ -81,7 +81,7 @@ struct DiffView: View {
                     .fixedSize(horizontal: true, vertical: false)
                 }
                 .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
-                .clipShape(RoundedRectangle(cornerRadius: Radius.s, style: .continuous))
+                .clipShape(RoundedRectangle.rounded(Radius.s))
             }
         }
     }

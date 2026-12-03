@@ -219,7 +219,7 @@ struct ConversationView: View {
         #if os(macOS)
         .scrollTopFade()
         #endif
-        .background(Theme.canvas.ignoresSafeArea())
+        .canvasBackground()
         .overlay {
             if conversation.loading && conversation.items.isEmpty {
                 Loading(size: .small)
@@ -340,7 +340,7 @@ struct ConversationView: View {
     @ViewBuilder private func findHighlight(_ id: String, in matches: [String]) -> some View {
         if !matches.isEmpty {
             if let i = matches.firstIndex(of: id) {
-                RoundedRectangle(cornerRadius: Radius.s, style: .continuous)
+                RoundedRectangle.rounded(Radius.s)
                     .fill(Theme.attention.opacity(i == findIndex ? 0.16 : 0.06))
                     .padding(-Space.s)
             }

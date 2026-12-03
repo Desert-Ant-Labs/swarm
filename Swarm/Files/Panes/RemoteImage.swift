@@ -55,12 +55,12 @@ struct RemoteImage: View {
         Group {
             if let image {
                 Image(platformImage: image).resizable().scaledToFit()
-                    .clipShape(RoundedRectangle(cornerRadius: Radius.xs, style: .continuous))
+                    .clipShape(RoundedRectangle.rounded(Radius.xs))
             } else if failed {
                 Label((path as NSString).lastPathComponent, systemImage: "photo")
                     .font(.footnote).foregroundStyle(.tertiary)
             } else {
-                RoundedRectangle(cornerRadius: Radius.xs).fill(Theme.surface).frame(height: 120)
+                RoundedRectangle.rounded(Radius.xs).fill(Theme.surface).frame(height: 120)
                     .overlay { Loading(size: .small) }
             }
         }

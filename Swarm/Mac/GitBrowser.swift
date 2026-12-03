@@ -91,7 +91,7 @@ struct GitBrowser: View {
                         HStack(spacing: Space.s) {
                             Image(systemName: w.path == root ? "checkmark.circle.fill" : "square.on.square")
                                 .foregroundStyle(w.dirty ? Theme.attention : .secondary)
-                                .frame(width: 18)
+                                .frame(width: Size.menuIcon)
                             Text(w.branch.isEmpty ? w.name : w.branch).lineLimit(1)
                         }
                         .padding(.vertical, Space.xxs)
@@ -108,7 +108,7 @@ struct GitBrowser: View {
 
     private func sidebarRow(_ title: String, _ symbol: String, _ target: Pane, count: Int = 0) -> some View {
         HStack(spacing: Space.s) {
-            Image(systemName: symbol).foregroundStyle(.secondary).frame(width: 18)
+            Image(systemName: symbol).foregroundStyle(.secondary).frame(width: Size.menuIcon)
             Text(title).lineLimit(1)
             Spacer(minLength: Space.s)
             if count > 0 { Text("\(count)").font(.callout.monospacedDigit()).foregroundStyle(.secondary) }

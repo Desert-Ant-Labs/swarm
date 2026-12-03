@@ -36,7 +36,7 @@ struct GitWindow: View {
             }
         }
         .frame(minWidth: 900, minHeight: 560)
-        .background(Theme.canvas.ignoresSafeArea())
+        .canvasBackground()
         .task(id: target) {
             if let found = await GitStatus.folder(target.folder, on: host) { status = found } else { failed = true }
         }

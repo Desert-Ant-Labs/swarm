@@ -280,8 +280,8 @@ struct TerminalRows: View {
             .foregroundStyle(Color(platformColor: palette.foreground))
             .padding(Space.m)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color(platformColor: palette.background), in: .rect(cornerRadius: Radius.s))
-            .overlay(RoundedRectangle(cornerRadius: Radius.s).strokeBorder(.separator))
+            .background(Color(platformColor: palette.background), in: .rounded(Radius.s))
+            .overlay(RoundedRectangle.rounded(Radius.s).strokeBorder(.separator))
             .accessibilityLabel("Preview")
         #if os(iOS)
         Toggle("Key Bar", isOn: Binding(

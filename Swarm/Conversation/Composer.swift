@@ -263,7 +263,7 @@ struct Composer: View {
         }
         .background {
             Color.clear
-                .glassEffect(.regular.interactive(), in: .rect(cornerRadius: ChatStyle.cardRadius, style: .continuous))
+                .glassEffect(.regular.interactive(), in: .rounded(ChatStyle.cardRadius))
         }
         .sheet(isPresented: $showsExpandedEditor) {
             ExpandedEditor(draft: $draft, placeholder: replyPrompt, canSend: canSend,
@@ -303,9 +303,9 @@ struct Composer: View {
                         }
                         .frame(width: 60, height: 60)
                         .background(Theme.fill)
-                        .clipShape(RoundedRectangle(cornerRadius: Radius.thumbnail, style: .continuous))
+                        .clipShape(RoundedRectangle.rounded(Radius.thumbnail))
                         #if os(iOS)
-                        .contentShape(RoundedRectangle(cornerRadius: Radius.thumbnail, style: .continuous))
+                        .contentShape(RoundedRectangle.rounded(Radius.thumbnail))
                         .onTapGesture {
                             focused = false
                             ImageMarkup.edit(item.image) { add($0, replacing: item.id) }
@@ -315,11 +315,11 @@ struct Composer: View {
                         #endif
                         .overlay {
                             if item.uploading {
-                                RoundedRectangle(cornerRadius: Radius.thumbnail, style: .continuous)
+                                RoundedRectangle.rounded(Radius.thumbnail)
                                     .fill(Theme.backdrop.opacity(0.25))
                                 ProgressView().controlSize(.small).tint(Theme.onBackdrop)
                             } else if item.failed {
-                                RoundedRectangle(cornerRadius: Radius.thumbnail, style: .continuous)
+                                RoundedRectangle.rounded(Radius.thumbnail)
                                     .fill(Theme.backdrop.opacity(0.35))
                                 Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Theme.onBackdrop)
                             }
@@ -490,7 +490,7 @@ struct Composer: View {
         } label: {
             ZStack {
                 Circle().fill(Theme.send)
-                RoundedRectangle(cornerRadius: 2.5, style: .continuous)
+                RoundedRectangle.rounded(2.5)
                     .fill(Theme.onAccent)
                     .frame(width: 13, height: 13)
             }
@@ -617,7 +617,7 @@ private struct ExpandedEditor<Attach: View, Attachments: View>: View {
                     .padding(.horizontal, Space.gutter)
                     .padding(.top, Space.m)
             }
-            .background(Theme.canvas.ignoresSafeArea())
+            .canvasBackground()
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif

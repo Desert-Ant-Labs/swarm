@@ -57,7 +57,7 @@ struct TodoStrip: View {
         .padding(.horizontal, ChatStyle.space(Space.m))
         .padding(.vertical, ChatStyle.space(Space.sm))
         .background {
-            Color.clear.glassEffect(.regular, in: .rect(cornerRadius: ChatStyle.cardRadius - ChatStyle.space(Space.xs), style: .continuous))
+            Color.clear.glassEffect(.regular, in: .rounded(ChatStyle.cardRadius - ChatStyle.space(Space.xs)))
         }
     }
 }

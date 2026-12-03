@@ -25,7 +25,7 @@ struct RootView: View {
         #if os(iOS)
         .ignoresSafeArea(.keyboard)
         #endif
-        .background(Theme.canvas.ignoresSafeArea())
+        .canvasBackground()
         .sheet(isPresented: Bindable(model).showNewSession) { NewSessionView().leadingSheet() }
         .deviceRequests(model.access)
         .confirmationDialog(model.confirmEnd.map { "End \($0.name)?" } ?? "",
@@ -242,7 +242,7 @@ struct RootView: View {
         EmptyState(title: "Pick a session", icon: { MarkTile() }) {
             EmptyStateButton(title: "New Session", symbol: "plus") { model.showNewSession = true }
         }
-        .background(Theme.canvas.ignoresSafeArea())
+        .canvasBackground()
         #if os(iOS)
         .containerBackground(Theme.canvas, for: .navigation)
         #endif
@@ -277,9 +277,9 @@ struct CompactRoot<Session: View>: View {
 
                 if !nothingOpen {
                     session()
-                        .clipShape(.rect(cornerRadius: progress > 0 ? Radius.l * 2 : 0, style: .continuous))
+                        .clipShape(.rounded(progress > 0 ? Radius.l * 2 : 0))
                         .background {
-                            RoundedRectangle(cornerRadius: Radius.l * 2, style: .continuous)
+                            RoundedRectangle.rounded(Radius.l * 2)
                                 .fill(Theme.canvas)
                                 .shadow(color: .black.opacity(0.18 * progress), radius: 24, x: -4)
                                 .opacity(progress > 0 ? 1 : 0)

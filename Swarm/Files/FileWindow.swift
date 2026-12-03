@@ -86,7 +86,7 @@ struct FileWindow: View {
         .toolbar(removing: .title)
         .navigationTitle(root.name)
         #endif
-        .background(Theme.canvas.ignoresSafeArea())
+        .canvasBackground()
     }
 
     private func pane(_ doc: RemoteDocument, isRoot: Bool) -> some View {

@@ -18,12 +18,31 @@ extension View {
     func sheetForm() -> some View {
         self
             .scrollContentBackground(.hidden)
-            .background(Theme.canvas.ignoresSafeArea())
+            .canvasBackground()
             #if os(iOS)
             .listSectionSpacing(.custom(Space.xl))
             #endif
             .environment(\.defaultMinListRowHeight, 48)
             .contentMargins(.top, Space.s, for: .scrollContent)
             .floatingChrome()
+    }
+}
+
+extension View {
+    /// The app's background behind this view, out to the screen's edges.
+    func canvasBackground() -> some View {
+        background(Theme.canvas.ignoresSafeArea())
+    }
+
+    /// Takes all the room offered, on the canvas: a pane that centers its content.
+    func fillsCanvas() -> some View {
+        frame(maxWidth: .infinity, maxHeight: .infinity).canvasBackground()
+    }
+}
+
+extension View {
+    /// A list row with no background or separator of its own: notices, spinners, file rows.
+    func plainListRow() -> some View {
+        listRowBackground(Color.clear).listRowSeparator(.hidden)
     }
 }

@@ -18,7 +18,7 @@ struct AnswersRow: View {
         .padding(.horizontal, ChatStyle.space(Space.m) + ChatStyle.space(Space.xxs))
         .padding(.vertical, ChatStyle.space(Space.m))
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+        .background(Theme.surface, in: RoundedRectangle.card)
     }
 
     private func row(_ q: ToolCall.Question, open: Bool) -> some View {

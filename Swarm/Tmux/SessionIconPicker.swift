@@ -243,16 +243,16 @@ private struct SymbolCell: View {
                 .foregroundStyle(tint ?? Color.primary)
                 .frame(width: 44, height: 44)
                 .background {
-                    RoundedRectangle(cornerRadius: Radius.m, style: .continuous)
+                    RoundedRectangle.rounded(Radius.m)
                         .fill(selected ? AnyShapeStyle(.fill.secondary) : AnyShapeStyle(.fill.tertiary.opacity(hovering ? 1 : 0)))
                 }
                 .overlay {
                     if selected {
-                        RoundedRectangle(cornerRadius: Radius.m, style: .continuous)
+                        RoundedRectangle.rounded(Radius.m)
                             .strokeBorder((tint ?? Color.primary).opacity(0.7), lineWidth: 1.5)
                     }
                 }
-                .contentShape(RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
+                .contentShape(RoundedRectangle.rounded(Radius.m))
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }

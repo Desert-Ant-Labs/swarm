@@ -93,7 +93,7 @@ private struct PinDetail: View {
                 }
             }
         }
-        .background(Theme.canvas.ignoresSafeArea())
+        .canvasBackground()
         .navigationTitle(editing ? "Edit" : "")
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)

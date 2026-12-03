@@ -46,8 +46,7 @@ struct FileBrowser: View {
             if path != "/", query.isEmpty {
                 Button { onUp(parent) } label: { upRow }
                     .buttonStyle(.plain)
-                    .listRowBackground(Color.clear)
-                    .listRowSeparator(.hidden)
+                    .plainListRow()
             }
             ForEach(visible) { entry in
             Button {
@@ -58,8 +57,7 @@ struct FileBrowser: View {
                 row(entry)
             }
             .buttonStyle(.plain)
-            .listRowBackground(Color.clear)
-            .listRowSeparator(.hidden)
+            .plainListRow()
             .contextMenu {
                 if change(entry) != nil {
                     Button("Show Changes", systemImage: "plus.forwardslash.minus") { showChanges(entry) }
@@ -78,13 +76,11 @@ struct FileBrowser: View {
                     ForEach(below, id: \.self) { file in
                         Button { onOpen(file) } label: { foundRow(file) }
                             .buttonStyle(.plain)
-                            .listRowBackground(Color.clear)
-                            .listRowSeparator(.hidden)
+                            .plainListRow()
                     }
                     if searchingBelow && below.isEmpty {
                         HStack { Spacer(); Loading(size: .small); Spacer() }
-                            .listRowBackground(Color.clear)
-                            .listRowSeparator(.hidden)
+                            .plainListRow()
                     }
                 } header: {
                     if !below.isEmpty || searchingBelow {
@@ -96,8 +92,7 @@ struct FileBrowser: View {
                         ForEach(contentHits, id: \.self) { hit in
                             Button { onOpen(hit.path) } label: { contentRow(hit) }
                                 .buttonStyle(.plain)
-                                .listRowBackground(Color.clear)
-                                .listRowSeparator(.hidden)
+                                .plainListRow()
                         }
                     } header: {
                         Text("In file contents").font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
@@ -136,7 +131,7 @@ struct FileBrowser: View {
         .listStyle(.plain)
         .environment(\.defaultMinListRowHeight, Self.rowHeight)
         .scrollContentBackground(.hidden)
-        .background(Theme.canvas.ignoresSafeArea())
+        .canvasBackground()
         .overlay { emptyOverlay }
         #if os(iOS)
         .modifier(FilterField(on: $filtering, query: $query))
@@ -252,7 +247,7 @@ struct FileBrowser: View {
         return HStack(alignment: .firstTextBaseline, spacing: Space.m) {
             Image(systemName: icon(entry))
                 .foregroundStyle(iconColor(entry))
-                .frame(width: 22)
+                .frame(width: Size.rowIcon)
             VStack(alignment: .leading, spacing: Space.xxs) {
                 HStack(spacing: Space.xs) {
                     Text(entry.name).mono(Self.nameSize).lineLimit(1)
@@ -290,7 +285,7 @@ struct FileBrowser: View {
         return HStack(spacing: Space.m) {
             Image(systemName: icon(entry))
                 .foregroundStyle(iconColor(entry))
-                .frame(width: 22)
+                .frame(width: Size.rowIcon)
             VStack(alignment: .leading, spacing: Space.xxs) {
                 Text(entry.name).mono(Self.nameSize).lineLimit(1)
                 Text(folder).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.head)
@@ -436,7 +431,7 @@ struct FileBrowser: View {
         HStack(spacing: Space.m) {
             Image(systemName: "arrow.turn.left.up")
                 .foregroundStyle(.secondary)
-                .frame(width: 22)
+                .frame(width: Size.rowIcon)
             Text("..").mono(Self.nameSize)
             Spacer(minLength: 0)
         }
@@ -450,7 +445,7 @@ struct FileBrowser: View {
         return HStack(spacing: Space.m) {
             Image(systemName: icon(e))
                 .foregroundStyle(iconColor(e))
-                .frame(width: 22)
+                .frame(width: Size.rowIcon)
             VStack(alignment: .leading, spacing: Space.xxs) {
                 Text(e.name).mono(Self.nameSize).lineLimit(1)
                     .strikethrough(change?.kind == .deleted)

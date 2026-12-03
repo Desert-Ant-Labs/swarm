@@ -130,8 +130,7 @@ struct SessionListView: View {
         let refused = model.refusedHosts
         if !refused.isEmpty, !model.sessions.sessions.isEmpty {
             AccessNotice(hosts: refused)
-                .listRowBackground(Color.clear)
-                .listRowSeparator(.hidden)
+                .plainListRow()
                 .selectionDisabled()
         }
     }
@@ -141,8 +140,7 @@ struct SessionListView: View {
             AttentionPill(count: waiting.count) {
                 withAnimation(Motion.gentle) { proxy.scrollTo(first.id, anchor: .top) }
             }
-            .listRowBackground(Color.clear)
-            .listRowSeparator(.hidden)
+            .plainListRow()
             .listRowInsets(EdgeInsets(top: Space.xs, leading: Space.l, bottom: Space.xs, trailing: Space.l))
             .selectionDisabled()
             .transition(Motion.appear)
@@ -257,8 +255,7 @@ struct SessionListView: View {
             .font(.footnote)
             .foregroundStyle(.secondary)
             .frame(maxWidth: .infinity)
-            .listRowBackground(Color.clear)
-            .listRowSeparator(.hidden)
+            .plainListRow()
             .selectionDisabled()
             .padding(.vertical, Space.s)
         }

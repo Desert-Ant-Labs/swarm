@@ -39,6 +39,12 @@ enum Size {
     static let iconButton: CGFloat = 36
     /// The symbol in an icon button.
     static let iconFont: CGFloat = 15
+    /// The column a list row's leading icon sits in, so the titles line up.
+    static let rowIcon: CGFloat = 22
+    /// The icon column in a menu or popover row.
+    static let menuIcon: CGFloat = 18
+    /// The icon column in a conversation's steps and summaries.
+    static let stepIcon: CGFloat = 16
     /// An image you sent, as a thumbnail in your message.
     static let sentThumbnail: CGFloat = 132
     /// The widest your message's bubble gets.
@@ -78,4 +84,14 @@ enum Motion {
     static let appear: AnyTransition = .asymmetric(
         insertion: .opacity.combined(with: .offset(y: 8)),
         removal: .opacity)
+}
+
+extension Shape where Self == RoundedRectangle {
+    /// A rounded rectangle with the app's continuous corners.
+    static func rounded(_ radius: CGFloat) -> RoundedRectangle {
+        RoundedRectangle(cornerRadius: radius, style: .continuous)
+    }
+
+    /// A card's shape: an empty state's, a prompt's.
+    static var card: RoundedRectangle { rounded(Radius.card) }
 }

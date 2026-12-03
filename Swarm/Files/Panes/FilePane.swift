@@ -31,8 +31,7 @@ struct FilePane: View {
                 Loading()
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Theme.canvas.ignoresSafeArea())
+        .fillsCanvas()
         .paneBar(title: doc.name, subtitle: doc.host.name, isRoot: isRoot, onClose: onClose) { FileWindowMenu() }
         .task(id: doc.id) {
             if doc.data == nil { await doc.load() }

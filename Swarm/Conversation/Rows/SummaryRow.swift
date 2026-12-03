@@ -16,7 +16,7 @@ struct SummaryRow: View {
                 HStack(spacing: ChatStyle.space(Space.s)) {
                     Image(systemName: symbol)
                         .font(.system(size: ChatStyle.size(12.5), weight: .regular))
-                        .frame(width: 16)
+                        .frame(width: Size.stepIcon)
                     Text(title)
                         .lineLimit(1)
                     Image(systemName: "chevron.right")

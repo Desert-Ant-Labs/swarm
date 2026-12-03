@@ -76,7 +76,7 @@ struct CommandPanel: View {
     private func row(_ c: Command, on: Bool) -> some View {
         HStack(spacing: Space.m) {
             Image(systemName: c.symbol)
-                .frame(width: 22)
+                .frame(width: Size.rowIcon)
                 .foregroundStyle(c.destructive ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
             VStack(alignment: .leading, spacing: 1) {
                 Text(c.title).foregroundStyle(c.destructive ? AnyShapeStyle(.red) : AnyShapeStyle(.primary))
@@ -87,7 +87,7 @@ struct CommandPanel: View {
         }
         .padding(.horizontal, Space.m)
         .padding(.vertical, Space.s)
-        .background(on ? Theme.fill : .clear, in: .rect(cornerRadius: Radius.s, style: .continuous))
+        .background(on ? Theme.fill : .clear, in: .rounded(Radius.s))
         .contentShape(Rectangle())
     }
 

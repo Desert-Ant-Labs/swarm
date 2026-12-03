@@ -93,7 +93,7 @@ private struct BackgroundTasksList: View {
                         Text("Agents").font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
                         ForEach(conversation.activeAgents, id: \.self) { line in
                             HStack(alignment: .firstTextBaseline, spacing: Space.m) {
-                                Image(systemName: "sparkles").foregroundStyle(.secondary).frame(width: 18)
+                                Image(systemName: "sparkles").foregroundStyle(.secondary).frame(width: Size.menuIcon)
                                 Text(line).lineLimit(2)
                             }
                         }
@@ -130,7 +130,7 @@ private struct BackgroundTasksList: View {
             HStack(alignment: .firstTextBaseline, spacing: Space.m) {
                 Image(systemName: symbol(task))
                     .foregroundStyle(task.status == .failed ? Theme.attention : .secondary)
-                    .frame(width: 18)
+                    .frame(width: Size.menuIcon)
                 VStack(alignment: .leading, spacing: Self.lineGap) {
                     Text(task.title).lineLimit(2)
                         .foregroundStyle(task.isRunning ? .primary : .secondary)

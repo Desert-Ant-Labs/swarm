@@ -59,7 +59,7 @@ struct GitDiffPage: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-        .background(Theme.canvas.ignoresSafeArea())
+        .canvasBackground()
         .navigationTitle(file.name)
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
