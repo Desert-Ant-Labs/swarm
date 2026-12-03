@@ -89,6 +89,7 @@ Each session is a tmux session on one of your machines. Start one in the app, or
 
 - A session running Claude Code, Codex, or Pi shows as a chat.
 - Send messages and images, and queue messages while the agent works.
+- Agents can start sessions of their own with the `swarm` command. A session an agent starts opens below the agent's session, and the agent closes it when it's done. An agent reads or types into another session only when you ask it to.
 - Swarm marks sensitive data in a draft, like street and email addresses, card and bank numbers, and ID numbers, and checks the draft again before it goes out. Tap the shield to swap what it found for placeholders. The check runs on your device, with the Redact model from [Desert Ant Labs](https://desertant.com).
 
 ### Files and git
@@ -159,7 +160,7 @@ scripts/install-host.sh you@machine   # adds the hook that reports Claude's usag
 scripts/check-host.sh you@machine     # checks a machine and changes nothing
 ```
 
-Swarm keeps its files on each machine in `~/.cache/swarm`: the sessions you've read and tagged, Claude's usage reports, and the images you send. Swarm deletes images and usage reports after 30 days.
+Swarm keeps its files on each machine in `~/.cache/swarm`: the sessions you've read and tagged, Claude's usage reports, the images you send, and the `swarm` command in `bin`. For agents, Swarm adds a skill that explains the command: in `~/.claude/skills/swarm` for Claude Code and in `~/.agents/skills/swarm` for Codex and Pi. Swarm deletes images and usage reports after 30 days.
 
 To preview 3MF files, install `unzip` on the machine. To preview `.scad` files, install OpenSCAD.
 

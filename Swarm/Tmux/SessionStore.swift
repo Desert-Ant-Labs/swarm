@@ -47,6 +47,8 @@ final class SessionStore {
     @ObservationIgnored var selected: (() -> String?)?
     /// The session each just-started one was started from, to list it right after.
     @ObservationIgnored var startedFrom: [String: String] = [:]
+    /// Hosts given the `swarm` command and skill this launch.
+    @ObservationIgnored private var kitted: Set<String> = []
 
     init(hosts: HostStore, interval: @escaping () -> Double) {
         self.hosts = hosts
@@ -140,7 +142,13 @@ final class SessionStore {
         do {
             let out = try await pool.runScript(HostScan.script(sockets: host.sockets), on: host, timeout: Timing.scanTimeout)
             let found = await Task.detached(priority: .utility) { HostScan.parse(out, host: name) }.value
-            log.merge(StateLog.parse(out, host: name), host: name)
+            let shared = StateLog.parse(out, host: name)
+            log.merge(shared, host: name)
+            // A session an agent just started goes under the agent's session.
+            let known = Set(marks.order)
+            for (id, (anchor, t)) in shared.from where !known.contains(id) && Date.now.timeIntervalSince1970 - t < 300 {
+                startedFrom[id] = anchor
+            }
             apply(found, host: host)
         } catch {
             markHostFailed(name, error)
@@ -153,6 +161,9 @@ final class SessionStore {
     private func apply(_ found: [TmuxSession], host: Host) {
         let name = host.name
         if machines[name] == nil { detectMachine(host) }
+        if kitted.insert(name).inserted, let script = HostKit.installScript() {
+            Task { _ = try? await pool.runScript(script, on: host, timeout: 20) }
+        }
         marks.meet(found)
         marks.noteScreens(found, host: name)
         failingSince[name] = nil

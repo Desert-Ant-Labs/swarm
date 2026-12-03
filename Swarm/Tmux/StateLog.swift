@@ -11,6 +11,8 @@ final class StateLog {
         var tags: [String: (String, Double)] = [:]
         var icons: [String: (String, Double)] = [:]
         var groups: [String: (String, Double)] = [:]
+        /// Sessions an agent started with `swarm new`, and the session it ran in.
+        var from: [String: (String, Double)] = [:]
         var order: (ids: [String], placed: [String], at: Double)?
         var lines = 0
     }
@@ -95,6 +97,9 @@ final class StateLog {
                 guard f.count >= 5, let t = Double(f[4]) else { continue }
                 let id = "\(host)/\(f[2])"
                 if t >= shared.groups[id]?.1 ?? 0 { shared.groups[id] = (f[3], t) }
+            case "from":
+                guard f.count >= 5, let t = Double(f[4]) else { continue }
+                shared.from["\(host)/\(f[2])"] = ("\(host)/\(f[3])", t)
             case "order":
                 guard f.count >= 5, let t = Double(f[4]), t >= shared.order?.at ?? 0 else { continue }
                 func ids(_ s: String) -> [String] { s.split(separator: "\t").map(String.init) }
