@@ -5,13 +5,15 @@ import UniformTypeIdentifiers
 
 extension View {
     /// Right-click or long-press a Markdown table to copy it as aligned text or as a picture.
-    func tableMenu(_ content: MarkdownContent) -> some View {
-        modifier(TableMenu(content: content))
+    /// `textSize` is the table's body text size, so a copied picture matches it.
+    func tableMenu(_ content: MarkdownContent, textSize: CGFloat) -> some View {
+        modifier(TableMenu(content: content, textSize: textSize))
     }
 }
 
 private struct TableMenu: ViewModifier {
     let content: MarkdownContent
+    let textSize: CGFloat
     @Environment(\.colorScheme) private var colorScheme
 
     func body(content view: Content) -> some View {
@@ -19,7 +21,7 @@ private struct TableMenu: ViewModifier {
             if let table = CopiedTable(markdown: content.renderMarkdown()) {
                 Button("Copy Table", systemImage: "tablecells") { Pasteboard.setTable(table) }
                 Button("Copy Table as Image", systemImage: "photo") {
-                    if let png = TableImage.png(table, colorScheme: colorScheme) {
+                    if let png = TableImage.png(table, textSize: textSize, colorScheme: colorScheme) {
                         Pasteboard.setImage(png, ext: "png")
                     }
                 }
@@ -28,11 +30,11 @@ private struct TableMenu: ViewModifier {
     }
 }
 
-/// A table drawn on its own in the app's table style, on the canvas with room around it. A grid,
+/// A table drawn on its own as it shows in the app, at its size, on the canvas with room around it. A grid,
 /// not MarkdownUI's table, whose lines between rows need a second layout pass a renderer doesn't make.
 struct TableImage: View {
     let table: CopiedTable
-    private static let textSize: CGFloat = 15
+    let textSize: CGFloat
 
     var body: some View {
         let last = table.sources.count - 1
@@ -49,28 +51,29 @@ struct TableImage: View {
             }
         }
         .fixedSize()
-        .padding(Space.xl)
+        .padding(textSize * 1.5)
         .background(Theme.canvas)
     }
 
+    /// A cell as the app draws one: wrapping past 17 ems, as `MarkdownUI.Theme.prose` does.
     private func cell(_ source: String, header: Bool, alignment: CopiedTable.Alignment) -> some View {
-        Markdown(source)
-            .markdownTheme(.tableImage)
-            .markdownTextStyle {
-                FontSize(Self.textSize)
-                if header { FontWeight(.semibold); FontSize(Self.textSize * 0.9) }
-            }
-            .fixedSize()
-            .padding(.vertical, Self.textSize * 0.55)
-            .padding(.horizontal, Self.textSize * 0.8)
-            .frame(maxWidth: .infinity, alignment: alignment.frame)
-            .frame(maxHeight: .infinity)
+        CappedWidth(max: textSize * 17) {
+            Markdown(source)
+                .markdownTheme(.tableImage(textSize: textSize))
+                .markdownTextStyle {
+                    if header { FontWeight(.semibold); FontSize(.em(0.9)) }
+                }
+                .fixedSize(horizontal: false, vertical: true)
+        }
+            .padding(.vertical, textSize * 0.55)
+            .padding(.horizontal, textSize * 0.8)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: alignment.frame)
             .background(header ? Theme.surface : Color.clear)
     }
 
     /// The table as PNG bytes, at the screen's sharpness, in the appearance it shows in.
-    @MainActor static func png(_ table: CopiedTable, colorScheme: ColorScheme) -> Data? {
-        let renderer = ImageRenderer(content: TableImage(table: table).environment(\.colorScheme, colorScheme))
+    @MainActor static func png(_ table: CopiedTable, textSize: CGFloat, colorScheme: ColorScheme) -> Data? {
+        let renderer = ImageRenderer(content: TableImage(table: table, textSize: textSize).environment(\.colorScheme, colorScheme))
         #if os(iOS)
         renderer.scale = 3
         #else
@@ -88,9 +91,9 @@ struct TableImage: View {
 private extension CopiedTable.Alignment {
     var frame: SwiftUI.Alignment {
         switch self {
-        case .leading: .leading
-        case .center: .center
-        case .trailing: .trailing
+        case .leading: .topLeading
+        case .center: .top
+        case .trailing: .topTrailing
         }
     }
 }
