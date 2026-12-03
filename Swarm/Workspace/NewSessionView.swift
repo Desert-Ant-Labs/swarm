@@ -12,7 +12,11 @@ struct NewSessionView: View {
     @State private var installed: [String: [String]] = AgentInstalls.cached
     /// Whether the folder exists on the machine; nil until the check answers.
     @State private var folderExists: Bool?
-    @FocusState private var nameFocused: Bool
+    /// The name filled in from the folder, replaced while it's still what's in the field.
+    @State private var suggested = ""
+    @FocusState private var directoryFocused: Bool
+    /// The cursor at the folder's end, so focusing the field doesn't select the folder.
+    @State private var directorySelection: TextSelection?
 
     var body: some View {
         NavigationStack {
@@ -75,11 +79,11 @@ struct NewSessionView: View {
 
                 Section {
                     #if os(macOS)
-                    LabeledContent("Name") { nameField.labelsHidden() }
                     LabeledContent("Directory") { directoryField.labelsHidden() }
+                    LabeledContent("Name") { nameField.labelsHidden() }
                     #else
-                    nameField
                     directoryField
+                    nameField
                     #endif
                 } header: {
                     Text("Session")
@@ -127,12 +131,13 @@ struct NewSessionView: View {
                 model.newSessionPreset = nil
                 hostName = preset.host
                 directory = preset.folder
-                nameFocused = true
-                return
+            } else {
+                if hostName.isEmpty { hostName = model.hosts.defaultHost?.name ?? "" }
+                directory = lastFolder(on: hostName)
             }
-            if hostName.isEmpty { hostName = model.hosts.defaultHost?.name ?? "" }
-            directory = lastFolder(on: hostName)
-            nameFocused = true
+            suggestName()
+            directorySelection = TextSelection(insertionPoint: directory.endIndex)
+            directoryFocused = true
         }
         .task(id: hostName) { await findAgents(on: hostName) }
         .task(id: [hostName, folder]) { await checkFolder() }
@@ -140,7 +145,9 @@ struct NewSessionView: View {
             if directory.isEmpty || directory == lastFolder(on: old) {
                 directory = lastFolder(on: new)
             }
+            suggestName()
         }
+        .onChange(of: directory) { suggestName() }
     }
 
     private var nameField: some View {
@@ -150,19 +157,38 @@ struct NewSessionView: View {
             .textInputAutocapitalization(.never)
             #endif
             .autocorrectionDisabled()
-            .focused($nameFocused)
             .submitLabel(.go)
             .onSubmit(create)
     }
 
+    /// Names the session after its folder until you type a name yourself: app, or app-2
+    /// when a session called app already runs on the machine.
+    private func suggestName() {
+        guard name == suggested else { return }
+        let folder = directory.trimmingCharacters(in: .whitespaces)
+        let last = (folder as NSString).lastPathComponent
+        let base = SessionStore.sanitize(last == "~" || last == "/" ? "" : last)
+        var next = base
+        if !base.isEmpty {
+            let running = Set(model.sessions.sessions.filter { $0.host == hostName && $0.socket == nil }.map(\.name))
+            var n = 2
+            while running.contains(next) { next = "\(base)-\(n)"; n += 1 }
+        }
+        name = next
+        suggested = next
+    }
+
     private var directoryField: some View {
         HStack(spacing: Space.s) {
-            TextField("Directory (optional)", text: $directory, prompt: Text("~"))
+            TextField("Directory (optional)", text: $directory, selection: $directorySelection, prompt: Text("~"))
                 .mono(16)
                 #if os(iOS)
                 .textInputAutocapitalization(.never)
                 #endif
                 .autocorrectionDisabled()
+                .focused($directoryFocused)
+                .submitLabel(.go)
+                .onSubmit(create)
             if let host = model.hosts.host(named: hostName) {
                 Menu {
                     let recent = Self.recentFolders(on: hostName)
