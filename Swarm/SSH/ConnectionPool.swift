@@ -94,6 +94,11 @@ actor ConnectionPool {
         } catch is TimeoutError {
             drop(host)
             throw SwarmError.unreachable(host.name)
+        } catch let error as CancellationError where !Task.isCancelled {
+            // Cancelled with nobody cancelling: the channel closed under the command, so the
+            // connection is likely gone. The next command connects again.
+            drop(host)
+            throw error
         }
     }
 

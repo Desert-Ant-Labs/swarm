@@ -206,10 +206,16 @@ final class Conversation: TranscriptBuilder {
 
     // MARK: - Following
 
+    /// The views showing the conversation. SwiftUI can show a new view before the old one goes,
+    /// so the old one's stop came after the new one's start and left nothing polling.
+    @ObservationIgnored private var watchers = 0
+
+    /// Follows the conversation while any view shows it.
     func start() {
         #if DEBUG
         if DemoMode.isOn { return }
         #endif
+        watchers += 1
         guard pollTask == nil else { return }
         pollTask = Task { [weak self] in
             while !Task.isCancelled {
@@ -220,7 +226,16 @@ final class Conversation: TranscriptBuilder {
         }
     }
 
+    /// A view showing the conversation went: polling stops with the last one.
     func stop() {
+        watchers = max(watchers - 1, 0)
+        guard watchers == 0 else { return }
+        end()
+    }
+
+    /// Stops following it, whoever shows it: the session ended or changed.
+    func end() {
+        watchers = 0
         pollTask?.cancel()
         pollTask = nil
     }
@@ -250,6 +265,9 @@ final class Conversation: TranscriptBuilder {
             }
             updateBlocked()
             update(\.error, to: nil)
+        } catch is CancellationError {
+            // The poll was stopped, or the connection went under a command: not a failure to
+            // read, so what's shown stays and the next poll tries again.
         } catch {
             update(\.error, to: error.localizedDescription)
         }

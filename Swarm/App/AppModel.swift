@@ -144,7 +144,7 @@ final class AppModel {
     func conversation(for session: TmuxSession, host: Host) -> Conversation? {
         if let kept = conversations[session.id], kept.agent.kind == session.agent?.kind,
            abs(kept.session.created.timeIntervalSince(session.created)) < Self.sameSessionTolerance { return kept }
-        conversations[session.id]?.stop()
+        conversations[session.id]?.end()
         guard let made = Conversation(host: host, session: session) else { return nil }
         #if DEBUG
         if DemoMode.isOn { made.loadDemo(transcript: DemoMode.transcript(for: session), screen: DemoMode.screen(for: session)) }
@@ -282,7 +282,7 @@ final class AppModel {
 
     /// Drops everything kept for a session, so a new one by the same name starts clean.
     func discardState(for id: String) {
-        conversations[id]?.stop()
+        conversations[id]?.end()
         conversations[id] = nil
         files.discardState(for: id)
         chosenModes[id] = nil
