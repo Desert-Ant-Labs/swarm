@@ -1,0 +1,151 @@
+import SwiftUI
+import MarkdownUI
+#if os(macOS)
+import AppKit
+#endif
+
+/// One item of a view's right-click or long-press menu.
+struct MenuAction: Identifiable {
+    let id = UUID()
+    let title: String
+    let symbol: String
+    var destructive = false
+    let action: () -> Void
+
+    init(_ title: String, symbol: String, destructive: Bool = false, action: @escaping () -> Void) {
+        self.title = title
+        self.symbol = symbol
+        self.destructive = destructive
+        self.action = action
+    }
+}
+
+extension View {
+    /// A menu on right-click or long-press, built when it opens.
+    ///
+    /// On the Mac, selectable text takes a right-click for its own menu, whose Copy only copies a
+    /// selection, so a message's menu never showed. There the menu is shown from the window's
+    /// right-clicks instead, ahead of the text: the innermost menu under the pointer first, then
+    /// the ones around it, under a Copy for the selected text when there is any.
+    func menu(_ items: @escaping () -> [MenuAction]) -> some View {
+        #if os(macOS)
+        background(MenuRegion(items: items))
+        #else
+        contextMenu {
+            ForEach(items()) { item in
+                Button(item.title, systemImage: item.symbol, role: item.destructive ? .destructive : nil, action: item.action)
+            }
+        }
+        #endif
+    }
+}
+
+/// Copy as Text and Copy as Markdown, for a message written in Markdown.
+enum MessageCopy {
+    static func items(_ markdown: String) -> [MenuAction] {
+        [MenuAction("Copy as Text", symbol: "doc.on.doc") { Pasteboard.string = plainText(markdown) },
+         MenuAction("Copy as Markdown", symbol: "text.document") { Pasteboard.string = markdown }]
+    }
+
+    /// The text as it reads, without Markdown's marks.
+    static func plainText(_ markdown: String) -> String {
+        MarkdownContent(markdown).renderPlainText().trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+}
+
+#if os(macOS)
+/// Where a view's menu applies: its own bounds, out of hit testing so it never takes a click.
+private struct MenuRegion: NSViewRepresentable {
+    let items: () -> [MenuAction]
+
+    func makeNSView(context: Context) -> RegionView {
+        let view = RegionView()
+        view.items = items
+        return view
+    }
+
+    func updateNSView(_ view: RegionView, context: Context) { view.items = items }
+
+    final class RegionView: NSView {
+        var items: () -> [MenuAction] = { [] }
+        override var isFlipped: Bool { true }
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if window == nil { MenuRegions.remove(self) } else { MenuRegions.add(self) }
+        }
+    }
+}
+
+/// Every menu region on screen, and the one watch on right-clicks that shows them.
+@MainActor private enum MenuRegions {
+    private static var regions: [ObjectIdentifier: Weak] = [:]
+    private static var monitor: Any?
+
+    private struct Weak { weak var view: MenuRegion.RegionView? }
+
+    static func add(_ view: MenuRegion.RegionView) {
+        regions[ObjectIdentifier(view)] = Weak(view: view)
+        guard monitor == nil else { return }
+        monitor = NSEvent.addLocalMonitorForEvents(matching: [.rightMouseDown, .leftMouseDown]) { event in
+            let rightClick = event.type == .rightMouseDown || event.modifierFlags.contains(.control)
+            return rightClick && show(for: event) ? nil : event
+        }
+    }
+
+    static func remove(_ view: MenuRegion.RegionView) {
+        regions[ObjectIdentifier(view)] = nil
+        regions = regions.filter { $0.value.view != nil }
+    }
+
+    /// Shows the menus under the click, innermost first. False when there are none.
+    private static func show(for event: NSEvent) -> Bool {
+        let hits = regions.values.compactMap(\.view).filter { view in
+            guard view.window === event.window, !view.isHiddenOrHasHiddenAncestor else { return false }
+            return view.visibleRect.contains(view.convert(event.locationInWindow, from: nil))
+        }
+        .sorted { $0.bounds.width * $0.bounds.height < $1.bounds.width * $1.bounds.height }
+        guard let innermost = hits.first else { return false }
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        if let copy = copySelection() {
+            menu.addItem(copy)
+            menu.addItem(.separator())
+        }
+        for (i, view) in hits.enumerated() {
+            if i > 0 { menu.addItem(.separator()) }
+            for item in view.items() { menu.addItem(MenuItem(item)) }
+        }
+        NSMenu.popUpContextMenu(menu, with: event, for: innermost)
+        return true
+    }
+
+    /// Copy for text selected in the window, as the text's own menu would have offered.
+    private static func copySelection() -> NSMenuItem? {
+        let item = NSMenuItem(title: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "")
+        item.image = NSImage(systemSymbolName: "doc.on.doc", accessibilityDescription: nil)
+        guard let target = NSApp.target(forAction: #selector(NSText.copy(_:)), to: nil, from: item) as AnyObject? else { return nil }
+        if let text = target as? NSTextView, text.selectedRange().length == 0 { return nil }
+        if let validating = target as? NSUserInterfaceValidations, !validating.validateUserInterfaceItem(item) { return nil }
+        item.target = target
+        return item
+    }
+
+    /// A menu item that runs a `MenuAction`.
+    private final class MenuItem: NSMenuItem {
+        private let run: () -> Void
+
+        init(_ item: MenuAction) {
+            run = item.action
+            super.init(title: item.title, action: #selector(runAction), keyEquivalent: "")
+            target = self
+            image = NSImage(systemSymbolName: item.symbol, accessibilityDescription: nil)
+        }
+
+        required init(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+        @objc private func runAction() { run() }
+    }
+}
+#endif

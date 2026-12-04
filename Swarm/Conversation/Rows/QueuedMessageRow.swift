@@ -29,19 +29,20 @@ struct QueuedMessageRow: View {
         }
         .frame(maxWidth: .infinity, alignment: .trailing)
         .contentShape(Rectangle())
-        .contextMenu {
-            CopyButton(text: message.text)
+        .menu {
+            var items = MessageCopy.items(message.text)
             if working {
-                Button("Send Now", systemImage: "arrow.up.circle") {
+                items.append(MenuAction("Send Now", symbol: "arrow.up.circle") {
                     Task { await conversation.sendQueuedNow() }
-                }
+                })
             }
-            Button("Delete", systemImage: "trash", role: .destructive) { delete() }
+            items.append(MenuAction("Delete", symbol: "trash", destructive: true) { delete() })
             if conversation.pending.count > 1 {
-                Button("Delete All Queued", systemImage: "trash", role: .destructive) {
+                items.append(MenuAction("Delete All Queued", symbol: "trash", destructive: true) {
                     Task { await conversation.deleteQueued() }
-                }
+                })
             }
+            return items
         }
         #if os(iOS)
         .swipeToDelete(action: delete)

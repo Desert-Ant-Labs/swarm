@@ -117,31 +117,39 @@ struct ImageStrip: View {
             #if os(iOS)
             .matchedTransitionSource(id: item.id, in: zoom)
             #endif
-            .modifier(ImageMenu(enabled: !imagesUseMessageMenu) { actions(item) })
+            .modifier(ImageMenu(enabled: !imagesUseMessageMenu) { menuActions(item) })
             .accessibilityLabel("Open Image")
     }
 
-    /// Copy the image, or reply with it (marked up first on iPhone and iPad).
+    /// The image's menu, as buttons for the viewer's ••• menu.
     @ViewBuilder private func actions(_ item: MediaItem, dismiss: Bool = false) -> some View {
-        Button("Copy Image", systemImage: "doc.on.doc") {
-            withData(item) { data, ext in Pasteboard.setImage(data, ext: ext) }
+        ForEach(menuActions(item, dismiss: dismiss)) { action in
+            Button(action.title, systemImage: action.symbol, action: action.action)
         }
+    }
+
+    /// Copy the image, or reply with it (marked up first on iPhone and iPad).
+    private func menuActions(_ item: MediaItem, dismiss: Bool = false) -> [MenuAction] {
+        var items = [MenuAction("Copy Image", symbol: "doc.on.doc") {
+            withData(item) { data, ext in Pasteboard.setImage(data, ext: ext) }
+        }]
         if let onReply {
-            Button("Reply with Image", systemImage: "arrowshape.turn.up.left") {
+            items.append(MenuAction("Reply with Image", symbol: "arrowshape.turn.up.left") {
                 withData(item) { data, ext in
                     if dismiss { opened = nil }
                     onReply(data, ext, false)
                 }
-            }
+            })
             #if os(iOS)
-            Button("Mark Up & Reply", systemImage: "pencil.tip.crop.circle") {
+            items.append(MenuAction("Mark Up & Reply", symbol: "pencil.tip.crop.circle") {
                 withData(item) { data, ext in
                     opened = nil
                     onReply(data, ext, true)
                 }
-            }
+            })
             #endif
         }
+        return items
     }
 
     /// The image's bytes: the ones it came with, or the file's from the host.
@@ -496,12 +504,12 @@ enum FileLinks {
 }
 
 /// An image's own menu, or none so the message's menu shows instead.
-private struct ImageMenu<Items: View>: ViewModifier {
+private struct ImageMenu: ViewModifier {
     let enabled: Bool
-    @ViewBuilder let items: () -> Items
+    let items: () -> [MenuAction]
 
     func body(content: Content) -> some View {
-        if enabled { content.contextMenu { items() } } else { content }
+        if enabled { content.menu(items) } else { content }
     }
 }
 

@@ -17,15 +17,16 @@ private struct TableMenu: ViewModifier {
     @Environment(\.colorScheme) private var colorScheme
 
     func body(content view: Content) -> some View {
-        view.contextMenu {
-            if let table = CopiedTable(markdown: content.renderMarkdown()) {
-                Button("Copy Table", systemImage: "tablecells") { Pasteboard.setTable(table) }
-                Button("Copy Table as Image", systemImage: "photo") {
+        view.menu {
+            guard let table = CopiedTable(markdown: content.renderMarkdown()) else { return [] }
+            return [
+                MenuAction("Copy Table", symbol: "tablecells") { Pasteboard.setTable(table) },
+                MenuAction("Copy Table as Image", symbol: "photo") {
                     if let png = TableImage.png(table, textSize: textSize, colorScheme: colorScheme) {
                         Pasteboard.setImage(png, ext: "png")
                     }
-                }
-            }
+                },
+            ]
         }
     }
 }

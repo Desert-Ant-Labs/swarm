@@ -339,18 +339,16 @@ struct ConversationView: View {
         switch block.content {
         case .user(let text, let images):
             UserBubble(text: text, images: images, host: conversation.host)
-                .contextMenu {
-                    CopyButton(text: text)
-                    pinButton(text, id: block.id)
-                }
+                .menu { MessageCopy.items(text) + [pinAction(text, id: block.id)] }
         case .assistant(let text):
             AssistantText(text: text, conversation: conversation)
-                .contextMenu {
-                    CopyButton(text: text)
-                    Button("Quote in Reply", systemImage: "text.quote") {
-                        conversation.replyWith = ReplyMaterial(kind: .quote(text))
-                    }
-                    pinButton(text, id: block.id)
+                .menu {
+                    MessageCopy.items(text) + [
+                        MenuAction("Quote in Reply", symbol: "text.quote") {
+                            conversation.replyWith = ReplyMaterial(kind: .quote(text))
+                        },
+                        pinAction(text, id: block.id),
+                    ]
                 }
         case .tools(let calls):
             let images = ThreadMedia.tools(calls, sent: sent)
@@ -363,17 +361,17 @@ struct ConversationView: View {
             }
         case .answers(let call):
             AnswersRow(questions: call.questions)
-                .contextMenu { CopyButton(text: AnswersRow.text(call.questions)) }
+                .menu { MessageCopy.items(AnswersRow.text(call.questions)) }
         case .event(let text): EventLine(text: text)
         case .summary(let text):
             SummaryRow(text: text)
-                .contextMenu { CopyButton(text: text) }
+                .menu { MessageCopy.items(text) }
         case .skill(let name, let text):
             SummaryRow(text: text, title: "Skill: \(name)", symbol: "book.pages")
-                .contextMenu { CopyButton(text: text) }
+                .menu { MessageCopy.items(text) }
         case .report(let text):
             SummaryRow(text: text, title: "Report from an agent", symbol: "person.2")
-                .contextMenu { CopyButton(text: text) }
+                .menu { MessageCopy.items(text) }
         }
     }
 
@@ -560,16 +558,15 @@ private struct UnreadJump: View {
 
 extension ConversationView {
     /// Pins or unpins the message, with where it came from.
-    @ViewBuilder func pinButton(_ text: String, id: String) -> some View {
+    func pinAction(_ text: String, id: String) -> MenuAction {
         if model.pins.isPinned(message: id) {
-            Button("Unpin", systemImage: "pin.slash") { model.pins.unpin(message: id) }
-        } else {
-            Button("Pin", systemImage: "pin") {
-                let session = conversation.session
-                model.pins.pin(text, source: .init(session: session.name, host: session.host, folder: session.path,
-                                                   conversation: conversation.conversationID, message: id))
-                Haptics.selection()
-            }
+            return MenuAction("Unpin", symbol: "pin.slash") { model.pins.unpin(message: id) }
+        }
+        return MenuAction("Pin", symbol: "pin") {
+            let session = conversation.session
+            model.pins.pin(text, source: .init(session: session.name, host: session.host, folder: session.path,
+                                               conversation: conversation.conversationID, message: id))
+            Haptics.selection()
         }
     }
 }
