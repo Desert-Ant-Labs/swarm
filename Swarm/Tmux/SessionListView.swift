@@ -191,11 +191,12 @@ struct SessionListView: View {
             let numbers = Dictionary(model.visibleSessions.prefix(9).enumerated().map { ($1.id, $0 + 1) },
                                      uniquingKeysWith: { a, _ in a })
             let items = model.sessions.sidebarItems(sessions)
+            let marks = sessions.contains { model.sessions.tags[$0.id] != nil || model.sessions.icons[$0.id] != nil }
             ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
                 switch item {
                 case .session(let s, let group):
                     let last = group != nil && (index + 1 == items.count || items[index + 1].session.map { model.sessions.groups[$0.id] != group } ?? true)
-                    sessionRow(s, numbers: numbers, card: group == nil ? nil : (last ? .bottom : .middle))
+                    sessionRow(s, numbers: numbers, marks: marks, card: group == nil ? nil : (last ? .bottom : .middle))
                 case .group(let name, let members):
                     let collapsed = model.sessions.collapsedGroups.contains(name)
                     SessionGroupHeader(name: name, members: members, collapsed: collapsed) {
@@ -222,13 +223,13 @@ struct SessionListView: View {
         }
     }
 
-    private func sessionRow(_ s: TmuxSession, numbers: [String: Int], card: GroupCardSlice.Piece?) -> some View {
+    private func sessionRow(_ s: TmuxSession, numbers: [String: Int], marks: Bool, card: GroupCardSlice.Piece?) -> some View {
         let selected = model.selectedID == s.id
         return SessionRow(session: s, isOpen: model.terminals.existing(s.id) != nil,
                           isUnread: !selected && model.sessions.isUnread(s), isSelected: selected,
                           tag: model.sessions.tags[s.id], icon: model.sessions.icons[s.id],
                           shortcut: model.commandHeld ? numbers[s.id] : nil,
-                          editTag: { choosingIcon = s })
+                          editTag: { choosingIcon = s }, markColumn: marks)
             .padding(.bottom, card == .bottom ? Space.xs : 0)
             .fixedInk(colorScheme)
             .opacity(model.sessions.hidden.contains(s.id) ? 0.45

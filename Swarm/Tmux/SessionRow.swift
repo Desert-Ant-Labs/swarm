@@ -15,6 +15,9 @@ struct SessionRow: View {
     var shortcut: Int? = nil
     /// Opens the Tag sheet, from the icon or dot.
     var editTag: (() -> Void)? = nil
+    /// Room before the name for the tag's icon or dot, kept on every row while any row has a tag,
+    /// so tagged sessions stand out and the names stay in line.
+    var markColumn = false
     var headlineLines = 4
 
     var body: some View {
@@ -22,33 +25,12 @@ struct SessionRow: View {
         let fresh = isUnread || state == .needsYou || state == .working
         let detail = detailLine(state: state, fresh: fresh)
 
-        HStack(alignment: .top, spacing: Space.m) {
+        HStack(alignment: .firstTextBaseline, spacing: Space.s) {
+            if markColumn { mark.frame(width: Self.markWidth) }
             VStack(alignment: .leading, spacing: Space.xxs + 1) {
                 HStack(alignment: .firstTextBaseline, spacing: Space.s) {
                     SessionName(session: session, isSelected: isSelected)
                         .layoutPriority(1)
-                    if let icon {
-                        Image(systemName: icon)
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(tag.map { AnyShapeStyle($0.color) } ?? AnyShapeStyle(.secondary))
-                            .accessibilityLabel(tag.map { "\($0.label) tag" } ?? "Tag")
-                            .padding(Space.xs)
-                            .contentShape(Rectangle())
-                            .onTapGesture { editTag?() }
-                            .padding(-Space.xs)
-                            .accessibilityAddTraits(.isButton)
-                            .transition(.scale.combined(with: .opacity))
-                    } else if let tag {
-                        NameDot(color: tag.color)
-                            .padding(Space.xs)
-                            .contentShape(Rectangle())
-                            .onTapGesture { editTag?() }
-                            .padding(-Space.xs)
-                            .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4.5 }
-                            .accessibilityLabel("\(tag.label) tag")
-                            .accessibilityAddTraits(.isButton)
-                            .transition(.scale.combined(with: .opacity))
-                    }
 
                     Spacer(minLength: Space.s)
                     Group {
@@ -96,6 +78,26 @@ struct SessionRow: View {
         .accessibilityElement(children: .combine)
     }
 
+    static let markWidth: CGFloat = 20
+
+    /// The tag's icon in its color, or its dot, before the name. Tapping it opens the Tag sheet.
+    @ViewBuilder private var mark: some View {
+        if let icon {
+            Image(systemName: icon)
+                .font(.body.weight(.semibold))
+                .foregroundStyle(tag.map { AnyShapeStyle($0.color) } ?? AnyShapeStyle(.secondary))
+                .accessibilityLabel(tag.map { "\($0.label) tag" } ?? "Tag")
+                .tagButton(editTag)
+        } else if let tag {
+            NameDot(color: tag.color, size: 10)
+                .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 5 }
+                .accessibilityLabel("\(tag.label) tag")
+                .tagButton(editTag)
+        } else {
+            Color.clear.frame(height: 0)
+        }
+    }
+
     /// The line under the name: the question when it needs you, a terminal job's latest
     /// output while it works, or the latest words when unread. Nil for a working agent.
     private func detailLine(state: AgentState, fresh: Bool) -> String? {
@@ -122,5 +124,16 @@ struct SessionRow: View {
         if d < 3600 { return "\(d / 60)m" }
         if d < 86400 { return "\(d / 3600)h" }
         return "\(d / 86400)d"
+    }
+}
+
+private extension View {
+    func tagButton(_ action: (() -> Void)?) -> some View {
+        padding(Space.xs)
+            .contentShape(Rectangle())
+            .onTapGesture { action?() }
+            .padding(-Space.xs)
+            .accessibilityAddTraits(.isButton)
+            .transition(.scale.combined(with: .opacity))
     }
 }
