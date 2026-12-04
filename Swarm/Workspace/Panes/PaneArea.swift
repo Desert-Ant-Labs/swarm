@@ -438,11 +438,17 @@ struct PaneDropTarget: Equatable {
     /// How near an edge, as a share of the pane, a drop splits instead of replacing.
     static let edgeZone: CGFloat = 0.25
 
+    /// A lone pane always splits, since showing the session in its place is what a click in the
+    /// list does: near the top or bottom it stacks, elsewhere it opens on the nearer side.
     static func at(_ point: CGPoint, in frames: PaneLayout.Frames, splits: Bool) -> PaneDropTarget? {
         guard let (id, r) = frames.panes.first(where: { $0.value.contains(point) }).map({ ($0.key, $0.value) }) else { return nil }
         let dx = (point.x - r.minX) / r.width, dy = (point.y - r.minY) / r.height
         let edges: [(Edge, CGFloat)] = [(.leading, dx), (.trailing, 1 - dx), (.top, dy), (.bottom, 1 - dy)]
-        if splits, let (edge, distance) = edges.min(by: { $0.1 < $1.1 }), distance < edgeZone {
+        let alone = frames.panes.count == 1
+        let nearest: (Edge, CGFloat)? = alone && min(dy, 1 - dy) >= edgeZone
+            ? (dx < 0.5 ? .leading : .trailing, 0)
+            : edges.min(by: { $0.1 < $1.1 })
+        if splits, let (edge, distance) = nearest, alone || distance < edgeZone {
             let across = edge == .leading || edge == .trailing
             let fits = across ? r.width / 2 >= PaneLayout.minPaneWidth : r.height / 2 >= PaneLayout.minPaneHeight
             if fits {
