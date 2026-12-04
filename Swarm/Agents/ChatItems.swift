@@ -18,6 +18,8 @@ struct ChatItem: Identifiable, Equatable {
     }
     let id: String
     var kind: Kind
+    /// When the transcript recorded it, for the unread line.
+    var date: Date? = nil
 }
 
 /// A step the agent took: a command, a file read or edited, a search.

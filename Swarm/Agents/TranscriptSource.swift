@@ -80,6 +80,8 @@ protocol TranscriptBuilder: AnyObject {
     /// Reading older history, which must not settle a pending message or replace a
     /// newer plan.
     var readingHistory: Bool { get }
+    /// When the line being read was recorded: the items it makes take this time.
+    func lineDate(_ date: Date?)
     func title(_ title: String)
     /// A user message; settles the pending copy sent from the app.
     func user(_ text: String, images: [Data], id: String)

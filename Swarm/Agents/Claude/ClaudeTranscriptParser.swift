@@ -18,6 +18,7 @@ final class ClaudeTranscriptParser: TranscriptParser {
               let type = d["type"] as? String else { return }
         let uuid = d["uuid"] as? String ?? UUID().uuidString
         lineDate = (d["timestamp"] as? String).flatMap(HostScan.isoDate)
+        c.lineDate(lineDate)
         if let cwd = d["cwd"] as? String, !cwd.isEmpty { c.workingDirectory(cwd) }
         if type == "ai-title", let t = d["aiTitle"] as? String { c.title(t); return }
         if type == "attachment", (d["isSidechain"] as? Bool) != true,

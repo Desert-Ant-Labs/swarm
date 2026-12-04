@@ -47,6 +47,7 @@ enum DemoMode {
         model.sessions.showDemo(sessions)
         // Selected, the session covers the list on iPhone; the list shot asks for the list instead.
         if !DebugFlag.listOpen.isSet { model.selectedID = mainSession }
+        if let t = unreadFrom { marks.readUpTo[mainSession] = t }
         if let split = DebugFlag.demoSplit.value {
             model.split(split == "down" ? .stacked : .sideBySide, showing: split == "empty" ? nil : sessions[1].id)
         }
@@ -157,8 +158,20 @@ enum DemoMode {
                  result: "Your questions have been answered: \"\(checkpoint)\"=\"Account (Recommended)\", \"\(scope)\"=\"Keep marketing light, but match the footer.\". You can now continue with these answers in mind.")
             say("Saving the theme on the account, with a migration for the new column.")
         }
+        // A minute apart, the last just now, so the unread line has times to go by.
+        let start = Date.now.addingTimeInterval(-60 * Double(lines.count))
+        for i in lines.indices {
+            lines[i]["timestamp"] = start.addingTimeInterval(60 * Double(i)).ISO8601Format()
+        }
         return lines.compactMap { try? JSONSerialization.data(withJSONObject: $0) }
             .compactMap { String(data: $0, encoding: .utf8) }.joined(separator: "\n")
+    }
+
+    /// With `SWARM_DEMO_UNREAD`, the main session opens unread from halfway down its messages.
+    static var unreadFrom: Double? {
+        guard DebugFlag.demoUnread.isSet else { return nil }
+        let count = webApp.split(separator: "\n").count
+        return Date.now.addingTimeInterval(-60 * Double(count) / 2).timeIntervalSince1970
     }
 
     private static func short(for name: String) -> String {

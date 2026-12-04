@@ -33,6 +33,9 @@ struct ConversationView: View {
     @State private var findQuery = ""
     @State private var findIndex = 0
     @State private var searchingEarlier = false
+    /// Whether the unread line is on screen, and whether it has been, which retires its jump button.
+    @State private var unreadVisible = false
+    @State private var unreadSeen = false
     @State private var media: ThreadMediaSource
 
     init(conversation: Conversation) {
@@ -59,6 +62,18 @@ struct ConversationView: View {
 
     var body: some View {
         messages
+            .overlay(alignment: .top) {
+                if let unread, !unreadVisible, !unreadSeen, !finding {
+                    UnreadJump(count: unread.count) {
+                        unreadSeen = true
+                        jump(to: unread.id, anchor: UnitPoint(x: 0.5, y: 0.15))
+                    }
+                    .padding(.top, Space.s)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+                }
+            }
+            .animation(Motion.gentle, value: unread == nil || unreadVisible || unreadSeen)
+            .onChange(of: unread?.id) { unreadSeen = false }
             .overlay(alignment: .top) {
                 if finding {
                     let matches = self.matches
@@ -118,6 +133,13 @@ struct ConversationView: View {
                         .padding(.bottom, ChatStyle.space(Space.s))
                 }
                 ForEach(blocks.suffix(shownBlocks)) { block in
+                    if block.id == unread?.id {
+                        UnreadLine()
+                            .onScrollVisibilityChange(threshold: 0.5) { visible in
+                                unreadVisible = visible
+                                if visible { unreadSeen = true }
+                            }
+                    }
                     row(block, sent: sent)
                         .environment(\.threadMedia, media)
                         .environment(\.findWord, found.indices.contains(findIndex) && found[findIndex] == block.id
@@ -382,13 +404,13 @@ struct ConversationView: View {
     }
 
     /// Lays the block out if it's above what's shown, then scrolls it to the middle.
-    private func jump(to id: String) {
+    private func jump(to id: String, anchor: UnitPoint = .center) {
         let blocks = self.blocks
         if let i = blocks.firstIndex(where: { $0.id == id }), blocks.count - i > shownBlocks {
             shownBlocks = blocks.count - i + Self.blockPage / 4
         }
         Task { @MainActor in
-            withAnimation(Motion.gentle) { position.scrollTo(id: id, anchor: .center) }
+            withAnimation(Motion.gentle) { position.scrollTo(id: id, anchor: anchor) }
         }
     }
 
@@ -478,6 +500,60 @@ struct ConversationView: View {
     }
 
     private var blocks: [ChatBlock] { ChatBlock.group(conversation.items) }
+
+    /// The first block that arrived since the session was last read, when it opened unread,
+    /// and how many messages came from there on.
+    private var unread: (id: String, count: Int)? {
+        guard let readTo = model.sessions.marks.readUpTo[conversation.session.id] else { return nil }
+        let blocks = self.blocks
+        // A second's grace: tmux keeps activity in whole seconds.
+        guard let first = blocks.firstIndex(where: { ($0.date?.timeIntervalSince1970 ?? 0) > readTo + 1 }) else { return nil }
+        let count = blocks[first...].filter {
+            switch $0.content { case .user, .assistant: true; default: false }
+        }.count
+        return (blocks[first].id, max(count, 1))
+    }
+}
+
+/// Where the messages that arrived since you last looked begin.
+/// Quiet on purpose: a faint line and a small label, there to find your place, not to call for attention.
+private struct UnreadLine: View {
+    @Environment(\.displayScale) private var scale
+
+    var body: some View {
+        HStack(spacing: ChatStyle.space(Space.s)) {
+            line
+            Text("New")
+                .font(ChatStyle.font(.caption2, weight: .medium))
+                .foregroundStyle(Theme.link.opacity(0.75))
+            line
+        }
+        .padding(.vertical, ChatStyle.space(Space.xxs))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("New messages start here")
+    }
+
+    /// One pixel, at a third of the link color.
+    private var line: some View { Theme.link.opacity(0.35).frame(height: 1 / scale) }
+}
+
+/// Scrolls up to the unread line while it's out of sight.
+private struct UnreadJump: View {
+    let count: Int
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Label(count == 1 ? "1 New Message" : "\(count) New Messages", systemImage: "arrow.up")
+                .font(ChatStyle.font(.subheadline, weight: .semibold))
+                .foregroundStyle(Theme.link)
+                .padding(.horizontal, ChatStyle.space(Space.m))
+                .padding(.vertical, ChatStyle.space(Space.s))
+                .glassEffect(.regular.interactive(), in: .capsule)
+        }
+        .buttonStyle(.plain)
+        .help("Jump to the first unread message")
+    }
 }
 
 // MARK: - Rows

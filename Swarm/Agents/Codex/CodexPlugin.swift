@@ -160,6 +160,7 @@ struct CodexTranscripts: TranscriptSource {
 final class CodexTranscriptParser: TranscriptParser {
     func ingest(_ line: Data, into c: TranscriptBuilder) {
         guard let d = try? JSONSerialization.jsonObject(with: line) as? [String: Any] else { return }
+        c.lineDate((d["timestamp"] as? String).flatMap(HostScan.isoDate))
         if d["type"] as? String == "session_meta" || d["type"] as? String == "turn_context", let p = d["payload"] as? [String: Any] {
             if let cwd = p["cwd"] as? String { c.workingDirectory(cwd) }
             if d["type"] as? String == "turn_context" {

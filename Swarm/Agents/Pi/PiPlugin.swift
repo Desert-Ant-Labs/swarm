@@ -116,6 +116,7 @@ struct PiTranscripts: TranscriptSource {
 final class PiTranscriptParser: TranscriptParser {
     func ingest(_ line: Data, into c: TranscriptBuilder) {
         guard let d = try? JSONSerialization.jsonObject(with: line) as? [String: Any] else { return }
+        c.lineDate((d["timestamp"] as? String).flatMap(HostScan.isoDate))
         switch d["type"] as? String {
         case "session":
             if let cwd = d["cwd"] as? String { c.workingDirectory(cwd) }

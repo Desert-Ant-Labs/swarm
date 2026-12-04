@@ -190,6 +190,8 @@ final class Conversation: TranscriptBuilder {
     private(set) var hasEarlier = false
     private(set) var loadingEarlier = false
     @ObservationIgnored private(set) var readingHistory = false
+    /// When the transcript line being read was recorded.
+    @ObservationIgnored private var readingDate: Date?
 
     init?(host: Host, session: TmuxSession) {
         guard let agent = session.agent, let source = agent.transcripts else { return nil }
@@ -387,16 +389,18 @@ final class Conversation: TranscriptBuilder {
 
     func title(_ title: String) { self.title = title }
 
+    func lineDate(_ date: Date?) { readingDate = date }
+
     func user(_ text: String, images: [Data], id: String) {
-        items.append(ChatItem(id: id, kind: .user(text, images: images)))
+        items.append(ChatItem(id: id, kind: .user(text, images: images), date: readingDate))
         if !readingHistory, !text.isEmpty { settlePending(with: text) }
     }
 
-    func assistant(_ text: String, id: String) { items.append(ChatItem(id: id, kind: .assistant(text))) }
+    func assistant(_ text: String, id: String) { items.append(ChatItem(id: id, kind: .assistant(text), date: readingDate)) }
 
     func tool(_ call: ToolCall, id: String) {
         toolIndex[call.id] = items.count
-        items.append(ChatItem(id: id, kind: .tool(call)))
+        items.append(ChatItem(id: id, kind: .tool(call), date: readingDate))
     }
 
     /// Joins a result to its call. A message sent while the agent asked a question
@@ -416,10 +420,10 @@ final class Conversation: TranscriptBuilder {
         items[index].kind = .tool(call)
     }
 
-    func event(_ text: String, id: String) { items.append(ChatItem(id: id, kind: .event(text))) }
-    func summary(_ text: String, id: String) { items.append(ChatItem(id: id, kind: .summary(text))) }
-    func skill(_ name: String, _ body: String, id: String) { items.append(ChatItem(id: id, kind: .skill(name, body))) }
-    func report(_ text: String, id: String) { items.append(ChatItem(id: id, kind: .report(text))) }
+    func event(_ text: String, id: String) { items.append(ChatItem(id: id, kind: .event(text), date: readingDate)) }
+    func summary(_ text: String, id: String) { items.append(ChatItem(id: id, kind: .summary(text), date: readingDate)) }
+    func skill(_ name: String, _ body: String, id: String) { items.append(ChatItem(id: id, kind: .skill(name, body), date: readingDate)) }
+    func report(_ text: String, id: String) { items.append(ChatItem(id: id, kind: .report(text), date: readingDate)) }
 
 
     func plan(_ todos: [Todo]) {

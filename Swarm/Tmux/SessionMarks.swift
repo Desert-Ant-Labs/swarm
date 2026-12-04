@@ -83,11 +83,16 @@ final class SessionMarks {
         return s.activity
     }
 
+    /// Where each unread session was read up to when it was opened, for the unread line in
+    /// its conversation, until it's left. Not saved: the line is for this visit.
+    var readUpTo: [String: Double] = [:]
+
     /// Marks a session read and shares the change.
     func markSeen(_ s: TmuxSession) {
         let id = s.id
         let t = s.activity.timeIntervalSince1970
         let screen = HostScan.screenHash(s)
+        if readUpTo[id] == nil, isUnread(s), let before = seenActivity[id] { readUpTo[id] = before }
         if (seenActivity[id] ?? 0) < t || seenScreenHash[id] != screen {
             seenActivity[id] = max(seenActivity[id] ?? 0, t)
             seenScreenHash[id] = screen

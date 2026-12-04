@@ -35,6 +35,8 @@ enum DebugFlag: String, CaseIterable {
     case demoQuestions = "SWARM_DEMO_QUESTIONS"
     /// Demo mode: the main session split with another, side by side; "down" stacks them, "empty" leaves the new pane empty.
     case demoSplit = "SWARM_DEMO_SPLIT"
+    /// The demo's main session opens with the unread line halfway down.
+    case demoUnread = "SWARM_DEMO_UNREAD"
     /// Turns an iPad to landscape at launch, for screenshots.
     case landscape = "SWARM_LANDSCAPE"
     case showLoader = "SWARM_SHOW_LOADER"
