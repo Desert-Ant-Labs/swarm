@@ -146,7 +146,7 @@ struct RootView: View {
         .toolbar(removing: .sidebarToggle)
         #endif
         .inspector(isPresented: inspectorShown) {
-            if let id = openFiles {
+            if let id = openFiles ?? closingPanel {
                 panel(id)
                     #if os(macOS)
                     .frame(minWidth: ColumnLayout.panelMinWidth, idealWidth: ColumnLayout.panelIdealWidth, maxWidth: .infinity, maxHeight: .infinity)
@@ -158,6 +158,7 @@ struct RootView: View {
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { windowWidth = $0 }
         .onChange(of: openFiles) { old, new in
+            closingPanel = new == nil ? old : nil
             panelOpenWidth = PanelWidth.saved(for: new)
             #if os(macOS)
             guard old != nil, new != nil, old != new else { return }
@@ -186,6 +187,9 @@ struct RootView: View {
     }
 
     @State private var windowWidth: CGFloat = 0
+    /// The panel just closed, still drawn while its column slides away. Dragged shut, the column
+    /// otherwise lost its content mid-collapse and sometimes stopped there as an empty strip.
+    @State private var closingPanel: String?
     /// The saved panel width, read only on open or session change so the column never chases its own size.
     @State private var panelOpenWidth: CGFloat = PanelWidth.saved(for: nil)
     /// Closes the panel briefly when switching sessions, since the column only takes its width as it opens.
