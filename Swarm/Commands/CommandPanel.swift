@@ -91,17 +91,32 @@ struct CommandPanel: View {
         .contentShape(Rectangle())
     }
 
-    /// Titles that start with what's typed, then any title or subtitle that contains it.
+    /// Titles that start with what's typed, then any title or subtitle that contains it. With nothing
+    /// typed, the three sessions active most recently come first, then everything else as listed.
     private var matches: [Command] {
         let all = commands
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()
-        guard !q.isEmpty else { return all }
+        guard !q.isEmpty else {
+            let recent = recentSessions.map(goTo)
+            let ids = Set(recent.map(\.id))
+            return recent + all.filter { !ids.contains($0.id) }
+        }
         let starts = all.filter { $0.title.lowercased().hasPrefix(q) }
         let rest = all.filter { c in
             !c.title.lowercased().hasPrefix(q)
                 && (c.title.lowercased().contains(q) || (c.subtitle?.lowercased().contains(q) ?? false))
         }
         return starts + rest
+    }
+
+    /// The sessions other than this one with the latest activity, newest first.
+    private var recentSessions: [TmuxSession] {
+        Array(model.visibleSessions.filter { $0.id != model.selectedID }.sorted { $0.activity > $1.activity }.prefix(3))
+    }
+
+    private func goTo(_ s: TmuxSession) -> Command {
+        Command(id: "go-\(s.id)", title: s.name, subtitle: [s.hostLabel, s.agent?.command].compactMap { $0 }.joined(separator: " · "),
+                symbol: "rectangle.stack") { model.selectedID = s.id }
     }
 
     private var commands: [Command] {
@@ -128,8 +143,7 @@ struct CommandPanel: View {
                                 symbol: "apple.terminal") { model.selectedID = shell.id })
         }
         for s in model.visibleSessions where s.id != model.selectedID {
-            list.append(Command(id: "go-\(s.id)", title: s.name, subtitle: [s.hostLabel, s.agent?.command].compactMap { $0 }.joined(separator: " · "),
-                                symbol: "rectangle.stack") { model.selectedID = s.id })
+            list.append(goTo(s))
         }
         for option in Appearance.allCases where option != appearance {
             let (title, symbol) = switch option {
