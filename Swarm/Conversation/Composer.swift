@@ -78,12 +78,12 @@ struct Composer: View {
                 Button { complete(command) } label: {
                     HStack(alignment: .firstTextBaseline, spacing: Space.m) {
                         Text("/" + command.name)
-                            .font(.system(size: ChatStyle.bodySize - 2, weight: .semibold))
+                            .font(ChatStyle.font(15, weight: .semibold))
                             .foregroundStyle(.primary)
                             .lineLimit(1)
                             .layoutPriority(1)
                         Text(command.detail)
-                            .font(.system(size: ChatStyle.bodySize - 3))
+                            .font(ChatStyle.font(14))
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                         Spacer(minLength: 0)
@@ -105,7 +105,7 @@ struct Composer: View {
     /// Return makes a new line; the button or Command-Return sends.
     private var field: some View {
         ComposerTextView(text: $draft, focused: $focused, placeholder: placeholder,
-                         font: .systemFont(ofSize: ChatStyle.bodySize - 1),
+                         font: .systemFont(ofSize: ChatStyle.draftSize),
                          onPasteImage: { image in add(image) },
                          onSubmit: { if canSend { send() } },
                          suggestion: suggestion,
@@ -209,9 +209,9 @@ struct Composer: View {
             if worthExpanding {
                 Button { showsExpandedEditor = true } label: {
                     Image(systemName: "arrow.up.left.and.arrow.down.right")
-                        .font(.system(size: ChatStyle.size(12), weight: .semibold))
+                        .font(ChatStyle.font(12, weight: .semibold))
                         .foregroundStyle(.secondary)
-                        .frame(width: 30, height: 30)
+                        .frame(width: ChatStyle.size(30), height: ChatStyle.size(30))
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -334,8 +334,8 @@ struct Composer: View {
                             attachments.removeAll { $0.id == item.id }
                         } label: {
                             Image(systemName: "xmark")
-                                .font(.system(size: ChatStyle.size(10), weight: .bold))
-                                .frame(width: 20, height: 20)
+                                .font(ChatStyle.font(10, weight: .bold))
+                                .frame(width: ChatStyle.size(20), height: ChatStyle.size(20))
                                 .background(.regularMaterial, in: Circle())
                         }
                         .buttonStyle(.plain)
@@ -463,7 +463,7 @@ struct Composer: View {
             if uploading {
                 ProgressView().controlSize(.small)
             } else {
-                Image(systemName: "plus").font(.system(size: ChatStyle.size(19), weight: .regular))
+                Image(systemName: "plus").font(ChatStyle.font(19, weight: .regular))
             }
         }
         .frame(width: control, height: control)
@@ -475,7 +475,7 @@ struct Composer: View {
             ZStack {
                 Circle().fill(canSend ? Theme.send : Theme.fill)
                 Image(systemName: "arrow.up")
-                    .font(.system(size: ChatStyle.size(18), weight: .semibold))
+                    .font(ChatStyle.font(18, weight: .semibold))
                     .foregroundStyle(canSend ? Theme.onAccent : Color.secondary.opacity(0.55))
             }
             .frame(width: control, height: control)
@@ -497,7 +497,7 @@ struct Composer: View {
                 Circle().fill(Theme.send)
                 RoundedRectangle.rounded(2.5)
                     .fill(Theme.onAccent)
-                    .frame(width: 13, height: 13)
+                    .frame(width: ChatStyle.size(13), height: ChatStyle.size(13))
             }
             .frame(width: control, height: control)
             .contentShape(Circle())
@@ -616,7 +616,7 @@ private struct ExpandedEditor<Attach: View, Attachments: View>: View {
             VStack(alignment: .leading, spacing: 0) {
                 attachments()
                 ComposerTextView(text: $draft, focused: $focused, placeholder: placeholder,
-                                 font: .systemFont(ofSize: ChatStyle.bodySize),
+                                 font: .systemFont(ofSize: ChatStyle.draftSize),
                                  fillsHeight: true, onPasteImage: onPasteImage,
                                  onSubmit: { if canSend { onSend(); dismiss() } })
                     .padding(.horizontal, Space.gutter)

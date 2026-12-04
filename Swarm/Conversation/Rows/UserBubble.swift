@@ -21,7 +21,7 @@ struct UserBubble: View {
                     .background(Theme.surface, in: .rounded(ChatStyle.bubbleRadius - ChatStyle.space(Space.xs)))
             }
         }
-        .frame(maxWidth: Size.userBubbleMaxWidth, alignment: .trailing)
+        .frame(maxWidth: ChatStyle.space(Size.userBubbleMaxWidth), alignment: .trailing)
         .padding(.leading, ChatStyle.space(Space.xxl))
         .frame(maxWidth: .infinity, alignment: .trailing)
         .padding(.vertical, ChatStyle.space(Space.xs))

@@ -10,8 +10,9 @@ struct MessageBody: View {
     @Environment(\.textSelectable) private var selectable
 
     private func words(_ t: String) -> some View {
+        // A step under replies, so the bubble stays compact.
         InlineMarkdown(FileLinks.linkify(t))
-            .font(.system(size: ChatStyle.userSize))
+            .font(ChatStyle.font(15))
             .lineSpacing(ChatStyle.space(Space.xxs))
     }
 
@@ -363,7 +364,7 @@ private struct PastedCard: View {
             } label: {
                 HStack(spacing: ChatStyle.space(Space.xs) + ChatStyle.space(Space.xxs)) {
                     Image(systemName: "doc.on.clipboard")
-                        .font(.system(size: ChatStyle.size(11), weight: .medium))
+                        .font(ChatStyle.font(11, weight: .medium))
                     Text("Pasted · \(lines.count) \(lines.count == 1 ? "line" : "lines")")
                         .fontWeight(.medium)
                         .layoutPriority(1)
@@ -373,10 +374,10 @@ private struct PastedCard: View {
                             .lineLimit(1)
                     }
                     Image(systemName: "chevron.down")
-                        .font(.system(size: ChatStyle.size(9), weight: .semibold))
+                        .font(ChatStyle.font(9, weight: .semibold))
                         .rotationEffect(.degrees(open ? 180 : 0))
                 }
-                .font(.system(size: ChatStyle.userSize - 2))
+                .font(ChatStyle.font(13))
                 .foregroundStyle(.secondary)
                 .contentShape(Rectangle())
             }
@@ -384,7 +385,7 @@ private struct PastedCard: View {
 
             if open {
                 Text(lines.count > Self.shownLines ? lines.prefix(Self.shownLines).joined(separator: "\n") : content)
-                    .font(.system(size: ChatStyle.userSize - 1))
+                    .font(ChatStyle.font(14))
                     .foregroundStyle(.primary.opacity(0.85))
                     .lineSpacing(ChatStyle.space(Space.xxs))
                     .textSelection(.enabled).selectableTextTint()
@@ -397,7 +398,7 @@ private struct PastedCard: View {
                 if lines.count > Self.shownLines {
                     Button("Copy All \(lines.count) Lines", systemImage: "doc.on.doc") { Pasteboard.string = content }
                         .buttonStyle(.plain)
-                        .font(.system(size: ChatStyle.userSize - 2, weight: .medium))
+                        .font(ChatStyle.font(13, weight: .medium))
                         .foregroundStyle(.secondary)
                         .padding(.leading, ChatStyle.space(Space.sm))
                 }

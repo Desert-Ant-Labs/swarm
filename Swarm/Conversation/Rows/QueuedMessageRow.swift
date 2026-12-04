@@ -79,9 +79,9 @@ private struct SwipeToDelete: ViewModifier {
             .offset(x: offset)
             .background(alignment: .trailing) {
                 Image(systemName: "trash.fill")
-                    .font(.system(size: 17, weight: .semibold))
+                    .font(ChatStyle.font(17, weight: .semibold))
                     .foregroundStyle(Theme.onDestructive)
-                    .frame(width: 44, height: 44)
+                    .frame(width: ChatStyle.control, height: ChatStyle.control)
                     .background(Theme.destructive, in: Circle())
                     .scaleEffect(min(1, -offset / Self.threshold))
                     .opacity(offset < -12 ? 1 : 0)

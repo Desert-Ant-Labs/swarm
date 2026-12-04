@@ -13,8 +13,8 @@ struct StepsRow: View {
             } label: {
                 HStack(spacing: ChatStyle.space(Space.s)) {
                     Image(systemName: calls.count == 1 ? calls[0].symbol : "list.bullet")
-                        .font(.system(size: ChatStyle.size(12.5), weight: .regular))
-                        .frame(width: Size.stepIcon)
+                        .font(ChatStyle.font(12.5, weight: .regular))
+                        .frame(width: ChatStyle.size(Size.stepIcon))
                     Text(Self.describe(calls))
                         .lineLimit(1)
                     if calls.contains(where: \.isError) {
@@ -27,7 +27,7 @@ struct StepsRow: View {
                         .rotationEffect(.degrees(open ? 90 : 0))
                     Spacer(minLength: 0)
                 }
-                .font(.system(size: ChatStyle.bodySize - 3))
+                .font(ChatStyle.font(14))
                 .foregroundStyle(.secondary)
                 .contentShape(Rectangle())
             }
@@ -99,7 +99,7 @@ private struct StepDetail: View {
                 withAnimation(Motion.quick) { expanded.toggle() }
             } label: {
                 HStack(alignment: .firstTextBaseline, spacing: ChatStyle.space(Space.s)) {
-                    Image(systemName: call.symbol).frame(width: Size.stepIcon)
+                    Image(systemName: call.symbol).frame(width: ChatStyle.size(Size.stepIcon))
                     Text(call.summary).lineLimit(open ? nil : 1)
                     if !call.edits.isEmpty {
                         let n = DiffView.counts(call.edits)
@@ -124,7 +124,7 @@ private struct StepDetail: View {
                         if call.detailIsProse {
                             StepProse(text: call.detail)
                         } else {
-                            Text(call.detail).mono(ChatStyle.zoomed(12)).textSelection(.enabled).selectableTextTint()
+                            Text(call.detail).mono(ChatStyle.codeSize(12)).textSelection(.enabled).selectableTextTint()
                         }
                     }
                     if !call.edits.isEmpty {
@@ -134,7 +134,7 @@ private struct StepDetail: View {
                         if call.resultIsProse {
                             StepProse(text: result)
                         } else {
-                            Text(result).mono(ChatStyle.zoomed(11.5)).foregroundStyle(.secondary).lineLimit(16).textSelection(.enabled).selectableTextTint()
+                            Text(result).mono(ChatStyle.codeSize(11.5)).foregroundStyle(.secondary).lineLimit(16).textSelection(.enabled).selectableTextTint()
                         }
                     }
                 }
@@ -152,7 +152,7 @@ private struct StepProse: View {
     var body: some View {
         Markdown(text)
             .markdownTheme(.chat)
-            .markdownTextStyle { FontSize(ChatStyle.bodySize - 2) }
+            .markdownTextStyle { FontSize(ChatStyle.size(15)) }
             .textSelection(.enabled).selectableTextTint()
     }
 }

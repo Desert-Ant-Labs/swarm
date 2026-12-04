@@ -270,7 +270,7 @@ struct ConversationView: View {
                         withAnimation(Motion.gentle) { position.scrollTo(edge: .bottom) }
                     } label: {
                         Image(systemName: "arrow.down")
-                            .font(.system(size: ChatStyle.size(17), weight: .semibold))
+                            .font(ChatStyle.font(17, weight: .semibold))
                             .foregroundStyle(.primary)
                             .frame(width: ChatStyle.control, height: ChatStyle.control)
                             .background(Theme.elevated, in: Circle())

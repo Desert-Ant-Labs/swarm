@@ -3,40 +3,46 @@ import SwiftUI
 /// The conversation's look on top of the shared tokens: large continuous radii, soft shadows, no hard lines.
 @MainActor
 enum ChatStyle {
-    /// Scale for conversation sizes: a size down on the Mac, read at desk distance with a pointer.
-    /// Times the text zoom, so reading this in a view's body redraws it when the zoom changes.
+    /// One scale for the whole conversation. Sizes are written in iPhone points: on the Mac, read at
+    /// desk distance with a pointer, everything is the same proportion a size down (17 becomes 14).
+    /// Times the text zoom, so reading a size in a view's body redraws it when the zoom changes.
     #if os(macOS)
     static var scale: CGFloat { 14.0 / 17.0 * TextZoom.shared.factor }
     #else
     static var scale: CGFloat { TextZoom.shared.factor }
     #endif
+
+    /// A text size, or the frame of something sized with text such as an icon or a key, from iPhone points.
     static func size(_ points: CGFloat) -> CGFloat { (points * scale * 2).rounded() / 2 }
 
-    /// Spacing in the conversation, times the text zoom so gaps grow with the text.
+    /// Spacing and widths in the conversation, times the text zoom so they grow with the text.
     static func space(_ points: CGFloat) -> CGFloat { (points * TextZoom.shared.factor).rounded() }
 
-    /// A size already chosen for this platform, times the text zoom.
-    static func zoomed(_ points: CGFloat) -> CGFloat { (points * TextZoom.shared.factor * 2).rounded() / 2 }
+    /// Monospaced code, the same size on both platforms (it reads small at the Mac's scale), times the zoom.
+    static func codeSize(_ points: CGFloat) -> CGFloat { (points * TextZoom.shared.factor * 2).rounded() / 2 }
 
-    /// A text style at its platform size times the text zoom: system text styles don't
-    /// follow the zoom on the Mac, so the conversation uses these instead.
+    // MARK: Text, in iPhone points
+    //
+    // Replies 17; what you type 16; your messages and card text 15; steps, summaries and
+    // to-dos 14; labels 13; captions 12 and 11. Code goes by `codeSize` instead.
+
+    /// The agent's replies, for the Markdown theme.
+    static var bodySize: CGFloat { size(17) }
+    /// What you type in the composer, for its text view.
+    static var draftSize: CGFloat { size(16) }
+
+    /// The system font at an iPhone point size, on the conversation's scale.
+    static func font(_ points: CGFloat, weight: Font.Weight = .regular, design: Font.Design = .default) -> Font {
+        .system(size: size(points), weight: weight, design: design)
+    }
+
+    /// A text style at its iPhone size, on the conversation's scale. System text styles don't follow
+    /// the zoom, and on the Mac aren't the same proportion of the body, so the conversation uses these.
     static func font(_ style: Font.TextStyle, weight: Font.Weight? = nil) -> Font {
-        .system(size: zoomed(points(style)), weight: weight ?? (style == .headline ? .semibold : .regular))
+        font(points(style), weight: weight ?? (style == .headline ? .semibold : .regular))
     }
 
     private static func points(_ style: Font.TextStyle) -> CGFloat {
-        #if os(macOS)
-        switch style {
-        case .largeTitle: 26
-        case .title: 22
-        case .title2: 17
-        case .title3: 15
-        case .headline, .body: 13
-        case .callout: 12
-        case .subheadline: 11
-        default: 10
-        }
-        #else
         switch style {
         case .largeTitle: 34
         case .title: 28
@@ -49,13 +55,8 @@ enum ChatStyle {
         case .caption: 12
         default: 11
         }
-        #endif
     }
 
-    /// Reply text size: 17 on a phone, 14 on the Mac, before zoom.
-    static var bodySize: CGFloat { size(17) }
-    /// Your own messages, a step under replies so the bubble stays compact.
-    static var userSize: CGFloat { size(15) }
     /// Round controls in the composer and the scroll-to-bottom button.
     static var control: CGFloat { size(44) }
     static let cardRadius: CGFloat = Radius.field + Space.xs

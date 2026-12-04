@@ -74,7 +74,7 @@ struct DiffView: View {
                         }
                         if lines.count > maxLines {
                             Text("\(lines.count - maxLines) more lines")
-                                .mono(ChatStyle.zoomed(11)).foregroundStyle(.tertiary)
+                                .mono(ChatStyle.codeSize(11)).foregroundStyle(.tertiary)
                                 .padding(.horizontal, Space.s).padding(.vertical, Space.xs)
                         }
                     }
@@ -90,7 +90,7 @@ struct DiffView: View {
         switch line.kind {
         case .fold:
             Text("⋯ " + line.text)
-                .mono(ChatStyle.zoomed(11))
+                .mono(ChatStyle.codeSize(11))
                 .foregroundStyle(.tertiary)
                 .padding(.horizontal, Space.s)
                 .padding(.vertical, Space.xxs)
@@ -102,7 +102,7 @@ struct DiffView: View {
                     .frame(width: 10)
                 Text(CodeHighlighter.attributed(line.text.isEmpty ? " " : line.text, language: lang))
             }
-            .mono(ChatStyle.zoomed(11.5))
+            .mono(ChatStyle.codeSize(11.5))
             .padding(.horizontal, Space.s)
             .padding(.vertical, 1)
             .frame(maxWidth: .infinity, alignment: .leading)

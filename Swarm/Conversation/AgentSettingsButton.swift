@@ -26,7 +26,7 @@ struct AgentSettingsButton: View {
                 if let model = conversation.modelName { Text(model).foregroundStyle(.secondary) }
                 if let effort = conversation.effortName { Text(effort).foregroundStyle(.tertiary) }
             }
-            .font(.system(size: ChatStyle.size(13)))
+            .font(ChatStyle.font(13))
             .padding(.vertical, Space.xs)
             .contentShape(Rectangle())
     }

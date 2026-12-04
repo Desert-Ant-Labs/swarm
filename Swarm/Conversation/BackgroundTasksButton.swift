@@ -31,7 +31,7 @@ struct BackgroundTasksButton: View {
                     }
                 }
             }
-            .mono(ChatStyle.zoomed(11.5))
+            .mono(ChatStyle.codeSize(11.5))
             .foregroundStyle(.secondary)
             .padding(.horizontal, Space.s)
             .padding(.vertical, Space.xs)

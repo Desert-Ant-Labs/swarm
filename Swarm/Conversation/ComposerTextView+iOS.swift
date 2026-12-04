@@ -63,12 +63,18 @@ struct ComposerTextView: UIViewRepresentable {
         view.onSubmit = onSubmit
         view.suggestion = suggestion
         view.completion = completion
+        // The text size changed: restyle what's typed, and the placeholder.
+        let resized = view.font != font
+        if resized {
+            view.font = font
+            view.placeholder.font = font
+        }
         if view.text != text {
             view.text = text
             view.updatePlaceholder()
             highlight(view)
             context.coordinator.marks = marks
-        } else if context.coordinator.marks != marks {
+        } else if context.coordinator.marks != marks || resized {
             context.coordinator.marks = marks
             highlight(view)
         }

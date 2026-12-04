@@ -12,7 +12,7 @@ struct WaitingCard: View {
                 .font(ChatStyle.font(.subheadline, weight: .semibold))
                 .foregroundStyle(Theme.attention)
             Text(lines.joined(separator: "\n"))
-                .mono(ChatStyle.zoomed(12))
+                .mono(ChatStyle.codeSize(12))
                 .foregroundStyle(.secondary)
                 .lineLimit(10)
                 .frame(maxWidth: .infinity, alignment: .leading)

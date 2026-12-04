@@ -18,7 +18,7 @@ struct UsageLine: View {
             }
             Button { showing = true } label: {
                 UsageRing(percent: usage.tightest?.percent ?? usage.contextPercent ?? 0)
-                    .frame(width: 14, height: 14)
+                    .frame(width: ChatStyle.size(14), height: ChatStyle.size(14))
                     .padding(Space.xs)
                     .contentShape(Rectangle())
             }
@@ -29,7 +29,7 @@ struct UsageLine: View {
                     .presentationCompactAdaptation(.popover)
             }
         }
-        .font(.system(size: ChatStyle.size(13)))
+        .font(ChatStyle.font(13))
         .frame(maxWidth: .infinity, alignment: .trailing)
         .padding(.horizontal, Space.s)
     }

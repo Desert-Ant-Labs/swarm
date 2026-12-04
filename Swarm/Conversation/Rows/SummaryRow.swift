@@ -15,8 +15,8 @@ struct SummaryRow: View {
             } label: {
                 HStack(spacing: ChatStyle.space(Space.s)) {
                     Image(systemName: symbol)
-                        .font(.system(size: ChatStyle.size(12.5), weight: .regular))
-                        .frame(width: Size.stepIcon)
+                        .font(ChatStyle.font(12.5, weight: .regular))
+                        .frame(width: ChatStyle.size(Size.stepIcon))
                     Text(title)
                         .lineLimit(1)
                     Image(systemName: "chevron.right")
@@ -24,7 +24,7 @@ struct SummaryRow: View {
                         .rotationEffect(.degrees(open ? 90 : 0))
                     Spacer(minLength: 0)
                 }
-                .font(.system(size: ChatStyle.bodySize - 3))
+                .font(ChatStyle.font(14))
                 .foregroundStyle(.secondary)
                 .contentShape(Rectangle())
             }

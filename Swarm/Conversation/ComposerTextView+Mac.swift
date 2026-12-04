@@ -94,8 +94,10 @@ struct ComposerTextView: NSViewRepresentable {
         view.onSubmit = onSubmit
         view.suggestion = suggestion
         view.completion = completion
-        if view.font != font { view.font = font }
-        if view.string != text || context.coordinator.dark != Self.isDark || context.coordinator.marks != marks {
+        // The text size changed: restyle what's typed, and the placeholder it draws in the view's font.
+        let resized = view.font != font
+        if resized { view.font = font }
+        if view.string != text || resized || context.coordinator.dark != Self.isDark || context.coordinator.marks != marks {
             context.coordinator.dark = Self.isDark
             context.coordinator.marks = marks
             if view.string != text { view.string = text }

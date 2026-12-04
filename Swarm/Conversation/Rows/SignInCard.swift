@@ -18,7 +18,7 @@ struct SignInCard: View {
                 .fixedSize(horizontal: false, vertical: true)
             if let one = signIn.code {
                 Text(one)
-                    .mono(ChatStyle.zoomed(20))
+                    .mono(ChatStyle.codeSize(20))
                     .fontWeight(.semibold)
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, ChatStyle.space(Space.s))
@@ -32,7 +32,7 @@ struct SignInCard: View {
                 HStack(spacing: ChatStyle.space(Space.s)) {
                     TextField("Paste the code", text: $code)
                         .textFieldStyle(.plain)
-                        .mono(ChatStyle.zoomed(14))
+                        .mono(ChatStyle.codeSize(14))
                         .autocorrectionDisabled()
                         #if os(iOS)
                         .textInputAutocapitalization(.never)

@@ -15,7 +15,7 @@ struct TodoStrip: View {
             } label: {
                 HStack(spacing: ChatStyle.space(Space.s)) {
                     ProgressRing(fraction: todos.isEmpty ? 0 : Double(done) / Double(todos.count))
-                        .frame(width: 14, height: 14)
+                        .frame(width: ChatStyle.size(14), height: ChatStyle.size(14))
                     Text("\(done) of \(todos.count)")
                         .monospacedDigit()
                         .foregroundStyle(.secondary)
@@ -30,7 +30,7 @@ struct TodoStrip: View {
                         .foregroundStyle(.tertiary)
                         .rotationEffect(.degrees(open ? 180 : 0))
                 }
-                .font(.system(size: ChatStyle.bodySize - 3))
+                .font(ChatStyle.font(14))
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -48,7 +48,7 @@ struct TodoStrip: View {
                                 .foregroundStyle(todo.status == .completed ? .secondary : .primary)
                                 .fontWeight(todo.status == .inProgress ? .medium : .regular)
                         }
-                        .font(.system(size: ChatStyle.bodySize - 2))
+                        .font(ChatStyle.font(15))
                     }
                 }
                 .transition(.opacity.combined(with: .move(edge: .bottom)))

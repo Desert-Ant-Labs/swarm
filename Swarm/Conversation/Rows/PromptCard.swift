@@ -53,7 +53,7 @@ struct PromptCard: View {
             }
             if prompt.answers.isEmpty {
                 InlineMarkdown(prompt.question)
-                    .font(.system(size: ChatStyle.bodySize))
+                    .font(ChatStyle.font(17))
                     .lineSpacing(ChatStyle.space(Space.xxs))
                     .fixedSize(horizontal: false, vertical: true)
                     .textSelection(.enabled).selectableTextTint()
@@ -95,19 +95,19 @@ struct PromptCard: View {
         // Centered: a vertical text field's baseline doesn't line up with the key's.
         HStack(alignment: .center, spacing: ChatStyle.space(Space.m)) {
             Text(option.key)
-                .font(.system(size: ChatStyle.size(13), weight: .semibold, design: .rounded))
+                .font(ChatStyle.font(13, weight: .semibold, design: .rounded))
                 .foregroundStyle(.secondary)
-                .frame(width: 22, height: 22)
+                .frame(width: ChatStyle.size(22), height: ChatStyle.size(22))
                 .background(Theme.fill, in: Circle())
             TextField("Type something", text: $draft, axis: .vertical)
-                .font(.system(size: ChatStyle.size(16), weight: .medium))
+                .font(ChatStyle.font(16, weight: .medium))
                 .textFieldStyle(.plain)
                 .focused($fieldFocused)
                 .onSubmit(submit)
             if !draft.trimmingCharacters(in: .whitespaces).isEmpty {
                 Button("Send", systemImage: "arrow.up.circle.fill", action: submit)
                     .labelStyle(.iconOnly)
-                    .font(.system(size: ChatStyle.size(20)))
+                    .font(ChatStyle.font(20))
                     .foregroundStyle(Theme.accent)
                     .buttonStyle(.plain)
             }
@@ -137,14 +137,14 @@ struct PromptCard: View {
     private var review: some View {
         VStack(alignment: .leading, spacing: ChatStyle.space(Space.m)) {
             Text(prompt.question)
-                .font(.system(size: ChatStyle.bodySize, weight: .semibold))
+                .font(ChatStyle.font(17, weight: .semibold))
             ForEach(Array(prompt.answers.enumerated()), id: \.offset) { _, item in
                 VStack(alignment: .leading, spacing: ChatStyle.space(Space.xxs)) {
                     InlineMarkdown(item.question)
                         .font(ChatStyle.font(.subheadline))
                         .foregroundStyle(.secondary)
                     InlineMarkdown(item.answer)
-                        .font(.system(size: ChatStyle.bodySize))
+                        .font(ChatStyle.font(17))
                 }
                 .fixedSize(horizontal: false, vertical: true)
             }
@@ -157,19 +157,19 @@ struct PromptCard: View {
     private func row(_ option: AgentPrompt.Option, recommended: Bool) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: ChatStyle.space(Space.m)) {
             Text(option.key)
-                .font(.system(size: ChatStyle.size(13), weight: .semibold, design: .rounded))
+                .font(ChatStyle.font(13, weight: .semibold, design: .rounded))
                 .foregroundStyle(.secondary)
-                .frame(width: 22, height: 22)
+                .frame(width: ChatStyle.size(22), height: ChatStyle.size(22))
                 .background(Theme.fill, in: Circle())
                 .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 6 }
             VStack(alignment: .leading, spacing: ChatStyle.space(Space.xs)) {
                 // The outline marks Claude's suggestion, so its "(Recommended)" tag goes.
                 Text(AnswersRow.withoutRecommended(option.label))
-                    .font(.system(size: ChatStyle.size(16), weight: .medium))
+                    .font(ChatStyle.font(16, weight: .medium))
                     .foregroundStyle(.primary)
                 if let detail = option.detail {
                     Text(detail)
-                        .font(.system(size: ChatStyle.size(14)))
+                        .font(ChatStyle.font(14))
                         .foregroundStyle(.secondary)
                         .lineSpacing(ChatStyle.space(Space.xxs))
                 }

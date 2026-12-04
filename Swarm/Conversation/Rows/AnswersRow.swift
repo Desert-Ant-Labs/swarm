@@ -24,7 +24,7 @@ struct AnswersRow: View {
     private func row(_ q: ToolCall.Question, open: Bool) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: ChatStyle.space(Space.s)) {
             Image(systemName: q.answer == nil ? "minus.circle" : "checkmark.circle.fill")
-                .font(.system(size: ChatStyle.size(13)))
+                .font(ChatStyle.font(13))
                 .foregroundStyle(q.answer == nil ? AnyShapeStyle(.tertiary) : AnyShapeStyle(Theme.accent))
             VStack(alignment: .leading, spacing: ChatStyle.space(Space.xxs)) {
                 Text(q.header.isEmpty ? Self.short(q.text) : q.header)
@@ -32,12 +32,12 @@ struct AnswersRow: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                 Text(q.answer.map(Self.withoutRecommended) ?? "Not answered")
-                    .font(.system(size: ChatStyle.size(15), weight: .medium))
+                    .font(ChatStyle.font(15, weight: .medium))
                     .foregroundStyle(q.answer == nil ? .tertiary : .primary)
                     .fixedSize(horizontal: false, vertical: true)
                 if open {
                     InlineMarkdown(q.text)
-                        .font(.system(size: ChatStyle.size(14)))
+                        .font(ChatStyle.font(14))
                         .foregroundStyle(.secondary)
                         .lineSpacing(ChatStyle.space(Space.xxs))
                         .fixedSize(horizontal: false, vertical: true)
