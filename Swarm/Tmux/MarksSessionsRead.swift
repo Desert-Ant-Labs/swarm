@@ -12,15 +12,22 @@ private struct MarksSessionsRead: ViewModifier {
     func body(content: Content) -> some View {
         content
             .onChange(of: model.sessionsOnScreen, initial: true) { old, new in
-                for id in Set(old + new) { model.sessions.markSeen(id) }
+                for id in new where !old.contains(id) || old == new { model.sessions.markSeen(id, opening: true) }
+                for id in Set(old).subtracting(new) { model.sessions.markSeen(id) }
                 // Left: its unread line goes, and the next visit starts from here.
                 for id in Set(old).subtracting(new) { model.sessions.marks.readUpTo[id] = nil }
             }
-            // Away from the app, the next look starts a new visit.
+            // Away from the app, the next look starts a new visit: coming back opens what's on screen again.
             .onChange(of: scenePhase) { _, phase in
-                if phase != .active { model.sessions.marks.readUpTo = [:] }
+                if phase == .active {
+                    for id in model.sessionsOnScreen { model.sessions.markSeen(id, opening: true) }
+                } else {
+                    model.sessions.marks.readUpTo = [:]
+                }
             }
+            // Read as it comes while you're looking, not while you're away from the app.
             .onChange(of: model.sessionsOnScreen.map { model.session(id: $0)?.activity }) {
+                guard scenePhase == .active else { return }
                 for id in model.sessionsOnScreen { model.sessions.markSeen(id) }
             }
     }

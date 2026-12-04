@@ -277,9 +277,10 @@ final class SessionStore {
         collapsedGroups.remove(group)
     }
 
-    func markSeen(_ id: String) {
+    /// `opening`: the session just came into view, so what's unread now gets the unread line.
+    func markSeen(_ id: String, opening: Bool = false) {
         guard let s = sessions.first(where: { $0.id == id }) else { return }
-        marks.markSeen(s)
+        marks.markSeen(s, opening: opening)
     }
 
     // MARK: - Machines
