@@ -529,7 +529,7 @@ final class Conversation: TranscriptBuilder {
         // A question with a free-text row is open: the message is the answer, typed into that row
         // and submitted. Typed into the menu as a message, its letters went nowhere.
         if !isCommand, let other = prompt?.options.first(where: \.isFreeText) {
-            if await answer(trimmed, in: other) { return }
+            if await answer(trimmed, in: other, finishingForm: true) { return }
             // Still open and not answered, another answer going out: the message goes back in the field.
             if prompt != nil { throw CancellationError() }
         }
@@ -597,15 +597,40 @@ final class Conversation: TranscriptBuilder {
     }
 
     /// Types an answer into the question's free-text row and submits it. False when it didn't
-    /// go: the question closed, or another answer is on its way.
+    /// go: the question closed, or another answer is on its way. `finishingForm`, for a message
+    /// typed as the answer: when the question is one of several, the form goes in with it.
     @discardableResult
-    func answer(_ text: String, in option: AgentPrompt.Option) async -> Bool {
+    func answer(_ text: String, in option: AgentPrompt.Option, finishingForm: Bool = false) async -> Bool {
         guard !text.isEmpty else { return false }
-        return await answering { prompt in
+        var inForm = false
+        let sent = await answering { prompt in
             guard let option = prompt.matching(option) else { return false }
+            inForm = prompt.inForm
             // In the field a number key types itself, so it only moves there from another row.
-            let moving = prompt.cursorInField ? [] : (option.key.isEmpty ? Array(prompt.arrowKeys(to: option).dropLast()) : [option.key])
-            return await runKeys { try await $0.answer(text, moving: moving) }
+            // With checkboxes a number key ticks its row and stays put, so arrows move there instead.
+            let moving = prompt.cursorInField ? []
+                : (option.key.isEmpty || prompt.isMultiSelect ? Array(prompt.arrowKeys(to: option).dropLast()) : [option.key])
+            // Typing ticks a checkbox field, and Enter on it would untick it: its Submit row, under
+            // it, moves on instead.
+            let submit = prompt.isMultiSelect ? ["Down", "Enter"] : ["Enter"]
+            return await runKeys { try await $0.answer(text, moving: moving, submit: submit) }
+        }
+        if sent, finishingForm, inForm { await submitForm() }
+        return sent
+    }
+
+    /// Sends Claude's form after one answer, the others left unanswered, as a message answers
+    /// the whole form: Tab steps to the review, whose first choice submits.
+    private func submitForm() async {
+        for _ in 0..<8 {
+            guard let prompt, prompt.inForm else { return }
+            if prompt.isReview {
+                if let submit = prompt.options.first(where: { $0.label == "Submit answers" }) { await choose(submit) }
+                return
+            }
+            guard await runKeys({ try await $0.press("Tab") }) else { return }
+            try? await Task.sleep(for: Timing.afterChoice)
+            await readScreen()
         }
     }
 

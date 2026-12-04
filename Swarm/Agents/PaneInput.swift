@@ -50,13 +50,14 @@ struct PaneInput {
         _ = try await ConnectionPool.shared.run(cmd, on: host)
     }
 
-    /// Moves to a free-text answer with `keys`, clears what's typed there, types the text and submits it.
-    func answer(_ text: String, moving keys: [String]) async throws {
+    /// Moves to a free-text answer with `keys`, clears what's typed there, types the text and
+    /// submits it with `submit`.
+    func answer(_ text: String, moving keys: [String], submit: [String] = ["Enter"]) async throws {
         var steps: [String] = []
         if !keys.isEmpty { steps += [tmux.sendKeys(keys, pause: 0.25), TmuxCommand.sleep(0.3)] }
         // Ctrl-E, then Ctrl-U clears the whole field. End would jump the menu to its last row.
         steps += [tmux.sendKeys(["C-e", "C-u"], pause: 0.1), TmuxCommand.sleep(0.15)]
-        steps += [tmux.sendLiteral(text), TmuxCommand.sleep(0.2), tmux.sendKeys(["Enter"])]
+        steps += [tmux.sendLiteral(text), TmuxCommand.sleep(0.2), tmux.sendKeys(submit, pause: 0.25)]
         _ = try await ConnectionPool.shared.run(TmuxCommand.script(steps.joined(separator: " && ")), on: host)
     }
 

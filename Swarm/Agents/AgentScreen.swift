@@ -67,8 +67,12 @@ struct AgentPrompt: Hashable, Codable, Sendable {
         var detail: String?
         /// Claude's "Type something." row: a text field, so its number only moves there.
         var isFreeText = false
-        /// What's typed in it so far, when anything is.
-        var typed: String? { isFreeText && label != "Type something." ? label : nil }
+        /// What's typed in it so far, when anything is, without a multi-select row's checkbox.
+        var typed: String? {
+            guard isFreeText else { return nil }
+            let text = label.replacingOccurrences(of: #"^\[.\]\s*"#, with: "", options: .regularExpression)
+            return text == "Type something." || text == "Type something" ? nil : text
+        }
     }
     var question: String
     var options: [Option]
@@ -76,6 +80,8 @@ struct AgentPrompt: Hashable, Codable, Sendable {
     var selected: Int?
     /// One of several questions asked together, after the first: Left goes back to the one before.
     var canGoBack = false
+    /// One of several questions asked together, or their review: Tab steps to the next.
+    var inForm = false
     /// What a permission dialog asks about, above its question: "Bash command", what it's
     /// for, the command itself and any hook's reason.
     var context: [String] = []
@@ -95,6 +101,13 @@ struct AgentPrompt: Hashable, Codable, Sendable {
     func matching(_ option: Option) -> Option? {
         options.first { $0.key == option.key && ($0.label == option.label || $0.isFreeText && option.isFreeText) }
     }
+
+    /// Claude's review before several answers go out, whose first choice submits them.
+    var isReview: Bool { !answers.isEmpty }
+
+    /// Checkboxes, one ticked per number key without moving the cursor, the free-text row
+    /// ticked by typing in it.
+    var isMultiSelect: Bool { options.contains { $0.label.hasPrefix("[ ]") || $0.label.hasPrefix("[✔]") } }
 
     /// Whether the cursor is in the free-text row, where number keys type instead of choose.
     var cursorInField: Bool { selected.map { options.indices.contains($0) && options[$0].isFreeText } ?? false }

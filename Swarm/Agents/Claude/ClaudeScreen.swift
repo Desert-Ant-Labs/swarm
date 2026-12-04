@@ -174,6 +174,7 @@ enum ClaudeScreen {
         prompt.answers = answers
         prompt.needsEnter = lines != screen
         prompt.canGoBack = tabs.map(isPastFirst) ?? false
+        prompt.inForm = tabs != nil
         if tabs == nil {
             prompt.context = context(in: lines, above: k + 1)
             prompt.folder = options.contains(where: { $0.label.range(of: #"allow (reading from|writing to|editing|access to|all edits in)|working director"#, options: .regularExpression) != nil })
