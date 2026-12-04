@@ -26,6 +26,12 @@ enum DefaultsKey {
     static let sessionsGroups = "sessions.groups"
     static let sessionsGroupsAt = "sessions.groupsAt"
     static let sessionsCollapsedGroups = "sessions.collapsedGroups"
+    /// The session opened last on any device: its id, when, and whether on this one.
+    static let sessionsOpen = "sessions.open"
+    static let sessionsOpenAt = "sessions.openAt"
+    static let sessionsOpenHere = "sessions.openHere"
+    /// Whether this device follows the session opened on another.
+    static let followOpenSession = "pref.followOpenSession"
 
     static let newSessionAgent = "newSession.agent"
     static func newSessionFolder(host: String) -> String { "newSession.folder.\(host)" }

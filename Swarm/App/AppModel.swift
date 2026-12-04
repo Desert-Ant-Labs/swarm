@@ -27,7 +27,11 @@ final class AppModel {
 
     /// The panes on screen, saved as they change.
     var layout = PaneLayout() {
-        didSet { if layout != oldValue { layout.save() } }
+        didSet {
+            guard layout != oldValue else { return }
+            layout.save()
+            if let id = layout.focusedSession, id != oldValue.focusedSession { opened(id) }
+        }
     }
 
     /// The focused pane's TmuxSession id; a new session shares it once tmux lists it. Picking a
@@ -77,6 +81,11 @@ final class AppModel {
         layout.close(pane ?? layout.focused)
     }
     @ObservationIgnored private var restoredSelection = false
+
+    /// When the app last came to the front, and whether a session opened elsewhere is being shown,
+    /// for `followOpenSession`.
+    @ObservationIgnored var activeSince = Date.distantPast
+    @ObservationIgnored var followingOpen = false
 
     /// True until launch picks a session, so the detail stays blank instead of flashing "Pick a session".
     var isRestoringSelection = true
@@ -195,6 +204,7 @@ final class AppModel {
         Alerts.shared.start()
         #endif
         sessions.selected = { [weak self] in self?.selectedID }
+        sessions.marks.openedElsewhere = { [weak self] in self?.followOpenSession() }
         sessions.onPublish = { store in
             Alerts.shared.update(store.sessions)
             #if os(iOS)

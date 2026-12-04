@@ -83,6 +83,29 @@ final class SessionMarks {
         return s.activity
     }
 
+    /// The session opened last on any device, when, and whether it was on this one.
+    var openSession: String? = UserDefaults.standard.string(forKey: DefaultsKey.sessionsOpen) {
+        didSet { UserDefaults.standard.set(openSession, forKey: DefaultsKey.sessionsOpen) }
+    }
+    var openAt: Double = UserDefaults.standard.double(forKey: DefaultsKey.sessionsOpenAt) {
+        didSet { UserDefaults.standard.set(openAt, forKey: DefaultsKey.sessionsOpenAt) }
+    }
+    var openHere: Bool = UserDefaults.standard.bool(forKey: DefaultsKey.sessionsOpenHere) {
+        didSet { UserDefaults.standard.set(openHere, forKey: DefaultsKey.sessionsOpenHere) }
+    }
+    /// Called when another device opened a session after this one did.
+    @ObservationIgnored var openedElsewhere: @MainActor () -> Void = {}
+
+    /// A session opened here, shared with the other devices.
+    func shareOpen(_ id: String) {
+        guard let home = StateLog.layoutHost, id != openSession || !openHere else { return }
+        let now = Date.now.timeIntervalSince1970
+        openSession = id
+        openAt = now
+        openHere = true
+        share(home, StateLog.openLine(id, at: now))
+    }
+
     /// Where each unread session was read up to when it was opened, for the unread line in
     /// its conversation, until it's left. Not saved: the line is for this visit.
     var readUpTo: [String: Double] = [:]

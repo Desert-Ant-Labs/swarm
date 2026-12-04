@@ -26,6 +26,17 @@ struct GeneralRows: View {
         EditorPicker()
         #endif
         PersonalDataToggle()
+        FollowOpenSessionToggle()
+    }
+}
+
+/// Opens the session opened last on another device, when you come back to this one.
+private struct FollowOpenSessionToggle: View {
+    @AppStorage(DefaultsKey.followOpenSession) private var on = true
+
+    var body: some View {
+        Toggle("Sync Open Session", isOn: $on)
+            .help("Open the session you opened last on another device when you come back to this one.")
     }
 }
 

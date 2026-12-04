@@ -5,6 +5,8 @@ import SwiftUI
 extension AppModel {
     func becameActive() {
         isActive = true
+        activeSince = .now
+        followOpenSession()
         #if os(iOS)
         endBackgroundTime()
         #endif

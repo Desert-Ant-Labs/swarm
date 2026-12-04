@@ -14,6 +14,8 @@ final class StateLog {
         /// Sessions an agent started with `swarm new`, and the session it ran in.
         var from: [String: (String, Double)] = [:]
         var order: (ids: [String], placed: [String], at: Double)?
+        /// The session opened last on any device, with its host, and when.
+        var open: (id: String, at: Double)?
         var lines = 0
     }
 
@@ -63,6 +65,11 @@ final class StateLog {
             .trimmingCharacters(in: .whitespaces)
     }
 
+    /// The session opened last, kept with its host on the layout host.
+    nonisolated static func openLine(_ id: String, at t: Double) -> String {
+        "open~|~\(clean(id))~|~\(Int(t))"
+    }
+
     nonisolated static func orderLine(_ order: [String], placed: Set<String>, at t: Double) -> String {
         "order~|~\(order.joined(separator: "\t"))~|~\(placed.joined(separator: "\t"))~|~\(Int(t))"
     }
@@ -100,6 +107,9 @@ final class StateLog {
             case "from":
                 guard f.count >= 5, let t = Double(f[4]) else { continue }
                 shared.from["\(host)/\(f[2])"] = ("\(host)/\(f[3])", t)
+            case "open":
+                guard let t = Double(f[3]), t >= shared.open?.at ?? 0 else { continue }
+                shared.open = (f[2], t)
             case "order":
                 guard f.count >= 5, let t = Double(f[4]), t >= shared.order?.at ?? 0 else { continue }
                 func ids(_ s: String) -> [String] { s.split(separator: "\t").map(String.init) }
@@ -150,6 +160,12 @@ final class StateLog {
         }
         if nextGroups != marks.groups { marks.groups = nextGroups }
         if nextGroupsAt != marks.groupsAt { marks.groupsAt = nextGroupsAt }
+        if host == Self.layoutHost, let o = remote.open, o.at > marks.openAt {
+            marks.openSession = o.id
+            marks.openAt = o.at
+            marks.openHere = false
+            marks.openedElsewhere()
+        }
         if let o = remote.order, o.at > marks.orderAt {
             let theirs = Set(o.ids)
             marks.order = o.ids + marks.order.filter { !theirs.contains($0) }
@@ -186,6 +202,9 @@ final class StateLog {
             }
             if host == Self.layoutHost, marks.orderAt > 0 {
                 lines.append(Self.orderLine(marks.order, placed: marks.placed, at: marks.orderAt))
+            }
+            if host == Self.layoutHost, let open = marks.openSession, marks.openAt > 0 {
+                lines.append(Self.openLine(open, at: marks.openAt))
             }
             rewrite(host, lines, replacing: remote.lines)
         }
