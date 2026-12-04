@@ -1,4 +1,5 @@
 import Foundation
+import os
 import Citadel
 import NIOCore
 
@@ -254,12 +255,19 @@ enum RemoteFiles {
     private static func withSFTP<T>(_ host: Host, _ body: (SFTPClient) async throws -> T) async throws -> T {
         await SFTPGate.shared.enter(host.name)
         defer { Task { await SFTPGate.shared.leave(host.name) } }
-        let sftp = try await ConnectionPool.shared.sftp(for: host)
+        let sftp: SFTPClient
+        do {
+            sftp = try await ConnectionPool.shared.sftp(for: host)
+        } catch {
+            Logger.ssh.error("sftp open on \(host.name, privacy: .public): \(String(describing: error), privacy: .public)")
+            throw error
+        }
         do {
             let result = try await body(sftp)
             try? await sftp.close()
             return result
         } catch {
+            Logger.ssh.error("sftp on \(host.name, privacy: .public): \(String(describing: error), privacy: .public)")
             try? await sftp.close()
             throw error
         }
