@@ -6,7 +6,7 @@ import NIOCore
 /// File access over SFTP on the pooled connection.
 enum RemoteFiles {
     /// Folders first. A directory is S_IFDIR, or ls -l's leading "d" when the server
-    /// omits permissions.
+    /// omits permissions. A link to a folder, such as ~/Notes to a vault in iCloud, lists as a folder.
     static func list(_ path: String, on host: Host) async throws -> [RemoteEntry] {
         #if DEBUG
         if DemoMode.isOn { return DemoFiles.list(path) }
@@ -15,15 +15,19 @@ enum RemoteFiles {
             let path = try await expand(path, sftp)
             let names = try await sftp.listDirectory(atPath: path)
             let base = path.hasSuffix("/") ? path : path + "/"
-            return names.flatMap(\.components).compactMap { c -> RemoteEntry? in
-                guard c.filename != ".", c.filename != ".." else { return nil }
+            var entries: [RemoteEntry] = []
+            for c in names.flatMap(\.components) where c.filename != "." && c.filename != ".." {
                 let perms = c.attributes.permissions ?? 0
-                let isDir = (perms & 0o170000) == 0o040000 || c.longname.hasPrefix("d")
-                return RemoteEntry(name: c.filename, path: base + c.filename, isDirectory: isDir,
-                                   size: c.attributes.size ?? 0,
-                                   modified: c.attributes.accessModificationTime?.modificationTime)
+                var isDir = (perms & 0o170000) == 0o040000 || c.longname.hasPrefix("d")
+                if (perms & 0o170000) == 0o120000 || c.longname.hasPrefix("l"),
+                   let target = try? await sftp.getAttributes(at: base + c.filename) {
+                    isDir = ((target.permissions ?? 0) & 0o170000) == 0o040000
+                }
+                entries.append(RemoteEntry(name: c.filename, path: base + c.filename, isDirectory: isDir,
+                                           size: c.attributes.size ?? 0,
+                                           modified: c.attributes.accessModificationTime?.modificationTime))
             }
-            .sorted { a, b in
+            return entries.sorted { a, b in
                 if a.isDirectory != b.isDirectory { return a.isDirectory }
                 return a.name.localizedStandardCompare(b.name) == .orderedAscending
             }
