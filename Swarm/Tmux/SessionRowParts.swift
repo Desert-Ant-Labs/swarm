@@ -1,15 +1,14 @@
 import SwiftUI
 
-/// A tag's dot, before a session's name, with a hairline so light colors stay visible on the cream background.
+/// The tag dot after a session's name, with a hairline so light colors stay visible on the cream background.
 struct NameDot: View {
     let color: Color
-    var size: CGFloat = 8
 
     var body: some View {
         Circle()
             .fill(color)
             .overlay { Circle().strokeBorder(Color.primary.opacity(0.18), lineWidth: 0.5) }
-            .frame(width: size, height: size)
+            .frame(width: 8, height: 8)
     }
 }
 
