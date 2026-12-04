@@ -236,7 +236,7 @@ struct ConversationView: View {
                 }
                 .transition(.opacity)
             } else if conversation.items.isEmpty, conversation.pending.isEmpty, conversation.prompt == nil,
-                      conversation.signIn == nil, !conversation.working {
+                      conversation.signIn == nil, !conversation.working, !WaitingSlot.shows(conversation, in: model) {
                 NewConversation(agent: conversation.agent.shortName)
                     .transition(.opacity)
             }
@@ -504,8 +504,13 @@ private struct WaitingSlot: View {
     @Environment(AppModel.self) private var model
     let conversation: Conversation
 
+    /// Whether the agent waits on something only its terminal shows, so its screen is shown here.
+    static func shows(_ conversation: Conversation, in model: AppModel) -> Bool {
+        model.session(id: conversation.session.id)?.state == .needsYou && !conversation.screenTail.isEmpty
+    }
+
     var body: some View {
-        if model.session(id: conversation.session.id)?.state == .needsYou, !conversation.screenTail.isEmpty {
+        if Self.shows(conversation, in: model) {
             WaitingCard(agent: conversation.agent.shortName, lines: conversation.screenTail) {
                 withAnimation(Motion.gentle) { model.chosenModes[conversation.session.id] = .terminal }
             }
