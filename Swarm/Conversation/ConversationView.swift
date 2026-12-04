@@ -523,7 +523,7 @@ private struct UnreadLine: View {
             line
             Text("New")
                 .font(ChatStyle.font(.caption2, weight: .medium))
-                .foregroundStyle(Theme.link.opacity(0.75))
+                .foregroundStyle(.secondary)
             line
         }
         .padding(.vertical, ChatStyle.space(Space.xxs))
@@ -531,8 +531,8 @@ private struct UnreadLine: View {
         .accessibilityLabel("New messages start here")
     }
 
-    /// One pixel, at a third of the link color.
-    private var line: some View { Theme.link.opacity(0.35).frame(height: 1 / scale) }
+    /// One pixel, a step firmer than a hairline so it reads as a mark rather than a divider.
+    private var line: some View { Color.primary.opacity(0.16).frame(height: 1 / scale) }
 }
 
 /// Scrolls up to the unread line while it's out of sight.
@@ -544,7 +544,7 @@ private struct UnreadJump: View {
         Button(action: action) {
             Label(count == 1 ? "1 New Message" : "\(count) New Messages", systemImage: "arrow.up")
                 .font(ChatStyle.font(.subheadline, weight: .semibold))
-                .foregroundStyle(Theme.link)
+                .foregroundStyle(.primary)
                 .padding(.horizontal, ChatStyle.space(Space.m))
                 .padding(.vertical, ChatStyle.space(Space.s))
                 .glassEffect(.regular.interactive(), in: .capsule)
