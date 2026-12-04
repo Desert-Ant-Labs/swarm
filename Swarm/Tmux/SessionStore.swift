@@ -71,6 +71,15 @@ final class SessionStore {
     /// When each host's scans started failing; its rows stay through a brief outage.
     private var failingSince: [String: Date] = [:]
     private var publishing: Task<Void, Never>?
+    /// One watch per host on the commands agents send with `swarm`. The Mac keeps them while
+    /// in the background, so a file an agent opens is there when you come back.
+    @ObservationIgnored private var commandLoops: [String: Task<Void, Never>] = [:]
+    /// Called with each command an agent sends, once.
+    @ObservationIgnored var onCommand: @MainActor (HostCommands.Command) -> Void = { _ in }
+    /// Per host, the time of the last command run; a reconnect runs only what came after.
+    @ObservationIgnored private var commandsSince: [String: Double] = [:]
+    @ObservationIgnored private var commandsRun: Set<String> = []
+    @ObservationIgnored private let launched = Date.now.timeIntervalSince1970
 
     func startPolling() {
         #if DEBUG
@@ -90,6 +99,10 @@ final class SessionStore {
         supervisorTask = nil
         hostLoops.values.forEach { $0.cancel() }
         hostLoops = [:]
+        #if os(iOS)
+        commandLoops.values.forEach { $0.cancel() }
+        commandLoops = [:]
+        #endif
     }
 
     /// Starts a loop for each new host and stops those of removed hosts.
@@ -98,6 +111,10 @@ final class SessionStore {
         for (name, task) in hostLoops where !names.contains(name) {
             task.cancel()
             hostLoops[name] = nil
+        }
+        for (name, task) in commandLoops where !names.contains(name) {
+            task.cancel()
+            commandLoops[name] = nil
         }
         dropRemovedHosts()
         for host in hosts.hosts where hostLoops[host.name] == nil {
@@ -109,6 +126,26 @@ final class SessionStore {
                 }
             }
         }
+        for host in hosts.hosts where commandLoops[host.name] == nil {
+            let name = host.name
+            commandLoops[name] = Task { [weak self] in
+                while !Task.isCancelled {
+                    if let host = self?.hosts.host(named: name) {
+                        try? await HostCommands.watch(host) { self?.received($0, from: name) }
+                    }
+                    try? await Task.sleep(for: .seconds(5))
+                }
+            }
+        }
+    }
+
+    /// Runs a command once, if it came after the last one run from its host, or shortly before launch.
+    private func received(_ command: HostCommands.Command, from host: String) {
+        let since = commandsSince[host] ?? launched - HostCommands.window
+        guard command.at >= since, commandsRun.insert(command.line).inserted else { return }
+        if commandsRun.count > 500 { commandsRun = [command.line] }
+        commandsSince[host] = command.at
+        onCommand(command)
     }
 
     /// Scans every host in parallel and returns once each has answered or failed.

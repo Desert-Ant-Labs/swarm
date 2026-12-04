@@ -1,6 +1,6 @@
 ---
 name: swarm
-description: Start, group and close tmux sessions the way the Swarm app shows them. Use when you start a session of your own (a test run, a server, a second agent), or when the user asks you to look at, type into, group or close another session.
+description: Start, group and close tmux sessions the way the Swarm app shows them, and show a file in the app. Use when you start a session of your own (a test run, a server, a second agent), when the user asks you to look at, type into, group or close another session, or to open or show a file in Swarm's Files tab.
 ---
 
 # Swarm sessions
@@ -14,9 +14,12 @@ The user watches this machine's tmux sessions in the Swarm app: each session is 
 ~/.cache/swarm/bin/swarm list
 ~/.cache/swarm/bin/swarm read <name> [lines]
 ~/.cache/swarm/bin/swarm send <name> <text>
+~/.cache/swarm/bin/swarm open <path>
 ```
 
 `new` puts the session right under yours, in your group. Give `-g` for another group, such as `-g Tests` for test runs. Give the session a short name that says what it is (`test-codex`, `api-server`).
+
+`open` shows a file or folder in your own session's Files panel in the app, such as a file you changed or a report you wrote, when the user asks to see it or it's the thing to look at. Relative paths start from your working folder.
 
 ## Rules
 

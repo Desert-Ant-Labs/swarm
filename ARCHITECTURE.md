@@ -40,6 +40,7 @@ Everything lives in `Swarm/`.
 - **Sessions.** `SessionStore` runs `HostScan`'s script on each host through `ConnectionPool`. One round trip returns the sessions, their panes and each agent's live runs. The parser turns them into `TmuxSession` rows.
 - **Selection.** `AppModel` holds the selected session. `WorkspaceView` shows its conversation when the agent's plugin has a `TranscriptSource`, and its terminal otherwise.
 - **Conversation.** `Conversation` polls the transcript with `TranscriptFile`, hands new bytes to the plugin's parser, which writes into a `TranscriptBuilder`. Out come `ChatItems`, which `ConversationView` and its rows draw.
+- **Agent commands.** The `swarm` command (`Tmux/HostKit`), which the app installs on each host, appends a line to `~/.cache/swarm/commands` for what an agent asks of the app, such as `swarm open <path>`. `HostCommands` follows that file on each host over a live SSH stream, so a command lands at once, and `AppModel+AgentCommands` runs it. Marks that sync between devices go through `StateLog` instead, read on each scan.
 - **Files.** `FilePanels` keeps each session's open folders and files. `FileInspector` shows them, and the panes load through `RemoteFiles`.
 
 ## Rules

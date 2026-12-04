@@ -262,6 +262,26 @@ extension SSHClient {
         ).output
     }
 
+    /// Swarm patch: a command's output, with its channel closed once the stream ends or its
+    /// reader stops, so a command that never exits, such as `tail -F`, doesn't keep a channel open.
+    public func executeFollowingCommand(_ command: String) async throws -> AsyncThrowingStream<ExecCommandOutput, Error> {
+        let (channel, output) = try await _executeCommandStream(mode: .command(command))
+        return AsyncThrowingStream { continuation in
+            let relay = Task {
+                do {
+                    for try await chunk in output { continuation.yield(chunk) }
+                    continuation.finish()
+                } catch {
+                    continuation.finish(throwing: error)
+                }
+            }
+            continuation.onTermination = { _ in
+                relay.cancel()
+                channel.close(promise: nil)
+            }
+        }
+    }
+
     enum CommandMode {
         case pty(SSHChannelRequestEvent.PseudoTerminalRequest), tty(command: String?), command(String)
         // Swarm patch: a PTY whose channel runs one command instead of a login shell.

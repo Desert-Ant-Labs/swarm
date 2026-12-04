@@ -162,6 +162,8 @@ scripts/check-host.sh you@machine     # checks a machine and changes nothing
 
 Swarm keeps its files on each machine in `~/.cache/swarm`: the sessions you've read and tagged, Claude's usage reports, the images you send, and the `swarm` command in `bin`. For agents, Swarm adds a skill that explains the command: in `~/.claude/skills/swarm` for Claude Code and in `~/.agents/skills/swarm` for Codex and Pi. Swarm deletes images and usage reports after 30 days.
 
+With the `swarm` command, an agent starts, groups, reads and closes sessions, and shows you files. Ask the agent to open a file or folder, and it runs `swarm open <path>`: the file opens in that session's Files panel on your devices within a second. Run `~/.cache/swarm/bin/swarm` on a machine to see every command.
+
 To preview 3MF files, install `unzip` on the machine. To preview `.scad` files, install OpenSCAD.
 
 ## Troubleshooting

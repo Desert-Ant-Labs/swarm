@@ -102,6 +102,13 @@ actor ConnectionPool {
         }
     }
 
+    /// Starts a script that keeps printing, such as `tail -F`, and returns its output as it comes.
+    /// Stopping the read closes the channel.
+    func follow(_ script: String, on host: Host) async throws -> AsyncThrowingStream<ExecCommandOutput, Error> {
+        let client = try await client(for: host)
+        return try await client.executeFollowingCommand(Self.command(running: script))
+    }
+
     /// Runs a script base64-encoded through sh, so it behaves the same under any login shell with no quoting issues.
     func runScript(_ script: String, on host: Host, timeout: Double = Timeouts.command) async throws -> String {
         try await run(Self.command(running: script), on: host, timeout: timeout)

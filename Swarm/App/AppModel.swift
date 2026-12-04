@@ -205,6 +205,7 @@ final class AppModel {
         #endif
         sessions.selected = { [weak self] in self?.selectedID }
         sessions.marks.openedElsewhere = { [weak self] in self?.followOpenSession() }
+        sessions.onCommand = { [weak self] in self?.run($0) }
         sessions.onPublish = { store in
             Alerts.shared.update(store.sessions)
             #if os(iOS)

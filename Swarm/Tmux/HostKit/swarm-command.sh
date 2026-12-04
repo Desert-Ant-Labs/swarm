@@ -13,6 +13,7 @@ swarm group <name> [group]   put a session in a group, or out of it without one
 swarm list               sessions with their command, folder and group
 swarm read <name> [lines]    the session's screen, the last 60 lines by default
 swarm send <name> <text>     type text into the session and press Enter
+swarm open <path>        show a file or folder in this session's Files panel
 EOF
 }
 
@@ -27,6 +28,16 @@ note() {
   umask 077
   mkdir -p "$HOME/.cache/swarm" && chmod 700 "$HOME/.cache/swarm"
   printf '%s\n' "$1" >> "$log"
+}
+
+# Tells the app to do something for a session, the moment the app's watch on this file reads it.
+# The file starts over past 500 lines; the app follows it by name, so it finds the new one.
+tell_app() {
+  umask 077
+  c="$HOME/.cache/swarm/commands"
+  mkdir -p "$HOME/.cache/swarm" && chmod 700 "$HOME/.cache/swarm"
+  [ -f "$c" ] && [ "$(wc -l < "$c" | tr -d ' ')" -gt 500 ] && mv -f "$c" "$c.old"
+  printf '%s\n' "$(date +%s)$S$1$S$2$S$3" >> "$c"
 }
 
 exists() { tmux has-session -t "=$1" 2>/dev/null; }
@@ -86,6 +97,14 @@ case $cmd in
     name=$1; [ -n "$name" ] && [ $# -ge 2 ] || { usage; exit 2; }; shift
     exists "$name" || { echo "swarm: no session named $name" >&2; exit 1; }
     tmux send-keys -t "=$name:" -l "$*" && sleep 0.3 && tmux send-keys -t "=$name:" Enter
+    ;;
+  open)
+    path=$1; [ -n "$path" ] || { usage; exit 2; }
+    [ -n "$TMUX_PANE" ] || { echo "swarm: open shows a file in this tmux session's Files panel; run it inside one" >&2; exit 1; }
+    case $path in /*) ;; *) path="$PWD/$path" ;; esac
+    [ -e "$path" ] || { echo "swarm: no file or folder at $path" >&2; exit 1; }
+    name=$(tmux display-message -p -t "$TMUX_PANE" '#{session_name}') || exit 1
+    tell_app "$(socket)/$name" open "$path"
     ;;
   *) usage; [ -z "$cmd" ] || [ "$cmd" = help ] || exit 2 ;;
 esac
