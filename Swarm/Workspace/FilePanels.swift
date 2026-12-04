@@ -42,6 +42,16 @@ final class FilePanels {
         docStacks[terminalID, default: []].append(RemoteDocument.shared(host: host, path: path))
     }
 
+    /// Opens a file as if browsed to: its folder in the browser and the file over it, so the
+    /// panel has its usual pages and Back leads to the folder.
+    func reveal(file path: String, for id: String, host: Host) {
+        withAnimation(Motion.gentle) {
+            browserRoots[id] = (path as NSString).deletingLastPathComponent
+            folderStacks[id] = nil
+            docStacks[id] = [RemoteDocument.shared(host: host, path: path)]
+        }
+    }
+
     /// Follows a relative link in a markdown file to another file on the same host.
     func follow(link: String, from doc: RemoteDocument, for terminalID: String) {
         let clean = link.components(separatedBy: "#").first ?? link
@@ -52,13 +62,16 @@ final class FilePanels {
     }
 
     /// Opens a path from an agent's message, resolving relative paths against `folders` in turn.
-    /// A missing path shows a notice and the nearest existing folder.
-    func openLink(_ path: String, from folders: [String], for session: TmuxSession, host: Host) async {
+    /// A missing path shows a notice and the nearest existing folder. With `reveal`, a file opens
+    /// over its folder in place of what the panel showed.
+    func openLink(_ path: String, from folders: [String], for session: TmuxSession, host: Host, reveal: Bool = false) async {
         let fallback = path.hasPrefix("/") || path.hasPrefix("~")
             ? path : ((folders.first ?? session.path) as NSString).appendingPathComponent(path)
         let found = await RemoteFiles.resolve(path, from: folders, on: host)
         if let found, found.isDirectory {
             browseFiles(for: session.id, from: found.path)
+        } else if let found, reveal {
+            self.reveal(file: found.path, for: session.id, host: host)
         } else if let found {
             open(file: found.path, for: session.id, host: host)
         } else {

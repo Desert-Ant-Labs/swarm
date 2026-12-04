@@ -14,6 +14,6 @@ extension AppModel {
     /// another has it waiting when you open it.
     func showFile(_ path: String, in id: String) {
         guard let s = session(id: id), let host = hosts.host(named: s.host) else { return }
-        Task { await files.openLink(path, from: [s.path], for: s, host: host) }
+        Task { await files.openLink(path, from: [s.path], for: s, host: host, reveal: true) }
     }
 }

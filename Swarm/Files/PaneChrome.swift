@@ -41,6 +41,9 @@ struct PaneBar<Accessory: View, Actions: View>: ViewModifier {
     let actions: Actions
     #if os(macOS)
     @State private var scrolledUnder = false
+    private static var headerMinWidth: CGFloat { 140 }
+    private static var headerIdealWidth: CGFloat { 280 }
+    private static var headerMaxWidth: CGFloat { 480 }
     #endif
 
     func body(content: Content) -> some View {
@@ -49,8 +52,11 @@ struct PaneBar<Accessory: View, Actions: View>: ViewModifier {
         content
             .toolbar {
                 ToolbarItem(placement: .automatic) {
+                    // A bounded width, so a long path, such as a file outside the session's folder,
+                    // truncates instead of sending every button of the panel into the toolbar's overflow.
                     PanelHeader(title: title, subtitle: subtitle, back: panelBack,
                                 onClose: isRoot && hasClose && panelBack == nil ? onClose : nil) { EmptyView() }
+                        .frame(minWidth: Self.headerMinWidth, idealWidth: Self.headerIdealWidth, maxWidth: Self.headerMaxWidth, alignment: .leading)
                 }
                 .sharedBackgroundVisibility(.hidden)
                 ToolbarSpacer(.flexible)
