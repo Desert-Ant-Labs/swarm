@@ -142,7 +142,6 @@ struct SessionGroupHeader: View {
 struct GroupCardSlice: View {
     enum Piece { case top, middle, bottom, whole }
     let piece: Piece
-    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         GeometryReader { g in
@@ -155,8 +154,8 @@ struct GroupCardSlice: View {
             }
             let shape = RoundedRectangle.rounded(Radius.m + 2)
             ZStack {
-                shape.fill(Theme.sidebarSelected.opacity(scheme == .dark ? 0.45 : 0.55))
-                shape.strokeBorder(Theme.hairline, lineWidth: 0.75)
+                shape.fill(Theme.sidebarGroup)
+                shape.strokeBorder(Theme.sidebarGroupEdge, lineWidth: 0.75)
             }
             .frame(height: height)
             .offset(y: y)

@@ -26,6 +26,9 @@ enum Theme {
     static let sidebar = color(palette.sidebar)
     /// The selected row in the sidebar, a step above it.
     static let sidebarSelected = color(palette.sidebarSelected)
+    /// A group's card in the sidebar, and its edge.
+    static let sidebarGroup = color(palette.sidebarGroup)
+    static let sidebarGroupEdge = SwiftUI.Color.primary.opacity(palette.sidebarGroupEdge)
     /// Selected text: a soft blue, since the near-black accent selects in dark gray.
     static let textSelection = color(palette.textSelection)
     /// The one warm signal, terracotta, used only for agents waiting on you.

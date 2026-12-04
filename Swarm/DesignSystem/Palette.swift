@@ -30,6 +30,10 @@ struct Palette: Sendable {
     var sidebar: Pair
     /// The selected row in the sidebar, a step above it.
     var sidebarSelected: Pair
+    /// A group's card in the sidebar: a touch above the sidebar, well under a selected row, so the row still stands out.
+    var sidebarGroup: Pair
+    /// A group card's edge.
+    var sidebarGroupEdge: Double
     /// Selected text.
     var textSelection: Pair
     /// The one warm signal, for agents waiting on you.
@@ -110,7 +114,9 @@ extension Palette {
         surface: Pair(light: 0xF2F1EB, dark: 0x1B1E23),
         elevated: Pair(light: 0xFFFFFF, dark: 0x1F2227),
         sidebar: Pair(light: 0xF2F1EB, dark: 0x0B0D10),
-        sidebarSelected: Pair(light: 0xFCFBF7, dark: 0x1D2025),
+        sidebarSelected: Pair(light: 0xFFFEFB, dark: 0x212429),
+        sidebarGroup: Pair(light: 0xF8F7F2, dark: 0x16181C),
+        sidebarGroupEdge: 0.1,
         textSelection: Pair(light: 0x9CC3EE, dark: 0x3D6A9E),
         attention: Pair(light: SharedColors.attentionLight, dark: SharedColors.attentionDark),
         destructive: Pair(light: 0xD93025, dark: 0xFF6B60),
