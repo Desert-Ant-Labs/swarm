@@ -89,13 +89,29 @@ Each session is a tmux session on one of your machines. Start one in the app, or
 
 - A session running Claude Code, Codex, or Pi shows as a chat.
 - Send messages and images, and queue messages while the agent works.
-- Agents can start sessions of their own with the `swarm` command. A session an agent starts opens below the agent's session, and the agent closes it when it's done. An agent reads or types into another session only when you ask it to.
+- Agents can start sessions of their own and show you files, with the `swarm` command. See [Agent commands](#agent-commands).
 - Swarm marks sensitive data in a draft, like street and email addresses, card and bank numbers, and ID numbers, and checks the draft again before it goes out. Tap the shield to swap what it found for placeholders. The check runs on your device, with the Redact model from [Desert Ant Labs](https://desertant.com).
 
 ### Files and git
 
 - Read files, Markdown, and images in the session's folder.
 - See uncommitted changes, a file's history, and the diff of every commit.
+
+### Agent commands
+
+Swarm puts a `swarm` command on each machine, and a skill that teaches agents to use it: in `~/.claude/skills/swarm` for Claude Code and in `~/.agents/skills/swarm` for Codex and Pi. Swarm installs both again each time it launches, so they stay current. Agents use the command when you ask, in your own words, such as "start a session for the tests" or "open the report in Files".
+
+| Command | What it does |
+| --- | --- |
+| `swarm new <name> [-d dir] [-g group] [command…]` | Starts a session below the agent's session, in its group unless `-g` names another |
+| `swarm close <name>` | Ends a session the agent started with `swarm new` |
+| `swarm group <name> [group]` | Puts a session in a group, or takes it out without one |
+| `swarm list` | Lists the sessions with their command, folder, and group |
+| `swarm read <name> [lines]` | Prints a session's screen, the last 60 lines by default |
+| `swarm send <name> <text>` | Types text into a session and presses Return |
+| `swarm open <path>` | Opens a file or folder in the agent's session's Files panel on your devices, within a second |
+
+An agent closes only the sessions it started, and reads or types into another session only when you ask it to. Run `~/.cache/swarm/bin/swarm` on a machine to see the commands.
 
 ### Keyboard shortcuts
 
@@ -160,9 +176,7 @@ scripts/install-host.sh you@machine   # adds the hook that reports Claude's usag
 scripts/check-host.sh you@machine     # checks a machine and changes nothing
 ```
 
-Swarm keeps its files on each machine in `~/.cache/swarm`: the sessions you've read and tagged, Claude's usage reports, the images you send, and the `swarm` command in `bin`. For agents, Swarm adds a skill that explains the command: in `~/.claude/skills/swarm` for Claude Code and in `~/.agents/skills/swarm` for Codex and Pi. Swarm deletes images and usage reports after 30 days.
-
-With the `swarm` command, an agent starts, groups, reads and closes sessions, and shows you files. Ask the agent to open a file or folder, and it runs `swarm open <path>`: the file opens in that session's Files panel on your devices within a second. Run `~/.cache/swarm/bin/swarm` on a machine to see every command.
+Swarm keeps its files on each machine in `~/.cache/swarm`: the sessions you've read and tagged, Claude's usage reports, the images you send, the commands agents send the app, and the `swarm` command in `bin` (see [Agent commands](#agent-commands)). Swarm deletes images and usage reports after 30 days.
 
 To preview 3MF files, install `unzip` on the machine. To preview `.scad` files, install OpenSCAD.
 
