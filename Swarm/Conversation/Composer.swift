@@ -27,6 +27,8 @@ struct Composer: View {
     @State private var heldBack: String?
     @State private var checkingSend = false
     @State private var nudge = 0
+    /// The slash command the arrow keys are on.
+    @State private var commandIndex = 0
 
     /// Long enough that the full-height editor helps.
     private var worthExpanding: Bool {
@@ -72,9 +74,28 @@ struct Composer: View {
         focused = true
     }
 
+    /// The command Tab or Return completes to: the one the arrow keys are on.
+    private var highlightedCommand: SlashCommand? {
+        let matches = commandMatches
+        return matches.isEmpty ? nil : matches[min(commandIndex, matches.count - 1)]
+    }
+
+    /// The arrow keys move through the commands, wrapping at the ends; Return takes one.
+    private func commandKey(_ key: ComposerListKey) -> Bool {
+        let count = commandMatches.count
+        guard count > 0 else { return false }
+        switch key {
+        case .up: commandIndex = (min(commandIndex, count - 1) + count - 1) % count
+        case .down: commandIndex = (min(commandIndex, count - 1) + 1) % count
+        case .pick: if let highlightedCommand { complete(highlightedCommand) }
+        }
+        return true
+    }
+
     private var commandList: some View {
         VStack(alignment: .leading, spacing: 0) {
             ForEach(commandMatches) { command in
+                let highlighted = command.id == highlightedCommand?.id
                 Button { complete(command) } label: {
                     HStack(alignment: .firstTextBaseline, spacing: Space.m) {
                         Text("/" + command.name)
@@ -90,6 +111,7 @@ struct Composer: View {
                     }
                     .padding(.horizontal, Space.sm)
                     .padding(.vertical, Space.s)
+                    .background(highlighted ? Theme.fill : .clear, in: .rounded(Radius.s))
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -109,7 +131,8 @@ struct Composer: View {
                          onPasteImage: { image in add(image) },
                          onSubmit: { if canSend { send() } },
                          suggestion: suggestion,
-                         completion: commandMatches.first.map { "/\($0.name) " },
+                         completion: highlightedCommand.map { "/\($0.name) " },
+                         onListKey: commandKey,
                          marks: personalDataMarks,
                          markColor: personalDataColor)
             .frame(maxWidth: .infinity, alignment: .topLeading)
@@ -236,6 +259,7 @@ struct Composer: View {
             scannedText = text
         }
         .animation(Motion.quick, value: commandMatches)
+        .onChange(of: commandMatches.map(\.name)) { commandIndex = 0 }
         .onAppear {
             if draft.isEmpty, let saved = UserDefaults.standard.string(forKey: draftKey) { draft = saved }
             #if DEBUG
@@ -660,3 +684,6 @@ extension EnvironmentValues {
     /// Lays the composer out as one row, for a tight strip.
     @Entry var composerSingleRow = false
 }
+
+/// A key the composer's text field passes to the slash-command list while it shows.
+enum ComposerListKey { case up, down, pick }

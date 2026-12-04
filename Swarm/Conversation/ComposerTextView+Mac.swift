@@ -17,6 +17,8 @@ struct ComposerTextView: NSViewRepresentable {
     var suggestion: String? = nil
     /// The text Tab completes the draft to: the first matching slash command.
     var completion: String? = nil
+    /// The arrow keys and Return for a list shown over the field, such as slash commands. True when the list took the key.
+    var onListKey: ((ComposerListKey) -> Bool)? = nil
     /// Ranges to mark, such as personal data, and their color.
     var marks: [NSRange] = []
     var markColor: NSColor = .systemYellow
@@ -80,6 +82,7 @@ struct ComposerTextView: NSViewRepresentable {
         view.onSubmit = onSubmit
         view.suggestion = suggestion
         view.completion = completion
+        view.onListKey = onListKey
         view.string = text
         highlight(view)
         scroll.documentView = view
@@ -94,6 +97,7 @@ struct ComposerTextView: NSViewRepresentable {
         view.onSubmit = onSubmit
         view.suggestion = suggestion
         view.completion = completion
+        view.onListKey = onListKey
         // The text size changed: restyle what's typed, and the placeholder it draws in the view's font.
         let resized = view.font != font
         if resized { view.font = font }
@@ -202,8 +206,14 @@ final class ComposerNSTextView: NSTextView {
     var onSubmit: (() -> Void)?
     var suggestion: String?
     var completion: String?
+    var onListKey: ((ComposerListKey) -> Bool)?
 
     override var allowsVibrancy: Bool { false }
+
+    /// Up, Down and Return go to a list shown over the field before they move the cursor or break the line.
+    override func moveUp(_ sender: Any?) { if onListKey?(.up) != true { super.moveUp(sender) } }
+    override func moveDown(_ sender: Any?) { if onListKey?(.down) != true { super.moveDown(sender) } }
+    override func insertNewline(_ sender: Any?) { if onListKey?(.pick) != true { super.insertNewline(sender) } }
 
     /// Makes the suggestion the text, with the cursor at its end.
     func acceptSuggestion() -> Bool {

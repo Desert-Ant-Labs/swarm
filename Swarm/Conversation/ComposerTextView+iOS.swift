@@ -18,6 +18,8 @@ struct ComposerTextView: UIViewRepresentable {
     var suggestion: String? = nil
     /// The text Tab completes the draft to: the first matching slash command.
     var completion: String? = nil
+    /// The arrow keys and Return for a list shown over the field, such as slash commands. True when the list took the key.
+    var onListKey: ((ComposerListKey) -> Bool)? = nil
     /// Ranges to mark, such as personal data, and their color.
     var marks: [NSRange] = []
     var markColor: UIColor = .systemYellow
@@ -49,6 +51,7 @@ struct ComposerTextView: UIViewRepresentable {
         view.onSubmit = onSubmit
         view.suggestion = suggestion
         view.completion = completion
+        view.onListKey = onListKey
         view.text = text
         view.updatePlaceholder()
         highlight(view)
@@ -63,6 +66,7 @@ struct ComposerTextView: UIViewRepresentable {
         view.onSubmit = onSubmit
         view.suggestion = suggestion
         view.completion = completion
+        view.onListKey = onListKey
         // The text size changed: restyle what's typed, and the placeholder.
         let resized = view.font != font
         if resized {
@@ -142,8 +146,10 @@ final class ComposerUITextView: UITextView {
     var onSubmit: (() -> Void)?
     var suggestion: String?
     var completion: String?
+    var onListKey: ((ComposerListKey) -> Bool)?
 
     /// Command-Return sends, as in Messages and Mail on iPad; Tab takes Claude's suggestion.
+    /// With a hardware keyboard and the slash-command list showing, the arrows and Return work it.
     override var keyCommands: [UIKeyCommand]? {
         let send = UIKeyCommand(title: "Send", action: #selector(submit), input: "\r", modifierFlags: .command)
         send.wantsPriorityOverSystemBehavior = true
@@ -153,8 +159,20 @@ final class ComposerUITextView: UITextView {
             take.wantsPriorityOverSystemBehavior = true
             commands.append(take)
         }
+        if completion != nil, onListKey != nil {
+            for (input, action) in [(UIKeyCommand.inputUpArrow, #selector(listUp)), (UIKeyCommand.inputDownArrow, #selector(listDown)),
+                                    ("\r", #selector(listPick))] {
+                let command = UIKeyCommand(input: input, modifierFlags: [], action: action)
+                command.wantsPriorityOverSystemBehavior = true
+                commands.append(command)
+            }
+        }
         return commands + (super.keyCommands ?? [])
     }
+
+    @objc private func listUp() { _ = onListKey?(.up) }
+    @objc private func listDown() { _ = onListKey?(.down) }
+    @objc private func listPick() { if onListKey?(.pick) != true { insertText("\n") } }
 
     @objc private func takeSuggestion() {
         if let completion, !text.isEmpty {
