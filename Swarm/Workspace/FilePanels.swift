@@ -14,9 +14,10 @@ final class FilePanels {
     /// A short note at the top of a session's panel; `FileInspector` clears it after 3s.
     var panelNotice: [String: String] = [:]
 
-    /// Opens the panel on a folder in the browser.
+    /// Opens the panel on a folder in the browser, in place of the files open over it.
     func browseFiles(for id: String, from path: String) {
         withAnimation(Motion.gentle) {
+            docStacks[id] = nil
             browserRoots[id] = path
             folderStacks[id] = nil
         }
