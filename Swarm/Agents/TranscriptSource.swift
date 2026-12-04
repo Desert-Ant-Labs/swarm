@@ -85,6 +85,9 @@ protocol TranscriptBuilder: AnyObject {
     func title(_ title: String)
     /// A user message; settles the pending copy sent from the app.
     func user(_ text: String, images: [Data], id: String)
+    /// The file a pasted image came from. An image sent alone arrives with no text to
+    /// match, so its path is what settles the pending copy.
+    func imageSource(_ path: String)
     func assistant(_ text: String, id: String)
     func tool(_ call: ToolCall, id: String)
     func toolResult(of toolID: String, text: String, isError: Bool)
@@ -103,6 +106,7 @@ protocol TranscriptBuilder: AnyObject {
 }
 
 extension TranscriptBuilder {
+    func imageSource(_ path: String) {}
     func toolImages(of toolID: String, _ images: [Data]) {}
     func workingDirectory(_ path: String) {}
     func backgroundTask(_ id: String, _ update: BackgroundTask.Update) {}

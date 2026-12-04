@@ -396,6 +396,11 @@ final class Conversation: TranscriptBuilder {
         if !readingHistory, !text.isEmpty { settlePending(with: text) }
     }
 
+    func imageSource(_ path: String) {
+        guard !readingHistory, !path.isEmpty else { return }
+        pending.removeAll { $0.text.contains(path) }
+    }
+
     func assistant(_ text: String, id: String) { items.append(ChatItem(id: id, kind: .assistant(text), date: readingDate)) }
 
     func tool(_ call: ToolCall, id: String) {

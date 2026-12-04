@@ -222,7 +222,9 @@ final class ClaudeTranscriptParser: TranscriptParser {
         } else if text.hasPrefix("[Request interrupted") {
             c.event("Interrupted", id: id)
         } else if text.hasPrefix("[Image: original") || text.hasPrefix("[Image: source") {
-            return
+            if text.hasPrefix("[Image: source: "), text.hasSuffix("]") {
+                c.imageSource(String(text.dropFirst("[Image: source: ".count).dropLast()))
+            }
         } else if text.hasPrefix("<"), !text.hasPrefix("<pasted_content") {
             if !images.isEmpty { c.user("", images: images, id: id) }
         } else if meta {
