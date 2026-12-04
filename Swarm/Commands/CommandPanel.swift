@@ -19,6 +19,9 @@ struct CommandPanel: View {
         let title: String
         var subtitle: String? = nil
         let symbol: String
+        /// A session's tag color, for its icon; with `dot`, drawn as the tag's dot in place of the icon.
+        var tint: Color? = nil
+        var dot = false
         var shortcut: String? = nil
         var destructive = false
         let run: () -> Void
@@ -75,9 +78,15 @@ struct CommandPanel: View {
 
     private func row(_ c: Command, on: Bool) -> some View {
         HStack(spacing: Space.m) {
-            Image(systemName: c.symbol)
-                .frame(width: Size.rowIcon)
-                .foregroundStyle(c.destructive ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
+            Group {
+                if c.dot, let tint = c.tint {
+                    NameDot(color: tint)
+                } else {
+                    Image(systemName: c.symbol)
+                        .foregroundStyle(c.destructive ? AnyShapeStyle(.red) : c.tint.map { AnyShapeStyle($0) } ?? AnyShapeStyle(.secondary))
+                }
+            }
+            .frame(width: Size.rowIcon)
             VStack(alignment: .leading, spacing: 1) {
                 Text(c.title).foregroundStyle(c.destructive ? AnyShapeStyle(.red) : AnyShapeStyle(.primary))
                 if let s = c.subtitle { Text(s).font(.caption).foregroundStyle(.secondary) }
@@ -114,9 +123,11 @@ struct CommandPanel: View {
         Array(model.visibleSessions.filter { $0.id != model.selectedID }.sorted { $0.activity > $1.activity }.prefix(3))
     }
 
+    /// Opens a session, shown with its tag as in the sidebar: its icon in the tag's color, or the tag's dot.
     private func goTo(_ s: TmuxSession) -> Command {
-        Command(id: "go-\(s.id)", title: s.name, subtitle: [s.hostLabel, s.agent?.command].compactMap { $0 }.joined(separator: " · "),
-                symbol: "rectangle.stack") { model.selectedID = s.id }
+        let tag = model.sessions.tags[s.id], icon = model.sessions.icons[s.id]
+        return Command(id: "go-\(s.id)", title: s.name, subtitle: [s.hostLabel, s.agent?.command].compactMap { $0 }.joined(separator: " · "),
+                       symbol: icon ?? "rectangle.stack", tint: tag?.color, dot: icon == nil && tag != nil) { model.selectedID = s.id }
     }
 
     private var commands: [Command] {
