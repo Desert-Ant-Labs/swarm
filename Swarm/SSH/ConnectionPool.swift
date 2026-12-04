@@ -51,7 +51,9 @@ actor ConnectionPool {
                 hostKeyValidator: .custom(validator)
             )
             settings.connectTimeout = .seconds(6)
-            return try await withTimeout(Timeouts.connect) { try await SSHClient.connect(to: settings) }
+            return try await withTimeout(Timeouts.connect, late: { client in Task { try? await client.close() } }) {
+                try await SSHClient.connect(to: settings)
+            }
         }
         pending[host.name] = task
         defer { pending[host.name] = nil }
@@ -158,7 +160,7 @@ actor ConnectionPool {
             let id = ObjectIdentifier(client)
             if let open = sftpChannels[host.name], open.client == id, open.sftp.isActive { return open.sftp }
             if let task = sftpPending[host.name] { return try await task.value }
-            let task = Task { try await withTimeout(Timeouts.connect) { try await client.openSFTP() } }
+            let task = Task { try await withTimeout(Timeouts.connect, late: { sftp in Task { try? await sftp.close() } }) { try await client.openSFTP() } }
             sftpPending[host.name] = task
             defer { sftpPending[host.name] = nil }
             let sftp = try await task.value
@@ -251,18 +253,78 @@ struct TimeoutError: Error {}
 /// Wraps a failure from before a command was sent, so `run` knows a retry is safe.
 private struct NotStarted: Error { let underlying: Error }
 
-/// Runs `operation`, cancelling it and throwing `TimeoutError` after `seconds`.
-func withTimeout<T>(_ seconds: Double, _ operation: @escaping @Sendable () async throws -> T) async throws -> T {
-    try await withThrowingTaskGroup(of: T.self) { group in
-        group.addTask { try await operation() }
-        group.addTask {
-            try await Task.sleep(for: .seconds(seconds))
-            throw TimeoutError()
+/// Runs `operation`, cancelling it and throwing `TimeoutError` after `seconds`. Returns on time
+/// even when the operation ignores cancellation. A result that comes after the caller has gone
+/// goes to `late`, to close what it opened, such as a connection or a channel.
+func withTimeout<T: Sendable>(_ seconds: Double, late: (@Sendable (T) -> Void)? = nil,
+                              _ operation: @escaping @Sendable () async throws -> T) async throws -> T {
+    let race = TimeoutRace<T>()
+    return try await withTaskCancellationHandler {
+        try await withCheckedThrowingContinuation { continuation in
+            race.start(continuation,
+                       work: Task {
+                           // Cancelled before it began: nothing is sent, such as keys to a pane.
+                           guard !race.isOver else { return }
+                           let result = await outcome(of: operation)
+                           if !race.finish(with: result), case .success(let value) = result { late?(value) }
+                       },
+                       clock: Task {
+                           try? await Task.sleep(for: .seconds(seconds))
+                           if race.finish(with: .failure(TimeoutError())) {
+                               Logger.ssh.notice("timed out after \(seconds)s")
+                           }
+                       })
         }
-        defer { group.cancelAll() }
-        guard let result = try await group.next() else { throw TimeoutError() }
-        return result
+    } onCancel: {
+        race.finish(with: .failure(CancellationError()))
     }
+}
+
+/// The first of a command, its clock, or a cancel resumes the caller, at once: a task group
+/// waits for every child, so a command that ignores cancellation held its timeout forever.
+/// The work still running when the race ends is cancelled and left to finish on its own.
+private final class TimeoutRace<T: Sendable>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var continuation: CheckedContinuation<T, Error>?
+    private var early: Result<T, Error>?
+    private var tasks: [Task<Void, Never>] = []
+
+    func start(_ continuation: CheckedContinuation<T, Error>, work: Task<Void, Never>, clock: Task<Void, Never>) {
+        lock.lock()
+        if let early {
+            lock.unlock()
+            work.cancel(); clock.cancel()
+            continuation.resume(with: early)
+            return
+        }
+        self.continuation = continuation
+        tasks = [work, clock]
+        lock.unlock()
+    }
+
+    var isOver: Bool {
+        lock.lock(); defer { lock.unlock() }
+        return early != nil
+    }
+
+    /// Resumes the caller with `result` if nothing has yet. True when this call ended the race.
+    @discardableResult
+    func finish(with result: Result<T, Error>) -> Bool {
+        lock.lock()
+        guard early == nil else { lock.unlock(); return false }
+        early = result
+        let continuation = self.continuation, tasks = self.tasks
+        self.continuation = nil
+        self.tasks = []
+        lock.unlock()
+        for t in tasks { t.cancel() }
+        continuation?.resume(with: result)
+        return true
+    }
+}
+
+private func outcome<T>(of body: () async throws -> T) async -> Result<T, Error> {
+    do { return .success(try await body()) } catch { return .failure(error) }
 }
 
 /// Offers this device's key, then the old shared key while one is left, one per attempt.
