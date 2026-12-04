@@ -1,0 +1,74 @@
+import SwiftUI
+#if os(macOS)
+import AppKit
+#else
+import UIKit
+#endif
+
+/// Download, in a file's menu: on the Mac into Downloads, shown in Finder; on iPhone and iPad
+/// into the share sheet, to save to Files or send on.
+struct DownloadButton: View {
+    let host: Host
+    let path: String
+
+    var body: some View {
+        Button("Download", systemImage: "arrow.down.circle") {
+            Task { await FileDownload.start(path, on: host) }
+        }
+    }
+}
+
+@MainActor
+enum FileDownload {
+    static func start(_ path: String, on host: Host) async {
+        let name = (path as NSString).lastPathComponent
+        #if os(macOS)
+        guard let folder = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first else { return NSSound.beep() }
+        let url = free(name, in: folder.resolvingSymlinksInPath())
+        do {
+            try await RemoteFiles.download(path, on: host, to: url)
+            NSWorkspace.shared.activateFileViewerSelecting([url])
+        } catch {
+            NSSound.beep()
+        }
+        #else
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let url = folder.appendingPathComponent(name)
+        do {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try await RemoteFiles.download(path, on: host, to: url)
+            share(url)
+        } catch {
+            UINotificationFeedbackGenerator().notificationOccurred(.error)
+        }
+        #endif
+    }
+
+    #if os(macOS)
+    /// `name` in `folder`, or "name 2.ext", "name 3.ext" and so on when it's taken, as Safari names downloads.
+    private static func free(_ name: String, in folder: URL) -> URL {
+        let base = (name as NSString).deletingPathExtension, ext = (name as NSString).pathExtension
+        var url = folder.appendingPathComponent(name)
+        var n = 2
+        while FileManager.default.fileExists(atPath: url.path) {
+            url = folder.appendingPathComponent(ext.isEmpty ? "\(base) \(n)" : "\(base) \(n).\(ext)")
+            n += 1
+        }
+        return url
+    }
+    #else
+    private static func share(_ url: URL) {
+        let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .first { $0.activationState == .foregroundActive }
+        guard let window = scene?.keyWindow, var top = window.rootViewController else { return }
+        while let next = top.presentedViewController { top = next }
+        let sheet = UIActivityViewController(activityItems: [url], applicationActivities: nil)
+        if let popover = sheet.popoverPresentationController {
+            popover.sourceView = window
+            popover.sourceRect = CGRect(x: window.bounds.midX, y: window.bounds.midY, width: 0, height: 0)
+            popover.permittedArrowDirections = []
+        }
+        top.present(sheet, animated: true)
+    }
+    #endif
+}

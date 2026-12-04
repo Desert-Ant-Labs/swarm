@@ -398,6 +398,9 @@ struct FileBrowser: View {
             }
         }
         Button("Copy Path", systemImage: "doc.on.doc") { Pasteboard.string = e.path }
+        if !e.isDirectory, change(e)?.kind != .deleted {
+            DownloadButton(host: host, path: e.path)
+        }
     }
     #endif
 

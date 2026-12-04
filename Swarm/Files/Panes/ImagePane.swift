@@ -54,6 +54,7 @@ struct ImagePane: View {
             .help("Open in Preview")
             .accessibilityLabel("Open in Preview")
         #endif
+        FileWindowMenu(doc: doc)
     }
 }
 

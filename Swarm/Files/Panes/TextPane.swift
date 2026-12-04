@@ -175,6 +175,7 @@ struct TextPane: View {
                 Button("Reload", systemImage: "arrow.clockwise") { Task { await doc.load(); preview = doc.text } }
                 Button("Copy Path", systemImage: "doc.on.doc") { Pasteboard.string = doc.path }
                 Button("Copy Contents", systemImage: "doc.on.clipboard") { Pasteboard.string = doc.text }
+                DownloadButton(host: doc.host, path: doc.path)
                 if hasClose {
                     Divider()
                     Button("Close", systemImage: "xmark", action: onClose)

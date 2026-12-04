@@ -40,14 +40,16 @@ struct FileWindowMenuItems: View {
     }
 }
 
-/// A menu with only those two, for panes that have no menu of their own.
+/// A menu with only those two and Download, for panes that have no menu of their own.
 struct FileWindowMenu: View {
+    var doc: RemoteDocument? = nil
     @Environment(\.fileWindowActions) private var actions
 
     var body: some View {
-        if actions != nil {
+        if actions != nil || doc != nil {
             Menu {
                 FileWindowMenuItems()
+                if let doc { DownloadButton(host: doc.host, path: doc.path) }
             } label: {
                 Image(systemName: "ellipsis")
             }

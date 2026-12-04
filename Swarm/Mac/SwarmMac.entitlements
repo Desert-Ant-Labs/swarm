@@ -8,6 +8,8 @@
 	<key>com.apple.security.network.server</key><true/>
 	<key>com.apple.security.device.audio-input</key><true/>
 	<key>com.apple.security.files.user-selected.read-write</key><true/>
+	<!-- Files downloaded from a machine, from a file's menu. -->
+	<key>com.apple.security.files.downloads.read-write</key><true/>
 	<!-- Projects on this Mac or a mounted share, handed to Finder and VS Code. -->
 	<key>com.apple.security.temporary-exception.files.absolute-path.read-only</key>
 	<array><string>/Users/</string><string>/Volumes/</string></array>

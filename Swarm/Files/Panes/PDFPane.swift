@@ -21,7 +21,7 @@ struct PDFPane: View {
         }
         .fillsCanvas()
         .siblingKeys(doc)
-        .paneBar(title: doc.name, subtitle: doc.host.name, isRoot: isRoot, onClose: onClose) { FileWindowMenu() }
+        .paneBar(title: doc.name, subtitle: doc.host.name, isRoot: isRoot, onClose: onClose) { FileWindowMenu(doc: doc) }
         .task(id: doc.id) {
             pdf = nil
             if doc.data == nil { await doc.load() }

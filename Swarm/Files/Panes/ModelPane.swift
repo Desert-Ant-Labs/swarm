@@ -125,7 +125,7 @@ struct ModelPane: View {
             .accessibilityLabel("Open")
         }
         #endif
-        FileWindowMenu()
+        FileWindowMenu(doc: doc)
     }
 }
 

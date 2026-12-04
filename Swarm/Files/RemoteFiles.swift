@@ -59,6 +59,33 @@ enum RemoteFiles {
         }
     }
 
+    /// Copies a file from the host to `url` a piece at a time, so a large file, such as a video,
+    /// never sits in memory whole.
+    static func download(_ path: String, on host: Host, to url: URL) async throws {
+        try await withSFTP(host) { sftp in
+            let path = try await expand(path, sftp)
+            let file = try await sftp.openFile(filePath: path, flags: .read)
+            do {
+                guard FileManager.default.createFile(atPath: url.path, contents: nil) else { throw CocoaError(.fileWriteUnknown) }
+                let out = try FileHandle(forWritingTo: url)
+                defer { try? out.close() }
+                var offset: UInt64 = 0
+                while true {
+                    try Task.checkCancellation()
+                    let piece = try await file.read(from: offset, length: 1 << 20)
+                    guard piece.readableBytes > 0 else { break }
+                    try out.write(contentsOf: piece.readableBytesView)
+                    offset += UInt64(piece.readableBytes)
+                }
+                try? await file.close()
+            } catch {
+                try? await file.close()
+                try? FileManager.default.removeItem(at: url)
+                throw error
+            }
+        }
+    }
+
     /// Uploads an image fitted by `ImageFit` to ~/.cache/swarm under a timestamped,
     /// randomly tagged name, and returns its absolute path.
     static func upload(_ original: Data, ext originalExt: String, on host: Host) async throws -> String {
