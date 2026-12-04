@@ -1,4 +1,5 @@
 import SwiftUI
+import os
 import MarkdownUI
 
 /// An agent's session as a conversation: messages, replies, the steps between, and a reply field.
@@ -294,6 +295,7 @@ struct ConversationView: View {
         #endif
 
         .onAppear {
+            Logger.conversation.notice("view shown for \(conversation.session.id, privacy: .public), \(conversation.items.count) items")
             conversation.start()
             if !conversation.items.isEmpty {
                 Task { @MainActor in

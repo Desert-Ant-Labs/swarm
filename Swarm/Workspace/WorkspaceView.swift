@@ -1,4 +1,5 @@
 import SwiftUI
+import os
 import PhotosUI
 
 /// A session: the agent's conversation (when its plugin can follow it) or the terminal,
@@ -68,7 +69,10 @@ struct WorkspaceView: View {
                 Color.clear
             }
         }
-        .onChange(of: workspaceKey, initial: true) { model.prepareWorkspace(id) }
+        .onChange(of: workspaceKey, initial: true) { old, new in
+            if old != new { Logger.conversation.notice("workspace \(old, privacy: .public) became \(new, privacy: .public)") }
+            model.prepareWorkspace(id)
+        }
         .background(background.ignoresSafeArea())
         #if os(iOS)
         .containerBackground(background, for: .navigation)

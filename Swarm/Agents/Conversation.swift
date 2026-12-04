@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import os
 
 /// An agent's conversation in a tmux session, read from its transcript on the host.
 /// Follows the file, pages back through history, and sends through the pane.
@@ -200,6 +201,7 @@ final class Conversation: TranscriptBuilder {
         self.agent = agent
         self.source = source
         parser = source.makeParser()
+        Logger.conversation.notice("made for \(session.id, privacy: .public)")
     }
 
     /// tmux commands for the registry's pane, or the session's active pane.
@@ -299,6 +301,7 @@ final class Conversation: TranscriptBuilder {
         var found = lines[2]
         if lines.count >= 4, lines[3].hasPrefix("/") { found = lines[3] }
         if let path, found != path {
+            Logger.conversation.notice("\(self.session.id, privacy: .public): transcript \(path, privacy: .public) became \(found, privacy: .public), id \(lines[0], privacy: .public)")
             reset()
             title = nil; pending = []; todos = []; tasks = [:]
         }
@@ -328,7 +331,11 @@ final class Conversation: TranscriptBuilder {
             return
         }
         guard let (size, count, lines) = try await TranscriptFile.wholeLines(in: path, from: offset, on: host) else { return }
-        if size < offset { reset(); return }
+        if size < offset {
+            Logger.conversation.notice("\(self.session.id, privacy: .public): transcript shrank to \(size) from \(self.offset)")
+            reset()
+            return
+        }
         offset += count
         ingest(lines)
     }
