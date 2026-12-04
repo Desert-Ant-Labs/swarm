@@ -29,7 +29,7 @@ extension View {
     /// the ones around it, under a Copy for the selected text when there is any.
     func menu(_ items: @escaping () -> [MenuAction]) -> some View {
         #if os(macOS)
-        background(MenuRegion(items: items))
+        modifier(MenuRegionModifier(items: items))
         #else
         contextMenu {
             ForEach(items()) { item in
@@ -54,20 +54,41 @@ enum MessageCopy {
 }
 
 #if os(macOS)
+/// Whether the pointer is over a view, as SwiftUI's hover sees it: never for a view that's hidden,
+/// see-through or behind another, which a menu region's bounds alone can't tell.
+private final class Hovered { var isOn = false }
+
+private struct MenuRegionModifier: ViewModifier {
+    let items: () -> [MenuAction]
+    @State private var hovered = Hovered()
+
+    func body(content: Content) -> some View {
+        content
+            .background(MenuRegion(items: items, hovered: hovered))
+            .onHover { hovered.isOn = $0 }
+    }
+}
+
 /// Where a view's menu applies: its own bounds, out of hit testing so it never takes a click.
 private struct MenuRegion: NSViewRepresentable {
     let items: () -> [MenuAction]
+    let hovered: Hovered
 
     func makeNSView(context: Context) -> RegionView {
         let view = RegionView()
         view.items = items
+        view.hovered = hovered
         return view
     }
 
-    func updateNSView(_ view: RegionView, context: Context) { view.items = items }
+    func updateNSView(_ view: RegionView, context: Context) {
+        view.items = items
+        view.hovered = hovered
+    }
 
     final class RegionView: NSView {
         var items: () -> [MenuAction] = { [] }
+        fileprivate var hovered = Hovered()
         override var isFlipped: Bool { true }
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
@@ -99,10 +120,11 @@ private struct MenuRegion: NSViewRepresentable {
         regions = regions.filter { $0.value.view != nil }
     }
 
-    /// Shows the menus under the click, innermost first. False when there are none.
+    /// Shows the menus under the click, innermost first: those whose view the pointer is over,
+    /// not views kept behind another. False when there are none.
     private static func show(for event: NSEvent) -> Bool {
         let hits = regions.values.compactMap(\.view).filter { view in
-            guard view.window === event.window, !view.isHiddenOrHasHiddenAncestor else { return false }
+            guard view.window === event.window, view.hovered.isOn, !view.isHiddenOrHasHiddenAncestor else { return false }
             return view.visibleRect.contains(view.convert(event.locationInWindow, from: nil))
         }
         .sorted { $0.bounds.width * $0.bounds.height < $1.bounds.width * $1.bounds.height }
