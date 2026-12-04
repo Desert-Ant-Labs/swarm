@@ -26,12 +26,13 @@ struct SessionListView: View {
         ScrollViewReader { proxy in
             List(selection: listSelection) {
                 keyPrompt
-                attentionPill(waiting, proxy: proxy)
                 pinnedButton
                 shellRows
                 sessionRows(sessions)
                 hiddenToggle(hiddenCount)
             }
+            .overlay(alignment: .bottom) { attentionPill(waiting, proxy: proxy) }
+            .animation(Motion.quick, value: waiting.isEmpty)
         #if DEBUG && targetEnvironment(simulator)
             .task {
                 guard let id = DebugFlag.listScroll.value else { return }
@@ -141,10 +142,8 @@ struct SessionListView: View {
             AttentionPill(count: waiting.count) {
                 withAnimation(Motion.gentle) { proxy.scrollTo(first.id, anchor: .top) }
             }
-            .plainListRow()
-            .listRowInsets(EdgeInsets(top: Space.xs, leading: Space.l, bottom: Space.xs, trailing: Space.l))
-            .selectionDisabled()
-            .transition(Motion.appear)
+            .padding(.bottom, Space.m)
+            .transition(.move(edge: .bottom).combined(with: .opacity))
         }
     }
 
