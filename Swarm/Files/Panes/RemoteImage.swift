@@ -64,6 +64,10 @@ struct RemoteImage: View {
                     .overlay { Loading(size: .small) }
             }
         }
+        .menu {
+            guard let image else { return [] }
+            return [MenuAction("Copy Image", symbol: "doc.on.doc") { Pasteboard.setImage(image) }]
+        }
         .task(id: path) {
             image = await RemoteImageLoader.image(at: path, on: host)
             failed = image == nil

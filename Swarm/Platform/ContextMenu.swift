@@ -121,7 +121,7 @@ private struct MenuRegion: NSViewRepresentable {
     }
 
     /// Shows the menus under the click, innermost first: those whose view the pointer is over,
-    /// not views kept behind another. False when there are none.
+    /// not views kept behind another. False when none has an item, nor is there a selection to copy.
     private static func show(for event: NSEvent) -> Bool {
         let hits = regions.values.compactMap(\.view).filter { view in
             guard view.window === event.window, view.hovered.isOn, !view.isHiddenOrHasHiddenAncestor else { return false }
@@ -129,15 +129,18 @@ private struct MenuRegion: NSViewRepresentable {
         }
         .sorted { $0.bounds.width * $0.bounds.height < $1.bounds.width * $1.bounds.height }
         guard let innermost = hits.first else { return false }
+        let sections = hits.map { $0.items() }.filter { !$0.isEmpty }
+        let copy = copySelection()
+        guard copy != nil || !sections.isEmpty else { return false }
         let menu = NSMenu()
         menu.autoenablesItems = false
-        if let copy = copySelection() {
+        if let copy {
             menu.addItem(copy)
-            menu.addItem(.separator())
+            if !sections.isEmpty { menu.addItem(.separator()) }
         }
-        for (i, view) in hits.enumerated() {
+        for (i, section) in sections.enumerated() {
             if i > 0 { menu.addItem(.separator()) }
-            for item in view.items() { menu.addItem(MenuItem(item)) }
+            for item in section { menu.addItem(MenuItem(item)) }
         }
         NSMenu.popUpContextMenu(menu, with: event, for: innermost)
         return true
