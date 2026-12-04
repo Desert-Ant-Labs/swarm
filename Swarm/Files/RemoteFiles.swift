@@ -263,19 +263,18 @@ enum RemoteFiles {
             throw error
         }
         do {
-            let result = try await body(sftp)
-            try? await sftp.close()
-            return result
+            return try await body(sftp)
         } catch {
             Logger.ssh.error("sftp on \(host.name, privacy: .public): \(String(describing: error), privacy: .public)")
-            try? await sftp.close()
+            // A request the server refused, such as a missing file, leaves the channel fine.
+            if !sftp.isActive { await ConnectionPool.shared.resetSFTP(host) }
             throw error
         }
     }
 }
 
-/// A few SFTP channels per host at a time: a README with many images opened one each at once,
-/// and the server left the extra subsystem requests unanswered.
+/// A few SFTP requests per host at a time, on the host's one SFTP channel, so a README with
+/// many images doesn't send them all at once.
 private actor SFTPGate {
     static let shared = SFTPGate()
     private let limit = 4

@@ -16,6 +16,9 @@ actor ConnectionPool {
 
     private var clients: [String: SSHClient] = [:]
     private var pending: [String: Task<SSHClient, Error>] = [:]
+    /// Each host's SFTP channel, with the connection it runs on.
+    private var sftpChannels: [String: (client: ObjectIdentifier, sftp: SFTPClient)] = [:]
+    private var sftpPending: [String: Task<SFTPClient, Error>] = [:]
     private var credential: (@Sendable () async -> KeyStore.Credential?)?
 
     func configure(credential: @escaping @Sendable () async -> KeyStore.Credential?) { self.credential = credential }
@@ -146,17 +149,35 @@ actor ConnectionPool {
         return false
     }
 
+    /// The host's SFTP channel, opened once per connection and shared by every file request.
+    /// A channel per request left some open on the host when many opened at once, such as a
+    /// README's images, until the host refused more channels and the rest failed.
     func sftp(for host: Host) async throws -> SFTPClient {
         do {
             let client = try await client(for: host)
-            return try await withTimeout(Timeouts.connect) { try await client.openSFTP() }
+            let id = ObjectIdentifier(client)
+            if let open = sftpChannels[host.name], open.client == id, open.sftp.isActive { return open.sftp }
+            if let task = sftpPending[host.name] { return try await task.value }
+            let task = Task { try await withTimeout(Timeouts.connect) { try await client.openSFTP() } }
+            sftpPending[host.name] = task
+            defer { sftpPending[host.name] = nil }
+            let sftp = try await task.value
+            if let old = sftpChannels[host.name]?.sftp { Task { try? await old.close() } }
+            sftpChannels[host.name] = (id, sftp)
+            return sftp
         } catch is TimeoutError {
             drop(host)
             throw SwarmError.unreachable(host.name)
         }
     }
 
+    /// Closes a host's SFTP channel after it failed, so the next request opens a new one.
+    func resetSFTP(_ host: Host) {
+        if let open = sftpChannels.removeValue(forKey: host.name) { Task { try? await open.sftp.close() } }
+    }
+
     func drop(_ host: Host) {
+        sftpChannels[host.name] = nil
         if let c = clients.removeValue(forKey: host.name) {
             Task { try? await c.close() }
         }
@@ -165,6 +186,7 @@ actor ConnectionPool {
     func dropAll() {
         for (_, c) in clients { Task { try? await c.close() } }
         clients.removeAll()
+        sftpChannels.removeAll()
     }
 }
 
