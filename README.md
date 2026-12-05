@@ -37,7 +37,7 @@ The simplest setup is one Mac and your iPhone or iPad. The Mac runs the agents, 
 
 - Xcode 27 or later, opened once.
 - [Homebrew](https://brew.sh), for XcodeGen.
-- A paid Apple developer account, signed in under Xcode › Settings › Accounts. Free provisioning can't use iCloud, a shared keychain, or Live Activities.
+- A paid Apple developer account, signed in under Xcode › Settings › Accounts on the Mac that builds Swarm. Free provisioning can't use iCloud, a shared keychain, Live Activities, or push notifications.
 - An SSH key with access to your machines. The setup script makes a key if your Mac has none.
 
 ### Every device and machine
@@ -82,8 +82,10 @@ Each session is a tmux session on one of your machines. Start one in the app, or
 ### Sidebar
 
 - Drag a session to reorder the list.
-- Right-click or long-press a session to rename, tag, group, hide, or end it.
-- A new session opens below the selected session.
+- Drag a session onto the open one to show both side by side, on Mac and iPad.
+- Right-click or long-press a session to rename, tag, group, hide, end it, or change its notifications.
+- A new session goes to the top of the list. A session started from another, with New Terminal Here or an agent's `swarm new`, goes right below that session, in its group.
+- A new session with an ended session's name starts clean, without the old one's group, tag, or place in the list.
 
 ### Chat
 
@@ -95,6 +97,8 @@ Each session is a tmux session on one of your machines. Start one in the app, or
 ### Files and git
 
 - Read files, Markdown, and images in the session's folder.
+- Edit text and Markdown files. The checkmark saves your edits and shows the file again.
+- Download a file from its menu: to Downloads on the Mac, and to the share sheet on iPhone and iPad.
 - See uncommitted changes, a file's history, and the diff of every commit.
 
 ### Agent commands
@@ -122,7 +126,7 @@ An agent closes only the sessions it started, and reads or types into another se
 | ⌘T | Switch between the chat and the terminal |
 | ⌘O | Open the session's folder |
 | ⌘K | Open the command panel |
-| ⌘W | End the selected session |
+| ⌘W | End the selected session, or close the pane when the window is split |
 | ⌘/ | Show every shortcut |
 
 ## Keys
@@ -177,7 +181,7 @@ scripts/install-host.sh you@machine   # adds the hooks that report Claude's usag
 scripts/check-host.sh you@machine     # checks a machine and changes nothing
 ```
 
-Swarm keeps its files on each machine in `~/.cache/swarm`: the sessions you've read and tagged, Claude's usage reports, the images you send, the commands agents send the app, your phones' push tokens in `push`, and the `swarm` and `swarm-push` commands in `bin` (see [Agent commands](#agent-commands) and [Push notifications](#push-notifications)). Swarm deletes images and usage reports after 30 days.
+Swarm keeps its files on each machine in `~/.cache/swarm`: the sessions you've read and tagged, Claude's usage reports, the images you send, the commands agents send the app, your phones' push tokens in `push` and what the push hooks keep between events in `push-state`, and the `swarm` and `swarm-push` commands in `bin` (see [Agent commands](#agent-commands) and [Push notifications](#push-notifications)). Swarm deletes images and usage reports after 30 days.
 
 To preview 3MF files, install `unzip` on the machine. To preview `.scad` files, install OpenSCAD.
 
@@ -208,7 +212,7 @@ You set this up once:
 
 Xcode's automatic signing turns on push for the app's App ID. If signing fails on push, turn on Push Notifications for the App ID under [Identifiers](https://developer.apple.com/account/resources/identifiers/list). A build from Xcode gets pushes from Apple's sandbox, and a TestFlight or App Store build from production. The phone tells each machine which one to use.
 
-Choose what you get in Settings › Notifications. Notify on This iPhone covers everything on the phone, and Notify on This Mac covers the Mac's own alerts, which start off. A session that needs you comes with a banner. A finished session sends nothing unless you pick Quietly, which puts it in Notification Center without a banner or sound, or With Banner. A finished push waits 30 seconds, and doesn't go if the session gets a new prompt or asks for something in the meantime. Only one push a minute makes a sound. Each push carries the session's name and replaces the session's last one, so each session keeps one notification. Turn on Not While You're Typing to skip pushes for a session someone typed in during the last 45 seconds. To change this for one session, open the session's menu and pick Notifications. The settings belong to each device: the phone keeps its own, and each machine applies the phone's settings before sending.
+Choose what you get in Settings › Notifications. Notify on This iPhone covers everything on the phone, and Notify on This Mac covers the Mac's own alerts, which start off. A session that needs you comes with a banner. A finished session sends nothing unless you pick Quietly, which puts it in Notification Center without a banner or sound, or With Banner. A finished push waits 30 seconds, and doesn't go if the session gets a new prompt or asks for something in the meantime. Only one push a minute makes a sound. Each push carries the session's name and replaces the session's last one, so each session keeps one notification. Turn on Not While You're Typing to skip pushes for a session someone typed in during the last 45 seconds. To change this for one session, open the session's menu and pick Notifications. The Live Activity shows the sessions that wait for you or work; if you closed it, Show Live Activity in Settings › Notifications brings it back. The settings belong to each device: the phone keeps its own, and each machine applies the phone's settings before sending.
 
 On each machine, `~/.cache/swarm/push` holds one file per phone, with that phone's settings. `~/.cache/swarm/push.log` lists the pushes that failed. When Apple reports an app gone from a phone, the machine deletes that phone's file.
 
@@ -228,7 +232,7 @@ The Mac checks for new devices once a minute, while Swarm is open. Both devices 
 
 ### No pushes
 
-Run `~/.cache/swarm/bin/swarm-push --test` on the machine. It names each phone and why a push failed. With no phones listed, open Swarm on the phone while it can reach the machine. Check `~/.cache/swarm/push.log` for pushes from Claude Code, and run `scripts/install-host.sh you@machine` if Claude Code's settings lack the hooks. Claude Code reads hooks when a session starts, so restart running sessions.
+Check the Push row in Settings › Notifications on the phone: it says when iOS keeps Swarm's notifications off, and offers to turn them on. Then run `~/.cache/swarm/bin/swarm-push --test` on the machine. It names each phone and why a push failed. With no phones listed, open Swarm on the phone while it can reach the machine. Check `~/.cache/swarm/push.log` for pushes from Claude Code, and run `scripts/install-host.sh you@machine` if Claude Code's settings lack the hooks. Claude Code reads hooks when a session starts, so restart running sessions.
 
 ### Unavailable device
 

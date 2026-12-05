@@ -20,7 +20,7 @@ Everything lives in `Swarm/`.
 | `Terminal/` | `TerminalSession` (SwiftTerm over SSH) and its host view |
 | `Screen/` | a host's screen over VNC (`ScreenSession`, `ScreenRegistry`, the canvas) |
 | `Settings/` | hosts, the SSH key, appearance |
-| `Status/` | alerts, the Live Activity, background refresh |
+| `Status/` | alerts, push registration and notification settings, the Live Activity, background refresh |
 | `Commands/` | menu commands, the ⌘K panel, the shortcuts sheet |
 | `Attachments/` | images going to an agent: fitting, pasting, the camera, markup |
 | `Pins/` | pinned messages, as Markdown files in iCloud Drive |
@@ -41,6 +41,7 @@ Everything lives in `Swarm/`.
 - **Selection.** `AppModel` holds the selected session. `WorkspaceView` shows its conversation when the agent's plugin has a `TranscriptSource`, and its terminal otherwise.
 - **Conversation.** `Conversation` polls the transcript with `TranscriptFile`, hands new bytes to the plugin's parser, which writes into a `TranscriptBuilder`. Out come `ChatItems`, which `ConversationView` and its rows draw.
 - **Agent commands.** The `swarm` command (`Tmux/HostKit`), which the app installs on each host, appends a line to `~/.cache/swarm/commands` for what an agent asks of the app, such as `swarm open <path>`. `HostCommands` follows that file on each host over a live SSH stream, so a command lands at once, and `AppModel+AgentCommands` runs it. Marks that sync between devices go through `StateLog` instead, read on each scan.
+- **Notifications.** `Alerts` shows the app's own notifications from each scan; `NotifySettings` decides, per device and per session, what's worth one. Pushes come from the hosts, not a server: `Push` registers the phone and `SessionStore` writes its token and settings to `~/.cache/swarm/push/<token>` on each host. Claude Code's hooks run `swarm-push` (`Tmux/HostKit`, installed by the app; `scripts/install-host.sh` adds the hooks), which applies the phone's settings and sends to Apple with the APNs key in `~/.config/swarm/apns`, or through the host its config names as `RELAY`.
 - **Files.** `FilePanels` keeps each session's open folders and files. `FileInspector` shows them, and the panes load through `RemoteFiles`.
 
 ## Rules
