@@ -38,6 +38,10 @@ enum DebugLaunch {
                     _ = model.terminals.existing(id)?.view.resignFirstResponder()
                 }
                 if DebugFlag.sidebarHidden.isSet { model.columns = .detailOnly }
+                if let text = DebugFlag.demoSend.value, let s = model.session(id: id) {
+                    try? await Task.sleep(for: .seconds(4))
+                    await model.existingConversation(for: s)?.demoSend(text)
+                }
                 if DebugFlag.agentSheet.isSet, let s = model.session(id: id) {
                     try? await Task.sleep(for: .seconds(3))
                     model.existingConversation(for: s)?.sheet = .settings

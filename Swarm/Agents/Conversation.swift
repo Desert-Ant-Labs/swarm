@@ -752,5 +752,31 @@ extension Conversation {
     func loadDemo(transcript: String, screen: [String]) {
         loadDemoContent(Data(transcript.utf8), screen: screen)
     }
+
+    /// Plays out a send as a live session shows it, for checking how the thread moves: the
+    /// message pending, then the transcript bringing it, a tool and its result, and the reply.
+    func demoSend(_ text: String) async {
+        func line(_ json: [String: Any]) {
+            if let data = try? JSONSerialization.data(withJSONObject: json) { ingest(data) }
+        }
+        let n = items.count
+        pending.append(PendingMessage(text: text))
+        try? await Task.sleep(for: .seconds(1.2))
+        line(["type": "user", "uuid": "send-\(n)-u", "message": ["role": "user", "content": text]])
+        working = true
+        try? await Task.sleep(for: .seconds(1.5))
+        line(["type": "assistant", "uuid": "send-\(n)-a1", "message": ["role": "assistant", "id": "send-\(n)-m1",
+              "content": [["type": "text", "text": "Checking the settings tests first."]]]])
+        try? await Task.sleep(for: .seconds(1.5))
+        line(["type": "assistant", "uuid": "send-\(n)-t", "message": ["role": "assistant", "id": "send-\(n)-m2",
+              "content": [["type": "tool_use", "id": "toolu_send\(n)", "name": "Bash", "input": ["command": "npm test -- settings"]]]]])
+        try? await Task.sleep(for: .seconds(1.5))
+        line(["type": "user", "uuid": "send-\(n)-r", "message": ["role": "user",
+              "content": [["type": "tool_result", "tool_use_id": "toolu_send\(n)", "content": "13 passed", "is_error": false]]]])
+        try? await Task.sleep(for: .seconds(1.5))
+        line(["type": "assistant", "uuid": "send-\(n)-a2", "message": ["role": "assistant", "id": "send-\(n)-m3",
+              "content": [["type": "text", "text": "All 13 settings tests still pass after the change."]]]])
+        working = false
+    }
 }
 #endif

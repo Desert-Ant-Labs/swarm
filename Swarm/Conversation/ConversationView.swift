@@ -179,11 +179,15 @@ struct ConversationView: View {
                 } else {
                     WaitingSlot(conversation: conversation)
                 }
-                if state == .working || state == .needsYou {
-                    StatusBadge(state: state)
-                        .padding(.top, ChatStyle.space(Space.xxs))
-                        .id("status")
-                }
+                // Always laid out, shown or not: coming and going, it moved the whole thread a line,
+                // and faded out over the reply that took its place. It leaves at once for that reason.
+                let active = state == .working || state == .needsYou
+                StatusBadge(state: state == .needsYou ? .needsYou : .working)
+                    .opacity(active ? 1 : 0)
+                    .animation(active ? Motion.quick : nil, value: active)
+                    .padding(.top, ChatStyle.space(Space.xxs))
+                    .accessibilityHidden(!active)
+                .id("status")
             }
             .animation(animateArrivals && !prepending ? Motion.gentle : nil, value: conversation.items.count)
             .animation(Motion.quick, value: state)
