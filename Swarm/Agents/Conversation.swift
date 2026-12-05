@@ -385,8 +385,18 @@ final class Conversation: TranscriptBuilder {
         loadingEarlier = true
         defer { loadingEarlier = false }
         let end = historyStart
-        guard let (newStart, data) = try? await TranscriptFile.wholeLines(in: path, before: end, window: Limits.historyWindowBytes, on: host),
-              historyStart == end, self.path == path else { return }
+        let read: (start: UInt64, data: Data)?
+        do {
+            read = try await TranscriptFile.wholeLines(in: path, before: end, window: Limits.historyWindowBytes, on: host)
+        } catch {
+            Logger.conversation.notice("\(self.session.id, privacy: .public): earlier history failed: \(error.localizedDescription, privacy: .public)")
+            return
+        }
+        guard let (newStart, data) = read, historyStart == end, self.path == path else {
+            Logger.conversation.notice("\(self.session.id, privacy: .public): earlier history dropped, read \(read == nil ? "nothing" : "a changed file", privacy: .public)")
+            return
+        }
+        Logger.conversation.debug("\(self.session.id, privacy: .public): earlier history \(newStart)..<\(end), \(data.count) bytes")
         let recent = items, keptTitle = title
         items = []; toolIndex = [:]
         readingHistory = true

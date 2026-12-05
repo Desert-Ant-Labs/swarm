@@ -15,6 +15,8 @@ struct ConversationView: View {
     private static let blockPage = 40
     @State private var sendNow: PendingMessage?
     @State private var loadingMore = false
+    /// How far the thread is pulled down past its top, to load what's above.
+    @State private var pulled: CGFloat = 0
     /// Set once you scroll yourself, so reaching the top asks for more.
     @State private var scrolledByYou = false
     /// Whether the top of the list is on screen, so loading goes on until earlier messages fill it.
@@ -216,13 +218,24 @@ struct ConversationView: View {
             if abs(room - overhang) >= 1 { overhang = room }
         }
         .scrollPosition($position)
-        #if os(iOS)
-        .refreshable { await loadEarlier() }
-        #endif
         .defaultScrollAnchor(.bottom)
-        .onScrollPhaseChange { _, phase in
+        .onScrollPhaseChange { old, phase in
             if phase == .interacting || phase == .tracking || phase == .decelerating { scrolledByYou = true }
+            #if os(iOS)
+            // Let go past the pull distance: load what's above, as pull to refresh does, with
+            // our own loader in place of the system's spinner.
+            if old == .interacting, phase != .interacting, pulled >= Self.pullDistance, hasEarlier(blocks) {
+                Task { await loadEarlier() }
+            }
+            #endif
         }
+        #if os(iOS)
+        .onScrollGeometryChange(for: CGFloat.self) { geo in
+            max(-(geo.contentOffset.y + geo.contentInsets.top), 0)
+        } action: { _, pull in
+            pulled = pull
+        }
+        #endif
         #if os(iOS)
         .simultaneousGesture(TapGesture().onEnded { Keyboard.dismiss() })
         #endif
@@ -242,6 +255,12 @@ struct ConversationView: View {
                     if DebugFlag.scrollTop.isSet {
                         try? await Task.sleep(for: .seconds(2))
                         position.scrollTo(point: .zero)
+                    }
+                    if DebugFlag.loadEarlier.isSet {
+                        try? await Task.sleep(for: .seconds(2))
+                        let before = blocks.count
+                        await loadEarlier()
+                        Logger.conversation.notice("debug load earlier: blocks \(before) to \(blocks.count), shown \(shownBlocks), more \(conversation.hasEarlier)")
                     }
                     #endif
                 }
@@ -456,7 +475,14 @@ struct ConversationView: View {
     @ViewBuilder private var earlierHint: some View {
         Group {
             #if os(iOS)
-            Color.clear.frame(height: 1)
+            let reveal = loadingMore ? 1 : min(pulled / Self.pullDistance, 1)
+            Loading(size: .small)
+                .opacity(hasEarlier(blocks) || loadingMore ? reveal : 0)
+                .scaleEffect(0.6 + 0.4 * reveal)
+                // In the space the pull opens above the thread, then in line while it loads.
+                .frame(height: loadingMore ? ChatStyle.space(Space.xl) : 1, alignment: .bottom)
+                .offset(y: loadingMore ? 0 : -pulled / 2)
+                .animation(Motion.quick, value: loadingMore)
             #else
             if loadingMore {
                 Loading(size: .small)
@@ -513,6 +539,9 @@ struct ConversationView: View {
     }
 
     private var blocks: [ChatBlock] { ChatBlock.group(conversation.items) }
+
+    /// How far to pull down past the top to load earlier messages.
+    private static let pullDistance: CGFloat = 70
 
     /// The first block that arrived since the session was last read, when it opened unread,
     /// and how many messages came from there on.

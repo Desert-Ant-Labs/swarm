@@ -4,6 +4,8 @@ import Foundation
 /// Used over SFTP's 32 KB packets because one line can be most of a megabyte (an image).
 enum TranscriptFile {
     private static let readTimeout: Double = 30
+    /// Earlier history can be several megabytes of screenshots, slow to come over a phone's connection.
+    private static let historyTimeout: Double = 90
 
     /// The whole lines from byte `start`, about `limit` bytes at most (more when one line is longer), their byte count, and the file's size.
     /// A capped read leaves the rest for the next read, so a big backlog arrives in steps instead of timing out every time.
@@ -24,7 +26,7 @@ enum TranscriptFile {
     static func wholeLines(in path: String, before end: UInt64, window: UInt64, on host: Host) async throws -> (start: UInt64, data: Data)? {
         let script = #"my ($f, $e, $w) = @ARGV; open(my $h, "<:raw", $f) or exit 1; my $o = $e; my $b = ""; while (1) { my $n = $o > $w ? $w : $o; $o -= $n; seek($h, $o, 0); read($h, my $c, $n); $b = $c . $b; last if $o == 0; my $i = index($b, "\n"); next if $i < 0 || $i >= length($b) - 1; (my $t = substr($b, $i + 1)) =~ s{[A-Za-z0-9+/=]{2000,}}{}g; if (length($t) >= $w || length($b) >= 8 * $w) { $o += $i + 1; $b = substr($b, $i + 1); last; } } print "$o\n", $b;"#
         let out = try await ConnectionPool.shared.run(
-            "perl -e \(shellQuoted(script)) \(shellQuoted(path)) \(end) \(window)", on: host, timeout: readTimeout)
+            "perl -e \(shellQuoted(script)) \(shellQuoted(path)) \(end) \(window)", on: host, timeout: historyTimeout)
         guard let nl = out.firstIndex(of: "\n"), let start = UInt64(out[..<nl]) else { return nil }
         return (start, Data(out[out.index(after: nl)...].utf8))
     }

@@ -27,6 +27,8 @@ enum DebugFlag: String, CaseIterable {
     case toggleSidebar = "SWARM_TOGGLE_SIDEBAR"
     case listScroll = "SWARM_LIST_SCROLL"
     case scrollTop = "SWARM_SCROLL_TOP"
+    /// Pulls in earlier messages once the conversation loads, as pull to refresh does.
+    case loadEarlier = "SWARM_LOAD_EARLIER"
     /// Opens text files scrolled to the middle, to see what sits under a pane's bar.
     case fileMiddle = "SWARM_FILE_MIDDLE"
     /// "text": types it into the composer and focuses it; "expand:text" opens the expanded editor. With hide keyboard, unfocuses it after.
