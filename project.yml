@@ -105,6 +105,25 @@ targets:
         INFOPLIST_FILE: Swarm/Resources/Info.plist
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         SWIFT_STRICT_CONCURRENCY: minimal
+    scheme:
+      testTargets:
+        - SwarmTests
+
+  # Unit tests for the app's pure logic: parsing, grouping, ordering, the state log.
+  # Swift Testing, hosted in the iOS app so `@testable import Swarm` reaches everything.
+  SwarmTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: SwarmTests
+    dependencies:
+      - target: Swarm
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(SWARM_BUNDLE_PREFIX).swarm.tests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_HOST: $(BUILT_PRODUCTS_DIR)/Swarm.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Swarm
+        BUNDLE_LOADER: $(TEST_HOST)
 
   # The Live Activity's views: Lock Screen and Dynamic Island. Shares only the
   # activity's description and the shared colors with the app.
