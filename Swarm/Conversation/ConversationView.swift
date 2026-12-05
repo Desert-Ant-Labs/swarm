@@ -282,9 +282,19 @@ struct ConversationView: View {
         .scrollTopFade()
         #endif
         .canvasBackground()
+        // Always there and faded out, not added and taken away: taken away while the panel or the
+        // document animated, the loader sometimes stayed behind, in the middle of the messages.
+        .overlay {
+            let loads = conversation.loading && conversation.items.isEmpty
+            Loading(size: .small, running: loads)
+                .opacity(loads ? 1 : 0)
+                .animation(Motion.quick, value: loads)
+                .allowsHitTesting(false)
+                .accessibilityHidden(!loads)
+        }
         .overlay {
             if conversation.loading && conversation.items.isEmpty {
-                Loading(size: .small)
+                EmptyView()
             } else if conversation.error != nil, conversation.items.isEmpty, conversation.signIn == nil {
                 EmptyConversation(reason: conversation.error) {
                     withAnimation(Motion.gentle) { model.chosenModes[conversation.session.id] = .terminal }

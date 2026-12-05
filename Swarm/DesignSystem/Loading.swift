@@ -7,10 +7,12 @@ struct Loading: View {
     enum Size { case small, medium, large }
     var size: Size = .medium
     var label: String?
+    /// Off, the mark stops lighting cells, for a loader kept in place while it's faded out.
+    var running = true
 
     var body: some View {
         VStack(spacing: Space.m) {
-            MarkChase()
+            MarkChase(running: running)
                 .frame(width: width, height: width * 23 / 21)
                 .foregroundStyle(.secondary)
                 .accessibilityLabel(label ?? "Loading")
@@ -33,13 +35,14 @@ struct Loading: View {
 /// The mark's seven cells lit in turn like the brand's `chase` loader: one lap in 1.54s.
 struct MarkChase: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    var running = true
 
     /// When each cell lights, as a fraction of the lap: the brand loader's delays divided by the 1.54s lap.
     private static let delay: [Double] = [0.66, 0, 1.32, 0.22, 1.10, 0.44, 0.88].map { $0 / 1.54 }
     private static let lap = 1.54
 
     var body: some View {
-        TimelineView(.animation(paused: false)) { ctx in
+        TimelineView(.animation(paused: !running)) { ctx in
             let t = ctx.date.timeIntervalSinceReferenceDate
             Canvas { gc, size in
                 let cells = DA.MarkGeometry.cells
