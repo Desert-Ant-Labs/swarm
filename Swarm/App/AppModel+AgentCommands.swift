@@ -1,10 +1,12 @@
 import Foundation
+import os
 
 /// What agents ask of the app with the `swarm` command, as `HostCommands` reads it from their host.
 extension AppModel {
     func run(_ command: HostCommands.Command) {
         switch command.verb {
         case "open": showFile(command.argument, in: command.id)
+        case AgentRequest.commandVerb: answer(command)
         default: break
         }
     }
@@ -15,5 +17,64 @@ extension AppModel {
     func showFile(_ path: String, in id: String) {
         guard let s = session(id: id), let host = hosts.host(named: s.host) else { return }
         Task { await files.openLink(path, from: [s.path], for: s, host: host, reveal: true) }
+    }
+
+    /// A request for another host, or for every host (`AgentRequest`). Checked before anything runs;
+    /// taken on the asking host first, so with Swarm open on several devices only one runs it.
+    func answer(_ command: HostCommands.Command) {
+        let names = Set(hosts.hosts.map(\.name))
+        let now = Date.now.timeIntervalSince1970
+        let pool = ConnectionPool.shared
+        let request: AgentRequest
+        switch AgentRequest.parse(command, hosts: names, now: now) {
+        case .success(let r): request = r
+        case .failure(let invalid):
+            Logger.ssh.notice("refused a swarm request from \(command.id, privacy: .public): \(String(describing: invalid), privacy: .public)")
+            // Says no, so the command doesn't wait 15 seconds and blame the app.
+            guard let to = AgentRequest.replyTo(command, hosts: names, now: now), let origin = hosts.host(named: to.from) else { return }
+            Task {
+                guard (try? await pool.run(AgentRequest.claim(to.id), on: origin)) == true else { return }
+                let reply = AgentRequest.Reply.failure("Swarm refused the request (\(invalid)); run swarm help for the forms it takes")
+                try? await pool.run(AgentRequest.write(reply, id: to.id), on: origin)
+            }
+            return
+        }
+        guard let origin = hosts.host(named: request.from) else { return }
+        let configured = hosts.hosts
+        let states = configured.map { (name: $0.name, state: sessions.hostState[$0.name]) }
+        Task {
+            guard (try? await pool.run(AgentRequest.claim(request.id), on: origin)) == true else { return }
+            let reply: AgentRequest.Reply
+            switch (request.verb, request.host) {
+            case ("hosts", _):
+                reply = AgentRequest.hostsReply(states, from: request.from)
+            case ("list", nil):
+                reply = await Self.listAll(configured)
+            case (_, let name?):
+                if let target = configured.first(where: { $0.name == name }) {
+                    let ran = try? await pool.run(AgentRequest.run([request.verb] + request.args, writes: request.writes), on: target)
+                    reply = ran ?? .failure("\(name) didn't answer")
+                } else {
+                    reply = .failure("no host named \(name)")
+                }
+            default:
+                reply = .failure("can't do that")
+            }
+            try? await pool.run(AgentRequest.write(reply.fitted(keepingEnd: request.verb == "read"), id: request.id), on: origin)
+        }
+    }
+
+    /// Every host's `swarm list` at once, each given 8 seconds, so one slow host can't stall the rest.
+    private static func listAll(_ hosts: [Host]) async -> AgentRequest.Reply {
+        let pool = ConnectionPool.shared
+        let lists = await withTaskGroup(of: (Int, AgentRequest.Reply?).self) { group in
+            for (i, host) in hosts.enumerated() {
+                group.addTask { (i, try? await pool.run(AgentRequest.run(["list"], writes: false, timeout: 8), on: host)) }
+            }
+            var found: [Int: AgentRequest.Reply?] = [:]
+            for await (i, reply) in group { found[i] = reply }
+            return hosts.indices.map { (host: hosts[$0].name, reply: found[$0] ?? nil) }
+        }
+        return AgentRequest.listAllReply(lists)
     }
 }

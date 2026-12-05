@@ -33,3 +33,6 @@ Swarm/Resources/Fonts/
 
 # Host keys pinned by scripts/keys.sh pin, from your known_hosts.
 Swarm/Resources/HostKeys.txt
+
+# The host tools scripts/build.sh builds from host/SwarmTools, carried by the app as files.
+Swarm/Resources/HostTools/

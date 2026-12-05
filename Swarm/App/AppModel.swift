@@ -31,6 +31,9 @@ final class AppModel {
             guard layout != oldValue else { return }
             layout.save()
             if let id = layout.focusedSession, id != oldValue.focusedSession { opened(id) }
+            #if os(iOS)
+            if layout.focusedSession != oldValue.focusedSession { reportFocus() }
+            #endif
         }
     }
 
@@ -215,13 +218,17 @@ final class AppModel {
             NotifySettings.shared.setRule(nil, for: id)
             UserDefaults.standard.removeObject(forKey: DefaultsKey.draft(sessionID: id))
         }
-        sessions.onPublish = { store in
+        #if os(iOS)
+        sessions.onPublish = { [weak self] store in
             Alerts.shared.update(store.sessions)
-            #if os(iOS)
             LiveStatus.shared.update(store.sessions, hidden: store.hidden,
                                      unread: Set(store.sessions.filter { store.isUnread($0) }.map(\.id)))
-            #endif
+            // The selected session may come in with a later scan than the selection.
+            self?.reportFocus()
         }
+        #else
+        sessions.onPublish = { store in Alerts.shared.update(store.sessions) }
+        #endif
         Alerts.shared.visible = { [weak self] in self?.isActive == true ? Set(self?.sessionsOnScreen ?? []) : [] }
         Alerts.shared.open = { [weak self] id in
             self?.selectedID = id

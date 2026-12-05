@@ -9,7 +9,8 @@
 #   swarm-push --message <text>   sends text from this session, for `swarm notify`
 #   swarm-push --deliver  for a relay: sends the pushes another machine hands it on stdin
 #
-# The Swarm app installs this as ~/.cache/swarm/bin/swarm-push. Edits here are overwritten.
+# The Swarm app installs this as ~/.cache/swarm/bin/swarm-push on hosts that can't run the Swift
+# build (host/SwarmTools), such as Linux. Keep the two in step. Edits here are overwritten.
 use strict;
 use warnings;
 use JSON::PP;
@@ -65,7 +66,7 @@ sub hook {
         return;
     }
     # Each phone's own settings, and its rule for this session, say whether it wants this.
-    @phones = grep { wants($_, $kind, $tmux) } @phones or return;
+    @phones = grep { wants($_, $kind, $tmux) && !looking($_, $tmux) } @phones or return;
 
     defined(my $pid = fork) or return;
     return if $pid;
@@ -77,6 +78,9 @@ sub hook {
         sleep $settle;
         exit 0 unless current($tmux, $mark);
     }
+    # Read again at send time: the user may have opened the session while it waited.
+    my %asked = map { $_->{token} => 1 } @phones;
+    @phones = grep { $asked{$_->{token}} && !looking($_, $tmux) } phones() or exit 0;
     my $sound = sound_turn();
     send_all([map { push_for($_, $tmux, $kind, $title, $body, $sound) } @phones]);
     exit 0;
@@ -122,6 +126,14 @@ sub wants {
     return $kind eq 'needs' if $rule eq 'needsYou';
     return ($phone->{NEEDS} // '1') eq '1' if $kind eq 'needs';
     return finished_style($phone) ne 'off';
+}
+
+# Whether the phone shows this session right now: the app writes FOCUS=<time> <socket/name> while
+# the session is on screen, every 10 seconds, so one older than 20 seconds went stale.
+sub looking {
+    my ($phone, $tmux) = @_;
+    my ($at, $key) = ($phone->{FOCUS} // '') =~ /^(\d+(?:\.\d+)?) (.+)$/ or return 0;
+    return $key eq $tmux->{key} && time - $at < 20 && $at <= time + 5;
 }
 
 # How a phone takes finished sessions: off, quiet (into Notification Center, no banner or

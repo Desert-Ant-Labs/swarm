@@ -77,8 +77,24 @@ final class Push {
             "QUIET=\(bit(settings.quietWhileTyping))",
         ] + settings.rules(onHost: host).map { "S\t\($0.rule.rawValue)\t\($0.key)" }
         lines.append("printf '%s\\n' \(fields.map(shellQuoted).joined(separator: " ")) > \(dir)/\(token).new")
+        // The session on screen (`PushFocus`) stays when the settings change.
+        lines.append("grep '^FOCUS=' \(dir)/\(token) >> \(dir)/\(token).new 2>/dev/null")
         lines.append("mv \(dir)/\(token).new \(dir)/\(token)")
         return RemoteCommand(.script(lines.joined(separator: "\n")), retry: .idempotent)
+    }
+
+    /// Sets the session this phone shows, `socket/name`, in its file on the session's host, dated by
+    /// the host's clock; nil clears it. Nil when the host has no file for this phone to change.
+    func focusCommand(key: String?) -> RemoteCommand<Void>? {
+        guard let token, token.allSatisfy(\.isHexDigit), NotifySettings.shared.enabled else { return nil }
+        let file = "\"$HOME/.cache/swarm/push/\(token)\""
+        var script = "[ -f \(file) ] || exit 0\numask 077\ngrep -v '^FOCUS=' \(file) > \(file).focus\n"
+        if let key {
+            let clean = key.components(separatedBy: .newlines).joined(separator: " ")
+            script += "printf 'FOCUS=%s %s\\n' \"$(date +%s)\" \(shellQuoted(clean)) >> \(file).focus\n"
+        }
+        script += "mv \(file).focus \(file)\n"
+        return RemoteCommand(.script(script), timeout: RemoteTimeout.short, retry: .idempotent)
     }
 
     /// Which of Apple's two push services the token belongs to. A build from Xcode is signed

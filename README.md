@@ -107,7 +107,7 @@ Each session is a tmux session on one of your machines. Start one in the app, or
 
 ### Agent commands
 
-Swarm puts a `swarm` command on each machine, and a skill that teaches agents to use it: in `~/.claude/skills/swarm` for Claude Code and in `~/.agents/skills/swarm` for Codex and Pi. Swarm installs both again each time it launches, so they stay current. Agents use the command when you ask, in your own words, such as "start a session for the tests" or "open the report in Files".
+Swarm puts a `swarm` command on each machine, and a skill that teaches agents to use it: in `~/.claude/skills/swarm` for Claude Code and in `~/.agents/skills/swarm` for Codex and Pi. Swarm installs both again each time it launches, so they stay current. Agents use the command when you ask, in your own words, such as "start a session for the tests", "open the report in Files", or "what is the agent on studio doing?".
 
 | Command | What it does |
 | --- | --- |
@@ -119,8 +119,14 @@ Swarm puts a `swarm` command on each machine, and a skill that teaches agents to
 | `swarm send <name> <text>` | Types text into a session and presses Return |
 | `swarm open <path>` | Opens a file or folder in the agent's session's Files panel on your devices, within a second |
 | `swarm notify <text>` | Pushes text to your phone, titled with the agent's session, such as when you ask "tell me when the training run finishes". Needs [push notifications](#push-notifications) |
+| `swarm hosts` | Lists your machines, whether each answers, and how many sessions it runs |
+| `swarm list --all` | Lists the sessions on every machine, each named `machine/name` |
+
+To act on another machine, name the session with its machine, `studio/api`, or add `--host studio` after the command. That works for `new`, `close`, `group`, `list`, `read`, and `send`. The machines can't reach each other, so the command asks Swarm, which already signs in to every machine: the request goes in `~/.cache/swarm/commands`, a device with Swarm open runs it on the other machine, and the answer comes back in `~/.cache/swarm/replies` within a few seconds. Swarm runs only these commands, on machines you added, with each name and text quoted. When Swarm isn't open on any device, the command says so after 15 seconds. Sessions on the agent's own machine don't need Swarm open.
 
 An agent closes only the sessions it started, and reads or types into another session only when you ask it to. Run `~/.cache/swarm/bin/swarm` on a machine to see the commands.
+
+On a Mac, `swarm` and `swarm-push` are Swift programs from `host/SwarmTools`, which `scripts/build.sh` builds for Apple silicon and Intel and puts in the app. Swarm uploads them only when they changed. Other machines, such as Linux, get a shell script and a Perl script that do the same.
 
 ### Keyboard shortcuts
 
@@ -185,7 +191,7 @@ scripts/install-host.sh you@machine   # adds the hooks that report Claude's usag
 scripts/check-host.sh you@machine     # checks a machine and changes nothing
 ```
 
-Swarm keeps its files on each machine in `~/.cache/swarm`: the sessions you've read and tagged, Claude's usage reports, the images you send, the commands agents send the app, your phones' push tokens in `push` and what the push hooks keep between events in `push-state`, and the `swarm` and `swarm-push` commands in `bin` (see [Agent commands](#agent-commands) and [Push notifications](#push-notifications)). Swarm deletes images and usage reports after 30 days.
+Swarm keeps its files on each machine in `~/.cache/swarm`: the sessions you've read and tagged, Claude's usage reports, the images you send, the commands agents send the app and Swarm's answers in `replies`, your phones' push tokens in `push` and what the push hooks keep between events in `push-state`, and the `swarm` and `swarm-push` commands in `bin` (see [Agent commands](#agent-commands) and [Push notifications](#push-notifications)). Swarm deletes images and usage reports after 30 days.
 
 To preview 3MF files, install `unzip` on the machine. To preview `.scad` files, install OpenSCAD.
 
@@ -237,11 +243,11 @@ You set this up once. Each step says where to run it.
 
 You don't change anything in Xcode. Automatic signing turns on push for the app. If a build fails with a signing error about push, turn on Push Notifications for the app's identifier under [Identifiers](https://developer.apple.com/account/resources/identifiers/list). A build from your Mac gets pushes from Apple's test servers, and a TestFlight or App Store build from the live ones. The phone tells each machine which to use.
 
-Choose what you get in Settings › Notifications. Notify on This iPhone covers everything on the phone, and Notify on This Mac covers the Mac's own alerts, which start off. A session that needs you comes with a banner. A finished session sends nothing unless you pick Quietly, which puts it in Notification Center without a banner or sound, or With Banner. A finished push waits 30 seconds, and doesn't go if the session gets a new prompt or asks for something in the meantime. Only one push a minute makes a sound. Each push carries the session's name and replaces the session's last one, so each session keeps one notification. Turn on Not While You're Typing to skip pushes for a session someone typed in during the last 45 seconds. To change this for one session, open the session's menu and pick Notifications. The settings belong to each device: the phone keeps its own, and each machine applies the phone's settings before sending.
+Choose what you get in Settings › Notifications. Notify on This iPhone covers everything on the phone, and Notify on This Mac covers the Mac's own alerts, which start off. A session that needs you comes with a banner. A finished session sends nothing unless you pick Quietly, which puts it in Notification Center without a banner or sound, or With Banner. A finished push waits 30 seconds, and doesn't go if the session gets a new prompt or asks for something in the meantime. Only one push a minute makes a sound. Each push carries the session's name and replaces the session's last one, so each session keeps one notification. Turn on Not While You're Typing to skip pushes for a session someone typed in during the last 45 seconds. The phone gets no push for the session it shows: while Swarm is open on a session, the phone tells that session's machine every 10 seconds, and the machine skips needs you and finished pushes for it. When you leave Swarm or lock the phone, pushes come again within 20 seconds. To change this for one session, open the session's menu and pick Notifications. The settings belong to each device: the phone keeps its own, and each machine applies the phone's settings before sending.
 
 On iPhone, the Live Activity shows the sessions that wait for you, replies you haven't read, and what working sessions wrote in the last 10 minutes, each with its latest reply. A session with nothing new stays off it. Pick what it shows in Settings › Notifications. If you closed it, Show Live Activity there brings it back.
 
-On each machine, `~/.cache/swarm/push` holds one file per phone, with that phone's settings. `~/.cache/swarm/push.log` lists the pushes that failed. When Apple reports an app gone from a phone, the machine deletes that phone's file.
+On each machine, `~/.cache/swarm/push` holds one file per phone, with that phone's settings and the session it shows. `~/.cache/swarm/push.log` lists the pushes that failed. When Apple reports an app gone from a phone, the machine deletes that phone's file.
 
 ## Troubleshooting
 

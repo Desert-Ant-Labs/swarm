@@ -9,6 +9,7 @@ extension AppModel {
         followOpenSession()
         #if os(iOS)
         endBackgroundTime()
+        reportFocus()
         #endif
         // A connection can die while the app is away and still look open: check each now
         // rather than when a command times out, and let hosts that failed connect again at once.
@@ -25,6 +26,7 @@ extension AppModel {
     func resignedActive() {
         isActive = false
         #if os(iOS)
+        reportFocus()
         backgroundTime = UIApplication.shared.beginBackgroundTask(withName: "scan") { [weak self] in
             MainActor.assumeIsolated { self?.endBackgroundTime() }
         }

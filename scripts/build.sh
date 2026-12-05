@@ -8,6 +8,18 @@ cd "${0:A:h}/.."
 [[ -f .env ]] && { set -a; . ./.env; set +a }
 simulator=${SWARM_SIMULATOR:-iPhone 18 Pro}
 dd=${DERIVED:-.build/dd}
+# The host tools (host/SwarmTools), universal, into the app as plain files HostKit uploads to macOS
+# hosts. Gzipped, so the iOS app carries no macOS executable, with each binary's SHA-256 so a host
+# that has it gets no upload. Before xcodegen, so the project lists them.
+tools=Swarm/Resources/HostTools
+swift build --package-path host/SwarmTools -c release --arch arm64 --arch x86_64 -q 2>&1 | { grep -v 'x86_64 architecture is deprecated' || true; }
+bin=$(swift build --package-path host/SwarmTools -c release --arch arm64 --arch x86_64 --show-bin-path)
+mkdir -p $tools
+for t in swarm swarm-push; do
+  gzip -9nc "$bin/$t" > "$tools/$t.gz.new"
+  cmp -s "$tools/$t.gz.new" "$tools/$t.gz" && rm "$tools/$t.gz.new" || mv "$tools/$t.gz.new" "$tools/$t.gz"
+  shasum -a 256 "$bin/$t" | cut -d ' ' -f 1 > "$tools/$t.sha256"
+done
 # xcodegen rewrites the project file: one at a time.
 mkdir -p .build
 until mkdir .build/xcodegen.lock 2>/dev/null; do sleep 0.3; done

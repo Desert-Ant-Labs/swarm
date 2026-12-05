@@ -25,8 +25,8 @@ final class HostProvisioner {
     func prepare(_ host: Host) {
         let name = host.name
         if machines[name] == nil { detectMachine(host) }
-        if kitted.insert(name).inserted, let kit = HostKit.install() {
-            Task { try? await pool.run(kit, on: host) }
+        if kitted.insert(name).inserted {
+            Task { try? await HostKit.install(on: host) }
         }
         #if os(iOS)
         // This phone's push token and settings, written again whenever either changes.
