@@ -53,6 +53,24 @@ struct Marks: Codable, Equatable, Sendable {
 
     var isEmpty: Bool { self == Marks() }
 
+    /// Whether the session, whose marks these are, has new activity and a changed screen since
+    /// it was last open.
+    func isUnread(_ s: TmuxSession) -> Bool {
+        #if DEBUG
+        if DebugFlag.allUnread.isSet { return true }
+        #endif
+        guard let t = seen, s.activity.timeIntervalSince1970 > t + 1 else { return false }
+        guard let seenScreen else { return true }
+        return s.screenHash != seenScreen
+    }
+
+    /// The session's last real activity: its agent's last message, else its last screen change.
+    func lastActive(_ s: TmuxSession) -> Date {
+        if let last = s.run?.lastMessage { return last }
+        if let t = screen?.at { return Date(timeIntervalSince1970: t) }
+        return s.activity
+    }
+
     /// Takes the synced marks that `other` set later: those another device logged, or a later
     /// part of a log. A read mark at the same time wins when it brings its screen.
     mutating func adopt(synced other: Marks, tiesWin: Bool) {

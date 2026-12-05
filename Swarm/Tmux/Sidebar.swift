@@ -57,8 +57,18 @@ extension TmuxSession {
 extension SessionStore {
     /// The sidebar for the current sessions and marks.
     func makeSidebar() -> Sidebar {
+        let machines = machines
+        return Sidebar(sessions, marks: marks.sessions, showHidden: showHidden, collapsed: collapsedGroups,
+                       stale: isStale, machineSymbol: { machines[$0]?.symbol ?? "macmini" })
+    }
+}
+
+extension Sidebar {
+    /// The list for these sessions, in list order, and their marks. A pure function of what it
+    /// is given, so it can be worked out and tested apart from the store.
+    init(_ sessions: [TmuxSession], marks all: [String: Marks], showHidden: Bool, collapsed: Set<String>,
+         stale isStale: (TmuxSession) -> Bool, machineSymbol: (String) -> String) {
         var out = Sidebar()
-        let all = marks.sessions
         func isHidden(_ id: String) -> Bool { all[id]?.hidden.value ?? false }
         func group(_ id: String) -> String? { all[id]?.group.value }
         out.hiddenCount = sessions.reduce(0) { $0 + (isHidden($1.id) ? 1 : 0) }
@@ -73,9 +83,9 @@ extension SessionStore {
         for s in shown {
             let m = all[s.id] ?? Marks()
             out.rows[s.id] = Sidebar.Row(
-                session: s.listed, unread: marks.isUnread(s), stale: isStale(s), hidden: m.hidden.value,
-                tag: m.tag.value, icon: m.icon.value, group: m.group.value, lastActive: marks.lastActive(s),
-                machineSymbol: machines[s.host]?.symbol ?? "macmini")
+                session: s.listed, unread: m.isUnread(s), stale: isStale(s), hidden: m.hidden.value,
+                tag: m.tag.value, icon: m.icon.value, group: m.group.value, lastActive: m.lastActive(s),
+                machineSymbol: machineSymbol(s.host))
             out.animationKey.append("\(s.id)|\(s.state.rawValue)|\(out.rows[s.id]?.unread == true)|\(s.title ?? "")")
             if s.state == .needsYou && !m.hidden.value { out.waiting.append(s.id) }
             // A group's header goes where its first session is, its sessions gathered under it.
@@ -88,7 +98,7 @@ extension SessionStore {
             let inGroup = members[g] ?? []
             out.items.append(.group(g, members: inGroup.map(\.listed)))
             out.order += inGroup.map(\.id)
-            if !collapsedGroups.contains(g) {
+            if !collapsed.contains(g) {
                 out.items += inGroup.map { .session($0.listed, group: g) }
             }
         }
@@ -100,6 +110,6 @@ extension SessionStore {
             out.rows[s.id]?.card = last ? .bottom : .middle
         }
         out.shortcuts = Dictionary(out.order.prefix(9).enumerated().map { ($1, $0 + 1) }, uniquingKeysWith: { a, _ in a })
-        return out
+        self = out
     }
 }

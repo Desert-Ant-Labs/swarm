@@ -8,8 +8,6 @@ import os
 @Observable
 final class SessionStore {
     private enum Timing {
-        static let supervisorInterval: Duration = .seconds(2)
-        static let fallbackScanInterval: Double = 6
         /// How long a failing host keeps its rows.
         static let staleHostRemoval: TimeInterval = 600
         static let publishDelay: Duration = .milliseconds(400)
@@ -81,7 +79,6 @@ final class SessionStore {
     /// Whether any host has answered or failed since launch. A flag, not the scan's time: that
     /// changed on every scan and redrew every view that checked it.
     private(set) var hasScanned = false
-    private(set) var isScanning = false
 
     /// Whether the row comes from an earlier scan because its host hasn't answered since launch or is unreachable.
     func isStale(_ s: TmuxSession) -> Bool {
@@ -97,10 +94,10 @@ final class SessionStore {
         case failed(String)
     }
 
+
     private let hosts: HostStore
+    private let interval: @MainActor @Sendable () -> Double
     private let pool = ConnectionPool.shared
-    private var supervisorTask: Task<Void, Never>?
-    private var interval: () -> Double
     let marks: SessionMarks
     @ObservationIgnored private let log: StateLog
     @ObservationIgnored private let cache = SessionCache()
@@ -110,8 +107,10 @@ final class SessionStore {
     @ObservationIgnored var startedFrom: [String: String] = [:]
     /// Called for a session that's new under the name of one that ended, whose marks are gone.
     @ObservationIgnored var onNewUnderOldName: @MainActor (String) -> Void = { _ in }
+    /// Called with each command an agent sends, once.
+    @ObservationIgnored var onCommand: @MainActor (HostCommands.Command) -> Void = { _ in }
 
-    init(hosts: HostStore, interval: @escaping () -> Double) {
+    init(hosts: HostStore, interval: @escaping @MainActor @Sendable () -> Double) {
         self.hosts = hosts
         self.interval = interval
         let marks = SessionMarks()
@@ -124,140 +123,143 @@ final class SessionStore {
         refreshSidebar()
     }
 
-    // MARK: - Polling
+    // MARK: - Hosts
 
-    /// One scan loop per host, so a slow or unreachable machine delays only its own rows.
-    private var hostLoops: [String: Task<Void, Never>] = [:]
-    /// The scan under way per host; a second request joins it.
-    private var inFlight: [String: Task<Void, Never>] = [:]
+    /// One monitor per host, so a slow or unreachable machine delays only its own rows. Each
+    /// runs its own scans and command watch; this store only takes in what they find.
+    @ObservationIgnored private var monitors: [String: HostMonitor] = [:]
+    @ObservationIgnored private var listeners: [String: Task<Void, Never>] = [:]
+    /// The newest scan taken in from each host's monitor, by its number.
+    @ObservationIgnored private var taken: [String: Int] = [:]
     /// When each host's scans started failing; its rows stay through a brief outage.
-    private var failingSince: [String: Date] = [:]
-    private var publishing: Task<Void, Never>?
-    /// One watch per host on the commands agents send with `swarm`. The Mac keeps them while
-    /// in the background, so a file an agent opens is there when you come back.
-    @ObservationIgnored private var commandLoops: [String: Task<Void, Never>] = [:]
-    /// Called with each command an agent sends, once.
-    @ObservationIgnored var onCommand: @MainActor (HostCommands.Command) -> Void = { _ in }
-    /// Per host, the time of the last command run; a reconnect runs only what came after.
-    @ObservationIgnored private var commandsSince: [String: Double] = [:]
-    @ObservationIgnored private var commandsRun: Set<String> = []
-    @ObservationIgnored private let launched = Date.now.timeIntervalSince1970
+    @ObservationIgnored private var failingSince: [String: Date] = [:]
+    @ObservationIgnored private var publishing: Task<Void, Never>?
+    @ObservationIgnored private var isPolling = false
 
+    /// Keeps every host watched while the app is in front.
     func startPolling() {
         #if DEBUG
         if DemoMode.isOn { return }
         #endif
-        guard supervisorTask == nil else { return }
-        supervisorTask = Task { [weak self] in
-            while !Task.isCancelled {
-                self?.syncHostLoops()
-                try? await Task.sleep(for: Timing.supervisorInterval)
+        guard !isPolling else { return }
+        isPolling = true
+        syncMonitors()
+    }
+
+    /// Stops the scans. The Mac keeps following agents' commands in the background, so a file
+    /// an agent opens is there when you come back.
+    func stopPolling() {
+        isPolling = false
+        for monitor in monitors.values {
+            control {
+                await monitor.stopScanning()
+                #if os(iOS)
+                await monitor.stopCommands()
+                #endif
             }
         }
     }
 
-    func stopPolling() {
-        supervisorTask?.cancel()
-        supervisorTask = nil
-        hostLoops.values.forEach { $0.cancel() }
-        hostLoops = [:]
-        #if os(iOS)
-        commandLoops.values.forEach { $0.cancel() }
-        commandLoops = [:]
-        #endif
+    @ObservationIgnored private var controlling: Task<Void, Never>?
+
+    /// Runs starts and stops in the order they were asked for: a stop and a quick start again,
+    /// as when the app goes away and comes right back, must not land the other way round.
+    private func control(_ action: @escaping @Sendable () async -> Void) {
+        let previous = controlling
+        controlling = Task {
+            await previous?.value
+            await action()
+        }
     }
 
-    /// Starts a loop for each new host and stops those of removed hosts.
-    private func syncHostLoops() {
-        let names = Set(hosts.hosts.map(\.name))
-        for (name, task) in hostLoops where !names.contains(name) {
-            task.cancel()
-            hostLoops[name] = nil
+    /// Makes a monitor for each new host, ends those of removed hosts, and does it again
+    /// whenever the hosts change.
+    private func syncMonitors() {
+        let names = withObservationTracking { Set(hosts.hosts.map(\.name)) } onChange: { [weak self] in
+            Task { @MainActor in self?.syncMonitors() }
         }
-        for (name, task) in commandLoops where !names.contains(name) {
-            task.cancel()
-            commandLoops[name] = nil
+        for (name, monitor) in monitors where !names.contains(name) {
+            control { await monitor.finish() }
+            monitors[name] = nil
+            listeners[name] = nil
+            taken[name] = nil
+            failingSince[name] = nil
         }
         dropRemovedHosts()
-        for host in hosts.hosts where hostLoops[host.name] == nil {
-            let name = host.name
-            hostLoops[name] = Task { [weak self] in
-                while !Task.isCancelled {
-                    await self?.scan(name)
-                    try? await Task.sleep(for: .seconds(self?.interval() ?? Timing.fallbackScanInterval))
-                }
-            }
-        }
-        for host in hosts.hosts where commandLoops[host.name] == nil {
-            let name = host.name
-            commandLoops[name] = Task { [weak self] in
-                while !Task.isCancelled {
-                    if let host = self?.hosts.host(named: name) {
-                        try? await HostCommands.watch(host) { self?.received($0, from: name) }
-                    }
-                    try? await Task.sleep(for: .seconds(5))
-                }
+        guard isPolling else { return }
+        for name in names {
+            let monitor = monitor(for: name)
+            control {
+                await monitor.startScanning()
+                await monitor.startCommands()
             }
         }
     }
 
-    /// Runs a command once, if it came after the last one run from its host, or shortly before launch.
-    private func received(_ command: HostCommands.Command, from host: String) {
-        let since = commandsSince[host] ?? launched - HostCommands.window
-        guard command.at >= since, commandsRun.insert(command.line).inserted else { return }
-        if commandsRun.count > 500 { commandsRun = [command.line] }
-        commandsSince[host] = command.at
-        onCommand(command)
+    /// The host's monitor, made and listened to on first use.
+    private func monitor(for name: String) -> HostMonitor {
+        if let monitor = monitors[name] { return monitor }
+        let hosts = hosts
+        let monitor = HostMonitor(name: name, resolve: { hosts.host(named: $0) }, interval: interval)
+        monitors[name] = monitor
+        if hostState[name] == nil { hostState[name] = .scanning }
+        listeners[name] = Task { [weak self] in
+            for await event in monitor.events { self?.handle(event, from: name) }
+        }
+        return monitor
     }
 
     /// Scans every host in parallel and returns once each has answered or failed.
     func refresh() async {
-        isScanning = true
-        defer { isScanning = false }
         dropRemovedHosts()
-        await withTaskGroup(of: Void.self) { group in
-            for host in hosts.hosts {
-                let name = host.name
-                group.addTask { await self.scan(name) }
+        let all = hosts.hosts.map { ($0.name, monitor(for: $0.name)) }
+        await withTaskGroup(of: (String, HostEvent?).self) { group in
+            for (name, monitor) in all { group.addTask { (name, await monitor.scan()) } }
+            for await (name, event) in group {
+                if let event { handle(event, from: name) }
             }
         }
     }
 
-    /// Scans one host, or joins the scan already under way.
-    func scan(_ name: String) async {
-        if let running = inFlight[name] {
-            await running.value
-            return
-        }
-        let task = Task { await self.performScan(name) }
-        inFlight[name] = task
-        await task.value
-        inFlight[name] = nil
-    }
-
-    private func performScan(_ name: String) async {
-        guard let host = hosts.host(named: name) else { return }
-        if hostState[name] == nil { hostState[name] = .scanning }
-        do {
-            let snapshot = try await pool.run(HostScan.command(host: name, sockets: host.sockets, log: log.cursor(for: name)), on: host)
-            let found = snapshot.sessions, chunk = snapshot.log
-            if let shared = log.absorb(chunk, host: name) { log.merge(shared, host: name) }
-            // A session an agent just started goes under the agent's session.
-            let known = Set(marks.order)
-            for (id, anchor) in chunk.from where !known.contains(id) && Date.now.timeIntervalSince1970 - anchor.at < 300 {
-                startedFrom[id] = anchor.value
-            }
-            apply(found, host: host)
-        } catch {
+    /// Takes in what a monitor found. A scan arrives twice when `refresh` asked for it, through
+    /// the call and the monitor's events, and a slow poll can finish after a newer scan: the
+    /// numbers keep only the newest.
+    private func handle(_ event: HostEvent, from name: String) {
+        switch event {
+        case .scanned(let snapshot, let number):
+            guard isNewest(number, from: name) else { return }
+            apply(snapshot, from: name)
+        case .failed(let error, let number):
+            guard isNewest(number, from: name) else { return }
             markHostFailed(name, error)
+        case .command(let command):
+            onCommand(command)
+            return
+        case .feed(let feed):
+            Logger.scan.info("\(name, privacy: .public): \(feed == .streaming ? "streaming" : "polling", privacy: .public)")
+            return
         }
         if !hasScanned { hasScanned = true }
         arrange()
         publishSoon()
     }
 
-    private func apply(_ found: [TmuxSession], host: Host) {
-        let name = host.name
+    private func isNewest(_ number: Int, from name: String) -> Bool {
+        guard number > taken[name, default: 0] else { return false }
+        taken[name] = number
+        return true
+    }
+
+    private func apply(_ snapshot: HostScan.Snapshot, from name: String) {
+        guard let host = hosts.host(named: name) else { return }
+        if let chunk = snapshot.log {
+            if let shared = log.absorb(chunk, host: name) { log.merge(shared, host: name) }
+            // A session an agent just started goes under the agent's session.
+            let known = Set(marks.order)
+            let now = Date.now.timeIntervalSince1970
+            for (id, anchor) in chunk.from where !known.contains(id) && now - anchor.at < 300 { startedFrom[id] = anchor.value }
+        }
+        let found = snapshot.sessions
         provisioner.prepare(host)
         for id in marks.noteScan(found, host: name) { onNewUnderOldName(id) }
         failingSince[name] = nil
@@ -268,10 +270,9 @@ final class SessionStore {
     }
 
     /// Keeps a failing host's rows, dimmed, until it has failed for `staleHostRemoval`.
-    private func markHostFailed(_ name: String, _ error: Error) {
-        let label = (error as? SwarmError)?.shortLabel ?? "offline"
+    private func markHostFailed(_ name: String, _ error: SwarmError) {
         Logger.scan.error("\(name, privacy: .public): \(String(describing: error), privacy: .public)")
-        if hostState[name] != .failed(label) { hostState[name] = .failed(label) }
+        if hostState[name] != .failed(error.shortLabel) { hostState[name] = .failed(error.shortLabel) }
         let since = failingSince[name] ?? .now
         failingSince[name] = since
         if Date.now.timeIntervalSince(since) > Timing.staleHostRemoval { sessions.removeAll { $0.host == name } }
@@ -282,6 +283,7 @@ final class SessionStore {
         if sessions.contains(where: { !names.contains($0.host) }) { sessions.removeAll { !names.contains($0.host) } }
         hostState = hostState.filter { names.contains($0.key) }
     }
+
 
     /// Saves the cache and calls `onPublish` once a burst of host answers settles.
     private func publishSoon() {

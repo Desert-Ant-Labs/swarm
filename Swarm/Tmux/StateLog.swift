@@ -48,9 +48,9 @@ final class StateLog {
         var end: Int
     }
 
-    /// Each host's log as read so far, folded, and where the next scan reads from.
+    /// Each host's log as read so far, folded. Where the next scan reads from is `HostMonitor`'s
+    /// to keep, since scans reach it first and in order.
     private var folded: [String: SharedState] = [:]
-    func cursor(for host: String) -> Cursor? { folded[host]?.read?.cursor }
 
     /// Adds what a scan read of a host's log to what was read before. Returns the whole log
     /// folded, or nil when nothing new came, since merging the same lines again changes nothing.

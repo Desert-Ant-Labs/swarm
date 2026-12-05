@@ -159,22 +159,10 @@ final class SessionMarks {
     }
 
     /// Whether the session has new activity and a changed screen since it was last open.
-    func isUnread(_ s: TmuxSession) -> Bool {
-        #if DEBUG
-        if DebugFlag.allUnread.isSet { return true }
-        #endif
-        let m = self[s.id]
-        guard let t = m.seen, s.activity.timeIntervalSince1970 > t + 1 else { return false }
-        guard let screen = m.seenScreen else { return true }
-        return s.screenHash != screen
-    }
+    func isUnread(_ s: TmuxSession) -> Bool { self[s.id].isUnread(s) }
 
     /// The last real activity: the agent's last message, else the last screen change.
-    func lastActive(_ s: TmuxSession) -> Date {
-        if let last = s.run?.lastMessage { return last }
-        if let t = self[s.id].screen?.at { return Date(timeIntervalSince1970: t) }
-        return s.activity
-    }
+    func lastActive(_ s: TmuxSession) -> Date { self[s.id].lastActive(s) }
 
     // MARK: - Scans
 

@@ -1,53 +1,143 @@
 import Foundation
 
-/// One host's scan: the script that lists its tmux sessions, panes and live agent runs
-/// in one go, and the parser that reads its output back into sessions.
+/// One host's scan: the shell that lists its tmux sessions, panes and live agent runs in one go,
+/// run once (`command`) or in a loop on the host that prints a scan only when it changed
+/// (`stream`), and the parser that reads its output back into sessions.
+///
+/// The output is lines of fields split by `~|~`: session lines, `@P` pane lines, `@A` agent-run
+/// lines, and the state log's `@L` and `@S` lines. The separator is printable because tmux escapes
+/// control characters when a non-interactive ssh session has no UTF-8 locale. The scripts send
+/// stderr nowhere, since Citadel fails a command on any of it: one grep the host's version refused
+/// once emptied every machine's sessions. They keep to tools macOS and Linux share, and to
+/// what BSD grep allows (no repetition over 255).
 enum HostScan {
-    /// The scan script, run through `ConnectionPool.runScript`. It prints session lines,
-    /// `@P` pane lines and `@A` agent-run lines, fields split by `~|~`.
-    /// The separator is printable because tmux escapes control characters when a
-    /// non-interactive ssh session has no UTF-8 locale. It ends in `true` so a missing
-    /// state log doesn't give the scan a nonzero exit status, which would fail it. Its stderr
-    /// goes nowhere, since any of it fails the whole scan: one grep the host's version refused
-    /// once emptied every machine's sessions.
-    static func script(sockets: [String], log: StateLog.Cursor? = nil) -> String {
-        let script = #"""
+    /// Whether a scan reads the state log, and from where.
+    enum LogRead: Sendable, Equatable {
+        /// From the cursor on; whole without one.
+        case from(StateLog.Cursor?)
+        /// Not at all, while another reader (the stream) keeps the cursor.
+        case skip
+    }
+
+    /// What one scan read: the host's sessions, and the state log lines it read if it read the log.
+    struct Snapshot: Sendable {
+        var sessions: [TmuxSession]
+        var log: StateLog.SharedState?
+
+        /// Both parses, and the screen hashes, run where this is called, off the main actor: the
+        /// output holds every session's screen and, on a first scan, the host's whole state log.
+        init(parsing out: String, host: String, readLog: Bool) {
+            sessions = HostScan.parse(out, host: host)
+            log = readLog ? StateLog.parse(out, host: host) : nil
+        }
+    }
+
+    // MARK: - One scan
+
+    /// The scan as a command. A read, so it may run again when the connection drops under it.
+    /// `cleanup` lets the host's cache drop old files, at most once a day.
+    static func command(host: String, sockets: [String], log: LogRead, cleanup: Bool = true) -> RemoteCommand<Snapshot> {
+        let readLog = log != .skip
+        return RemoteCommand(.script(script(sockets: sockets, log: log, cleanup: cleanup)), timeout: timeout, retry: .idempotent) { out in
+            Snapshot(parsing: out, host: host, readLog: readLog)
+        }
+    }
+
+    /// A scan reads every pane's screen and may wait on a busy tmux server, so it gets longer than most commands.
+    static let timeout: Double = 40
+
+    /// One scan's script. It ends in `true` so a missing state log doesn't give it a nonzero
+    /// exit status, which would fail it.
+    static func script(sockets: [String], log: LogRead = .from(nil), cleanup: Bool = true) -> String {
+        var parts = [prelude(sockets: sockets), "scan"]
+        if cleanup { parts.append(cleanupScript) }
+        if case .from(let cursor) = log { parts.append(startLog(at: cursor) + "\nread_log") }
+        parts.append("true")
+        return parts.joined(separator: "\n")
+    }
+
+    // MARK: - The stream
+
+    /// How the host's loop paces itself, in seconds.
+    enum Pace {
+        /// Between looks. A look that finds tmux unchanged costs a few `tmux list` calls.
+        static let tick = "1.5"
+        /// A full scan at least this often, for what tmux's activity times don't show, such as an
+        /// agent's status in its registry.
+        static let fullScan = 15
+        /// A line at least this often while nothing changes, so the app knows the stream is alive
+        /// and the loop finds out, by a failed write, when the app is gone.
+        static let heartbeat = 15
+        /// The loop ends on its own after this long and the app starts another, so a loop whose
+        /// client vanished without a failed write still goes away.
+        static let lifetime = 1800
+    }
+
+    /// The scan as a loop on the host: a full scan when tmux shows any change (and for two
+    /// seconds after, since its activity times count whole seconds), at least every
+    /// `Pace.fullScan`, printed between `@F` and `@E` lines only when its output or the state log
+    /// changed. Otherwise an `@H` line every `Pace.heartbeat`. SIGPIPE is ignored and every write
+    /// is checked, so the loop exits the first time it can't reach the app.
+    static func stream(sockets: [String], log: StateLog.Cursor?, cleanup: Bool = true) -> RemoteStream {
+        RemoteStream(script: streamScript(sockets: sockets, log: log, cleanup: cleanup), silence: silence)
+    }
+
+    /// How long the app waits for any line, heartbeats included, before it counts the stream dead:
+    /// three missed beats.
+    static let silence = Double(Pace.heartbeat * 3)
+
+    static func streamScript(sockets: [String], log: StateLog.Cursor?, cleanup: Bool = true) -> String {
+        [prelude(sockets: sockets), cleanup ? cleanupScript : "", startLog(at: log), loopScript].joined(separator: "\n")
+    }
+
+    private static let loopScript = #"""
+    trap '' PIPE
+    trap 'exit 0' HUP INT TERM
+    tok=$$
+    started=$(date +%s); full=0; changed=0; said=$started; fp_was=""; fresh=0
+    while :; do
+      now=$(date +%s)
+      [ $((now - started)) -ge \#(Pace.lifetime) ] && exit 0
+      fp=$(fingerprint)
+      [ "$fp" = "$fp_was" ] || { fp_was=$fp; changed=$now; }
+      if [ $((now - changed)) -le 2 ] || [ $((now - full)) -ge \#(Pace.fullScan) ]; then
+        full=$now
+        scan > "$tmp/out.new"
+        if cmp -s "$tmp/out.new" "$tmp/out"; then rm -f "$tmp/out.new"; else mv -f "$tmp/out.new" "$tmp/out"; fresh=1; fi
+      fi
+      was="$lino:$lfrom"
+      read_log > "$tmp/log"
+      [ "$lino:$lfrom" = "$was" ] || fresh=1
+      if [ "$fresh" = 1 ]; then
+        { echo "@F~|~$tok"; cat "$tmp/out" "$tmp/log"; echo "@E~|~$tok"; } > "$tmp/frame"
+        cat "$tmp/frame" || exit 0
+        fresh=0; said=$now
+      elif [ $((now - said)) -ge \#(Pace.heartbeat) ]; then
+        echo "@H~|~$tok" | cat || exit 0
+        said=$now
+      fi
+      sleep \#(Pace.tick) || sleep 2
+    done
+    """#
+
+    // MARK: - Pieces
+
+    /// Settings and functions both scripts share: `scan` prints one scan's sessions, panes and
+    /// agent runs; `fingerprint` prints what tmux shows of them cheaply, to tell when to scan.
+    private static func prelude(sockets: [String]) -> String {
+        let socks = (["\"\""] + sockets.map(shellQuoted)).joined(separator: " ")
+        return #"""
         exec 2>/dev/null
         PATH=/opt/homebrew/bin:/usr/local/bin:$PATH
         L=$(locale -a 2>/dev/null | grep -iE '^(en_US|C)\.utf-?8$' | head -n 1)
         [ -n "$L" ] && export LC_ALL="$L" LANG="$L"
         S='~|~'
         t() { perl -e 'alarm shift; exec @ARGV' 10 tmux "$@"; }
-        tmp=$(mktemp -d "${TMPDIR:-/tmp}/swarm-scan.XXXXXX")
+        tmp=$(mktemp -d "${TMPDIR:-/tmp}/swarm-scan.XXXXXX") || exit 1
         trap 'rm -rf "$tmp"' EXIT
-        PS=$(ps -axo pid=,ppid=,comm= 2>/dev/null)
         busy_of() {
           printf '%s\n' "$PS" | awk -v p="$1" '$2 == p { n = $3; sub(/.*\//, "", n); sub(/^-/, "", n); if (n !~ /^(zsh|bash|sh|fish|gitstatusd.*)$/ && n != "") b = 1 } END { print b + 0 }'
         }
-        k=0
-        for sock in "" \#(sockets.map(shellQuoted).joined(separator: " ")); do
-          k=$((k + 1))
-          if [ -n "$sock" ]; then T="t -u -L $sock"; else T="t -u"; fi
-          $T list-sessions -F "#{session_name}${S}#{session_windows}${S}#{session_attached}${S}#{window_activity}${S}#{session_created}${S}#{pane_current_command}${S}#{pane_current_path}${S}#{pane_pid}" 2>/dev/null > "$tmp/list-$k"
-          i=0
-          while IFS= read -r line; do
-            i=$((i + 1))
-            (
-              name=${line%%"$S"*}
-              pid=${line##*"$S"}
-              rest=${line%"$S"*}
-              tail=$($T capture-pane -p -J -t "=$name:" 2>/dev/null | sed 's/[[:space:]]*$//' | cat -s | tail -n 50 | base64 | tr -d '\n')
-              dir=${rest##*"$S"}
-              branch=$(git -C "$dir" symbolic-ref --short -q HEAD 2>/dev/null)
-              printf '%s%s%s%s%s%s%s%s%s\n' "$sock" "$S" "$rest" "$S" "$(busy_of "$pid")" "$S" "$tail" "$S" "$branch" > "$tmp/session-$k-$i"
-            ) &
-          done < "$tmp/list-$k"
-          $T list-panes -a -F "@P${S}${sock}${S}#{pane_id}${S}#{session_name}${S}#{pane_pid}${S}#{window_active}#{pane_active}" 2>/dev/null
-          PANES="$PANES
-        $($T list-panes -a -F "#{pane_pid} #{session_name}:#{window_id}.#{pane_id}" 2>/dev/null)"
-        done
-        wait
-        cat "$tmp"/session-* 2>/dev/null
         # For agents found by their process: the tmux pane a pid runs in (session:@w.%p),
         # walking up its parents to the pane's shell.
         pane_of() {
@@ -58,60 +148,80 @@ enum HostScan {
             p=$(ps -o ppid= -p "$p" 2>/dev/null | tr -d ' ')
           done
         }
-        # Each agent's live runs, from its own registry.
+        fingerprint() {
+          for sock in \#(socks); do
+            if [ -n "$sock" ]; then T="t -u -L $sock"; else T="t -u"; fi
+            $T list-sessions -F "#{session_name}${S}#{window_activity}${S}#{session_activity}${S}#{session_windows}${S}#{session_attached}${S}#{pane_current_command}${S}#{pane_current_path}" 2>/dev/null
+            $T list-panes -a -F "#{pane_id}${S}#{pane_pid}${S}#{window_active}#{pane_active}" 2>/dev/null
+          done
+        }
+        scan() {
+          rm -f "$tmp"/list-* "$tmp"/session-*
+          PS=$(ps -axo pid=,ppid=,comm= 2>/dev/null)
+          PANES=""
+          k=0
+          for sock in \#(socks); do
+            k=$((k + 1))
+            if [ -n "$sock" ]; then T="t -u -L $sock"; else T="t -u"; fi
+            $T list-sessions -F "#{session_name}${S}#{session_windows}${S}#{session_attached}${S}#{window_activity}${S}#{session_created}${S}#{pane_current_command}${S}#{pane_current_path}${S}#{pane_pid}" 2>/dev/null > "$tmp/list-$k"
+            i=0
+            while IFS= read -r line; do
+              i=$((i + 1))
+              (
+                name=${line%%"$S"*}
+                pid=${line##*"$S"}
+                rest=${line%"$S"*}
+                tail=$($T capture-pane -p -J -t "=$name:" 2>/dev/null | sed 's/[[:space:]]*$//' | cat -s | tail -n 50 | base64 | tr -d '\n')
+                dir=${rest##*"$S"}
+                branch=$(git -C "$dir" symbolic-ref --short -q HEAD 2>/dev/null)
+                printf '%s%s%s%s%s%s%s%s%s\n' "$sock" "$S" "$rest" "$S" "$(busy_of "$pid")" "$S" "$tail" "$S" "$branch" > "$tmp/session-$k-$i"
+              ) &
+            done < "$tmp/list-$k"
+            $T list-panes -a -F "@P${S}${sock}${S}#{pane_id}${S}#{session_name}${S}#{pane_pid}${S}#{window_active}#{pane_active}" 2>/dev/null
+            PANES="$PANES
+        $($T list-panes -a -F "#{pane_pid} #{session_name}:#{window_id}.#{pane_id}" 2>/dev/null)"
+          done
+          wait
+          cat "$tmp"/session-* 2>/dev/null
+          # Each agent's live runs, from its own registry.
         \#(Agents.all.compactMap(\.scanScript).joined(separator: "\n"))
-        # What your devices have read and hidden here (see SharedState).
-        # Once a day: images you sent and usage reports, after 30 days.
-        c="$HOME/.cache/swarm"
-        if [ -d "$c" ] && [ -z "$(find "$c/.cleaned" -mtime -1 2>/dev/null)" ]; then
-          touch "$c/.cleaned"
-          find "$c" -maxdepth 1 -name 'image-*' -mtime +30 -delete 2>/dev/null
-          find "$c/usage" -name '*.json' ! -name limits.json -mtime +30 -delete 2>/dev/null
-          find "$c/scan" -type f -mtime +7 -delete 2>/dev/null
-        fi
-        \#(stateLogScript(after: log))
-        true
-        """#
-        return script
-    }
-
-    /// Prints the state log from `cursor` on, or whole when the file was replaced (folded) or
-    /// shrank, after an `@L~|~inode~|~end~|~from` line. It stops at the last full line, so a
-    /// line being written isn't read half, and reads only to `end`, which the next scan starts from.
-    static func stateLogScript(after cursor: StateLog.Cursor?) -> String {
-        #"""
-        f="$HOME/.cache/swarm/state.log"
-        if [ -f "$f" ]; then
+          true
+        }
+        # The state log (see StateLog) from byte $lfrom of inode $lino on, or whole when the file
+        # was replaced (folded) or shrank, after an @L~|~inode~|~end~|~from line. It stops at the
+        # last full line, so a line being written isn't read half, and moves lino and lfrom to
+        # where the next read starts. Nothing without a log.
+        read_log() {
+          f="$HOME/.cache/swarm/state.log"
+          [ -f "$f" ] || { lino=""; lfrom=0; return; }
           ino=$(ls -di "$f" | awk '{ print $1 }')
           end=$(wc -c < "$f" | tr -d ' ')
           if [ "$end" -gt 0 ] && [ "$(tail -c 1 "$f" | od -An -c | tr -d ' ')" != '\n' ]; then
             end=$((end - $(tail -n 1 "$f" | wc -c | tr -d ' ')))
           fi
-          from=\#(cursor?.end ?? 0)
-          [ "$ino" = \#(shellQuoted(cursor?.inode ?? "")) ] && [ "$from" -le "$end" ] || from=0
-          echo "@L~|~$ino~|~$end~|~$from"
-          head -c "$end" "$f" | tail -c +$((from + 1)) | sed 's/^/@S~|~/'
-        fi
+          [ "$ino" = "$lino" ] && [ "$lfrom" -le "$end" ] || lfrom=0
+          echo "@L~|~$ino~|~$end~|~$lfrom"
+          head -c "$end" "$f" | tail -c +$((lfrom + 1)) | sed 's/^/@S~|~/'
+          lino=$ino; lfrom=$end
+        }
         """#
     }
 
-    /// What one scan read: the host's sessions, and the state log lines it read.
-    struct Snapshot: Sendable {
-        var sessions: [TmuxSession]
-        var log: StateLog.SharedState
+    /// Where `read_log` starts: the cursor, or the whole file without one.
+    private static func startLog(at cursor: StateLog.Cursor?) -> String {
+        "lino=\(shellQuoted(cursor?.inode ?? "")); lfrom=\(cursor?.end ?? 0)"
     }
 
-    /// The scan as a command. A read, so it may run again when the connection drops under it.
-    /// Both parses, and the screen hashes, run off the main actor: the output holds every
-    /// session's screen and, on a first scan, the host's whole state log.
-    static func command(host: String, sockets: [String], log: StateLog.Cursor?) -> RemoteCommand<Snapshot> {
-        RemoteCommand(.script(script(sockets: sockets, log: log)), timeout: timeout, retry: .idempotent) { out in
-            Snapshot(sessions: parse(out, host: host), log: StateLog.parse(out, host: host))
-        }
-    }
-
-    /// A scan reads every pane's screen and may wait on a busy tmux server, so it gets longer than most commands.
-    static let timeout: Double = 40
+    /// Once a day: images you sent and usage reports after 30 days, scan caches after 7.
+    private static let cleanupScript = #"""
+    c="$HOME/.cache/swarm"
+    if [ -d "$c" ] && [ -z "$(find "$c/.cleaned" -mtime -1 2>/dev/null)" ]; then
+      touch "$c/.cleaned"
+      find "$c" -maxdepth 1 -name 'image-*' -mtime +30 -delete 2>/dev/null
+      find "$c/usage" -name '*.json' ! -name limits.json -mtime +30 -delete 2>/dev/null
+      find "$c/scan" -type f -mtime +7 -delete 2>/dev/null
+    fi
+    """#
 
     static func isoDate(_ s: String) -> Date? {
         guard !s.isEmpty else { return nil }

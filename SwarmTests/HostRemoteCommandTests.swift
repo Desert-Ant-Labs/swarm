@@ -42,14 +42,14 @@ struct HostRemoteCommandTests {
     }
 
     @Test func idempotentCommandsMayRetry() {
-        #expect(HostScan.command(host: "mini", sockets: [], log: nil).retry == .idempotent)
+        #expect(HostScan.command(host: "mini", sockets: [], log: .from(nil)).retry == .idempotent)
         #expect(AccessLine.list.retry == .idempotent)
         #expect(AccessLine.add("ssh-ed25519 AAAA me").retry == .idempotent)
         #expect(AccessLine.remove(blob: "AAAA").retry == .idempotent)
     }
 
     @Test func timeouts() {
-        #expect(HostScan.command(host: "mini", sockets: [], log: nil).timeout == HostScan.timeout)
+        #expect(HostScan.command(host: "mini", sockets: [], log: .from(nil)).timeout == HostScan.timeout)
         #expect(HostScan.timeout > RemoteTimeout.standard)
         #expect(StateLog.append(["x"]).timeout == RemoteTimeout.short)
         #expect(HostCommands.stream.silence != nil)
