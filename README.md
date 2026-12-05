@@ -193,28 +193,49 @@ To preview 3MF files, install `unzip` on the machine. To preview `.scad` files, 
 
 Your machines push to your iPhone or iPad when Claude Code needs you, while Swarm is closed, and when an agent finishes if you want that too. Each machine sends its own pushes with your APNs key, so no server sits in between. Pushes work with Claude Code; Codex and Pi don't have the hooks yet.
 
-You set this up once:
+Before you start:
 
-1. Make an APNs key at [Certificates, Identifiers & Profiles › Keys](https://developer.apple.com/account/resources/authkeys/add). Name the key and check Apple Push Notifications service (APNs). Under Configure, pick Sandbox & Production and Team Scoped. Download the `.p8` file: Apple lets you download it only once. Note the Key ID.
-2. Find your Team ID under [Membership details](https://developer.apple.com/account#MembershipDetailsCard).
-3. Pick one machine to keep the key, and put the key and its IDs there:
+- Swarm runs on your iPhone or iPad and shows your sessions. If it doesn't yet, follow [Installation](#installation) first.
+- You have the paid Apple developer account from [Requirements](#your-mac). Apple sends pushes only to apps signed by a paid account.
+- With [one Mac](#one-mac), that Mac is your only machine. Skip step 4.
+
+You set this up once. Each step says where to run it.
+
+1. **Make an APNs key** in your browser. The key lets your machines send pushes through Apple's push service, APNs.
+   1. Open [Certificates, Identifiers & Profiles › Keys](https://developer.apple.com/account/resources/authkeys/add) and sign in with your developer account.
+   2. Name the key, such as Swarm, and check Apple Push Notifications service (APNs).
+   3. Under Configure, pick Sandbox & Production and Team Scoped. Save, then click Continue and Register.
+   4. Click Download. Apple lets you download the key only once, so keep the file. It lands in Downloads as `AuthKey_` and the Key ID, such as `AuthKey_ABC123DEFG.p8`. `ABC123DEFG` is the Key ID.
+2. **Find your Team ID**, the 10 characters under [Membership details](https://developer.apple.com/account#MembershipDetailsCard).
+3. **Put the key on one machine.** With one Mac, that's your Mac. Open Terminal on that machine and paste these lines, with your own Key ID in place of `ABC123DEFG` (three times) and your Team ID in place of `XYZ987TEAM`:
    ```sh
    mkdir -p ~/.config/swarm/apns && chmod 700 ~/.config/swarm ~/.config/swarm/apns
    mv ~/Downloads/AuthKey_ABC123DEFG.p8 ~/.config/swarm/apns/
    printf 'KEY_ID=ABC123DEFG\nTEAM_ID=XYZ987TEAM\nKEY=AuthKey_ABC123DEFG.p8\n' > ~/.config/swarm/apns/config
    chmod 600 ~/.config/swarm/apns/*
    ```
+   If you downloaded the key on another Mac, copy it to that machine's Downloads first: `scp ~/Downloads/AuthKey_ABC123DEFG.p8 machine:Downloads/`.
+
    The key can push to every app on your team, so keep it on that one machine and out of any repo. Git ignores `*.p8` files here, in case one lands in the folder.
-4. On each other machine, send pushes through the machine with the key:
+4. **Only with more than one machine:** each other machine sends its pushes through the machine with the key. Open Terminal on each other machine and run this, with the name of the machine that has the key in place of `keymachine`:
    ```sh
    mkdir -p ~/.config/swarm/apns && echo RELAY=keymachine > ~/.config/swarm/apns/config
+   ssh keymachine true
    ```
-   `ssh keymachine` has to work from that machine without a password.
-5. Add the Claude Code hooks on each machine with `scripts/install-host.sh you@machine`.
-6. Install the new build with `scripts/install.sh device`, open Swarm on the phone, and allow notifications. Within one refresh, the phone leaves its token on each machine.
-7. Run `~/.cache/swarm/bin/swarm-push --test` on a machine. The phone shows a test push.
+   The `ssh` line has to finish without asking for a password. If it asks, run `ssh-copy-id keymachine`. If `ssh-copy-id` finds no key, run `ssh-keygen` first and press Return at each question.
+5. **Add the Claude Code hooks.** The hooks tell the machine when Claude Code needs you or finishes. The setup script added them to the machines you picked. For a machine you added later, or to check, run this in the `swarm` folder on your Mac, with your user and machine names:
+   ```sh
+   scripts/install-host.sh you@machine
+   ```
+   Running it again changes nothing that's already there. Claude Code reads its hooks only when a session starts, so restart sessions that were already running.
+6. **Allow notifications on the phone.** Open Swarm and tap Allow when it asks to send notifications. If you tapped Don't Allow, turn them on in the iPhone's Settings › Apps › Swarm › Notifications. Keep Swarm open for a minute: it leaves the phone's push address on each machine it reaches. If you installed Swarm before it had push notifications, install a new build first: connect the phone to your Mac with a cable, unlock it, and run `scripts/install.sh device` in the `swarm` folder.
+7. **Send a test push.** Open Terminal on a machine and run:
+   ```sh
+   ~/.cache/swarm/bin/swarm-push --test
+   ```
+   To test another machine from your Mac, run `ssh you@machine ~/.cache/swarm/bin/swarm-push --test`. Each phone gets a line that starts with `ok`, and the phone shows a push from Swarm. A line that starts with `FAIL` says why. See [No pushes](#no-pushes).
 
-Xcode's automatic signing turns on push for the app's App ID. If signing fails on push, turn on Push Notifications for the App ID under [Identifiers](https://developer.apple.com/account/resources/identifiers/list). A build from Xcode gets pushes from Apple's sandbox, and a TestFlight or App Store build from production. The phone tells each machine which one to use.
+You don't change anything in Xcode. Automatic signing turns on push for the app. If a build fails with a signing error about push, turn on Push Notifications for the app's identifier under [Identifiers](https://developer.apple.com/account/resources/identifiers/list). A build from your Mac gets pushes from Apple's test servers, and a TestFlight or App Store build from the live ones. The phone tells each machine which to use.
 
 Choose what you get in Settings › Notifications. Notify on This iPhone covers everything on the phone, and Notify on This Mac covers the Mac's own alerts, which start off. A session that needs you comes with a banner. A finished session sends nothing unless you pick Quietly, which puts it in Notification Center without a banner or sound, or With Banner. A finished push waits 30 seconds, and doesn't go if the session gets a new prompt or asks for something in the meantime. Only one push a minute makes a sound. Each push carries the session's name and replaces the session's last one, so each session keeps one notification. Turn on Not While You're Typing to skip pushes for a session someone typed in during the last 45 seconds. To change this for one session, open the session's menu and pick Notifications. The settings belong to each device: the phone keeps its own, and each machine applies the phone's settings before sending.
 
