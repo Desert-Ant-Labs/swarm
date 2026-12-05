@@ -17,6 +17,9 @@ enum DebugLaunch {
                 }
             }
         }
+        if DebugFlag.settings.isSet {
+            Task { try? await Task.sleep(for: .seconds(2)); model.showSettings = true }
+        }
         if DebugFlag.newSession.isSet {
             Task { try? await Task.sleep(for: .seconds(2)); model.showNewSession = true }
         }

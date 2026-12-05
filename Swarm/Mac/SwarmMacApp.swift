@@ -57,6 +57,7 @@ struct SwarmMacApp: App {
                 .tint(Theme.accent)
                 .appAppearance()
         }
+        .windowResizability(.contentMinSize)
         .commands {
             SwarmCommands(model: model)
             AppearanceCommands()

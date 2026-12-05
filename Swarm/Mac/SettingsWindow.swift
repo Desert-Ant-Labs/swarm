@@ -1,37 +1,41 @@
 import SwiftUI
 
-/// The Mac's Settings window: one tab per section, each a grouped form.
+/// The Mac's Settings window, laid out like System Settings: the pages in a sidebar, the
+/// chosen one beside it. iPhone and iPad list the same pages.
 struct SettingsWindow: View {
+    @SceneStorage("settings.page") private var page: SettingsPage = .general
+
     var body: some View {
-        TabView {
-            Form { GeneralRows() }
-                .formStyle(.grouped)
-                .frame(width: Self.width, height: 230)
-                .tabItem { Label("General", systemImage: "gearshape") }
-            HostsPane()
-                .frame(width: Self.width, height: 400)
-                .tabItem { Label("Hosts", systemImage: "server.rack") }
-            DevicesPane()
-                .frame(width: Self.width, height: 320)
-                .tabItem { Label("Devices", systemImage: "key") }
-            Form {
-                Section {
-                    NotificationRows()
-                } footer: {
-                    Text(NotificationFooter.text)
-                }
+        NavigationSplitView {
+            List(SettingsPage.allCases, selection: Binding(get: { page }, set: { if let p = $0 { page = p } })) { p in
+                SettingsPageLabel(page: p).tag(p)
             }
-                .formStyle(.grouped)
-                .frame(width: Self.width, height: 230)
-                .tabItem { Label("Notifications", systemImage: "bell") }
-            Form { TerminalRows() }
-                .formStyle(.grouped)
-                .frame(width: Self.width, height: 170)
-                .tabItem { Label("Terminal", systemImage: "apple.terminal") }
+            .navigationSplitViewColumnWidth(min: 180, ideal: 200, max: 240)
+            .toolbar(removing: .sidebarToggle)
+        } detail: {
+            detail
+                .navigationTitle(page.title)
         }
+        .frame(minWidth: 700, idealWidth: 760, minHeight: 460, idealHeight: 540)
     }
 
-    static let width: CGFloat = 520
+    @ViewBuilder private var detail: some View {
+        switch page {
+        case .general:
+            Form { Section { GeneralRows() } }
+                .formStyle(.grouped)
+        case .notifications:
+            Form { NotificationRows() }
+                .formStyle(.grouped)
+        case .hosts:
+            HostsPane()
+        case .devices:
+            DevicesPane()
+        case .terminal:
+            Form { Section { TerminalRows() } }
+                .formStyle(.grouped)
+        }
+    }
 }
 
 private struct DevicesPane: View {

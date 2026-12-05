@@ -18,6 +18,8 @@ enum DebugFlag: String, CaseIterable {
     case hideKeyboard = "SWARM_HIDE_KEYBOARD"
     /// Opens the conversation's mode, model and effort sheet.
     case agentSheet = "SWARM_AGENT_SHEET"
+    /// Opens Settings, on the page named (general, notifications, hosts, devices, terminal) if given.
+    case settings = "SWARM_SETTINGS"
     /// Plays out sending this message in the demo conversation, as a live session would.
     case demoSend = "SWARM_DEMO_SEND"
     case sidebarHidden = "SWARM_SIDEBAR_HIDDEN"

@@ -48,35 +48,49 @@ private struct PersonalDataToggle: View {
     @AppStorage(DefaultsKey.checkPersonalData) private var on = true
 
     var body: some View {
-        Toggle("Check for Personal Data", isOn: $on)
+        Toggle("Check Drafts for Personal Data", isOn: $on)
+            .help("Looks for names, emails and numbers in what you type, on this device, before you send it.")
     }
 }
 
 /// What this device is told about. On iPhone and iPad that includes the pushes your machines
 /// send while the app is away, and the Live Activity.
+/// The Notifications page's sections: the switch for this device, what it's told about, and
+/// on iPhone and iPad the Live Activity and whether pushes arrive.
 struct NotificationRows: View {
     @Bindable private var settings = NotifySettings.shared
 
     var body: some View {
-        Toggle(Self.mainSwitch, isOn: $settings.enabled)
-        Group {
+        Section {
+            Toggle(Self.mainSwitch, isOn: $settings.enabled)
+        } footer: {
+            Text(NotificationFooter.main)
+        }
+        Section("Notify Me") {
             Toggle("When a Session Needs You", isOn: $settings.needsYou)
             #if os(iOS)
             Picker("When a Session Finishes", selection: $settings.finished) {
                 ForEach(NotifySettings.FinishedMode.allCases) { Text($0.title).tag($0) }
             }
             Toggle("Not While You're Typing", isOn: $settings.quietWhileTyping)
-                .help("No push for a session someone typed in during the last 45 seconds.")
             #endif
             Toggle("Sound", isOn: $settings.sound)
         }
         .disabled(!settings.enabled)
         #if os(iOS)
-        Picker("Live Activity", selection: $settings.live) {
-            ForEach(NotifySettings.LiveMode.allCases) { Text($0.title).tag($0) }
+        Section {
+            Picker("Live Activity", selection: $settings.live) {
+                ForEach(NotifySettings.LiveMode.allCases) { Text($0.title).tag($0) }
+            }
+            LiveActivityRow()
+        } footer: {
+            Text("Shows sessions that wait for you or work on the Lock Screen and in the Dynamic Island.")
         }
-        LiveActivityRow()
-        PushStatusRow()
+        Section {
+            PushStatusRow()
+        } footer: {
+            Text(NotificationFooter.push)
+        }
         #endif
     }
 }
@@ -127,9 +141,11 @@ private struct PushStatusRow: View {
                 Button("Open iOS Settings") {
                     if let url = URL(string: UIApplication.openNotificationSettingsURLString) { UIApplication.shared.open(url) }
                 }
+                .foregroundStyle(.tint)
             case .notDetermined:
                 LabeledContent("Push", value: "Not allowed yet")
                 Button("Allow Notifications") { Task { await push.askPermission() } }
+                    .foregroundStyle(.tint)
             default:
                 LabeledContent("Push", value: registration)
             }
@@ -148,11 +164,8 @@ private struct PushStatusRow: View {
 #endif
 
 enum NotificationFooter {
-    #if os(iOS)
-    static let text = "Pushes come from your machines when Claude Code needs you or finishes, while Swarm is closed. Each session's menu can change this for that session. Setup is in the README."
-    #else
-    static let text = "Each session's menu can change this for that session."
-    #endif
+    static let main = "Each session's menu can change this for that session."
+    static let push = "Your machines push when Claude Code needs you while Swarm is closed, and when a session finishes if you choose. Not While You're Typing skips a session someone typed in during the last 45 seconds. Setup is in the README."
 }
 
 #if os(macOS)
@@ -408,71 +421,122 @@ struct TerminalRows: View {
     }
 }
 
-/// Settings on iPhone and iPad: one form in a sheet. The Mac's Settings window shows the same rows in tabs.
+/// Settings on iPhone and iPad: a list of the pages, each its own form, in a sheet. The Mac's
+/// Settings window shows the same pages in a sidebar.
 struct SettingsView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
+    @State private var path: [SettingsPage] = Self.startPath
+
+    var body: some View {
+        NavigationStack(path: $path) {
+            List {
+                ForEach(SettingsPage.allCases) { page in
+                    NavigationLink(value: page) {
+                        LabeledContent {
+                            Text(summary(page))
+                        } label: {
+                            SettingsPageLabel(page: page)
+                        }
+                    }
+                }
+            }
+            .navigationTitle("Settings")
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+            .navigationDestination(for: SettingsPage.self) { page in
+                SettingsPageView(page: page)
+                    .navigationTitle(page.title)
+                    #if os(iOS)
+                    .navigationBarTitleDisplayMode(.inline)
+                    #endif
+            }
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) { ConfirmButton("Done") { dismiss() } }
+            }
+        }
+    }
+
+    #if DEBUG && targetEnvironment(simulator)
+    private static var startPath: [SettingsPage] { DebugFlag.settings.value.flatMap(SettingsPage.init).map { [$0] } ?? [] }
+    #else
+    private static let startPath: [SettingsPage] = []
+    #endif
+
+    /// A word on what's inside, as the row's value.
+    private func summary(_ page: SettingsPage) -> String {
+        switch page {
+        case .general: ""
+        case .notifications: NotifySettings.shared.enabled ? "On" : "Off"
+        case .hosts: model.hosts.hosts.count == 1 ? "1 host" : "\(model.hosts.hosts.count) hosts"
+        case .devices: model.access.devices.isEmpty ? "" : (model.access.devices.count == 1 ? "1 device" : "\(model.access.devices.count) devices")
+        case .terminal: "\(Int(model.prefs.fontSize)) pt"
+        }
+    }
+}
+
+/// One page of Settings on iPhone and iPad.
+private struct SettingsPageView: View {
+    let page: SettingsPage
+
+    var body: some View {
+        switch page {
+        case .general:
+            Form { Section { GeneralRows() } }
+        case .notifications:
+            Form { NotificationRows() }
+        case .hosts:
+            HostsPage()
+        case .devices:
+            Form {
+                Section {
+                    DeviceRows()
+                } footer: {
+                    Text(SettingsFooter.devices)
+                }
+            }
+        case .terminal:
+            Form { Section { TerminalRows() } }
+        }
+    }
+}
+
+/// The hosts, to edit, reorder, add and remove, with the host key actions under them.
+private struct HostsPage: View {
+    @Environment(AppModel.self) private var model
     @State private var addingHost = false
     @State private var confirmForget = false
     @State private var confirmReset = false
 
     var body: some View {
         let hosts = model.hosts
-        NavigationStack {
-            Form {
-                Section("General") { GeneralRows() }
-
-                Section("Hosts") {
-                    ForEach(hosts.hosts) { h in
-                        NavigationLink { HostEditor(original: h) } label: { row(h) }
-                            .swipeActions {
-                                Button("Delete", role: .destructive) { model.removeHost(h) }
-                                    .tint(Theme.destructive)
-                                if h.name != hosts.defaultHostName {
-                                    Button("Default") { hosts.defaultHostName = h.name }
-                                }
+        Form {
+            Section {
+                ForEach(hosts.hosts) { h in
+                    NavigationLink { HostEditor(original: h) } label: { row(h) }
+                        .swipeActions {
+                            Button("Delete", role: .destructive) { model.removeHost(h) }
+                                .tint(Theme.destructive)
+                            if h.name != hosts.defaultHostName {
+                                Button("Default") { hosts.defaultHostName = h.name }
                             }
-                    }
-                    .onMove { hosts.hosts.move(fromOffsets: $0, toOffset: $1) }
-                    Button { addingHost = true } label: { Label("Add Host", systemImage: "plus").foregroundStyle(.tint) }
+                        }
                 }
-
-                Section {
-                    HostKeyActions(confirmForget: $confirmForget, confirmReset: $confirmReset)
-                } footer: {
-                    Text(SettingsFooter.hostKeys)
-                }
-
-                Section {
-                    DeviceRows()
-                } header: {
-                    Text("Devices")
-                } footer: {
-                    Text(SettingsFooter.devices)
-                }
-
-                Section {
-                    NotificationRows()
-                } header: {
-                    Text("Notifications")
-                } footer: {
-                    Text(NotificationFooter.text)
-                }
-
-                Section("Terminal") { TerminalRows() }
+                .onMove { hosts.hosts.move(fromOffsets: $0, toOffset: $1) }
+                Button { addingHost = true } label: { Label("Add Host", systemImage: "plus").foregroundStyle(.tint) }
             }
-            .navigationTitle("Settings")
-            #if os(iOS)
-            .navigationBarTitleDisplayMode(.inline)
-            #endif
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) { ConfirmButton("Done") { dismiss() } }
+
+            Section {
+                HostKeyActions(confirmForget: $confirmForget, confirmReset: $confirmReset)
+            } footer: {
+                Text(SettingsFooter.hostKeys)
             }
-            .sheet(isPresented: $addingHost) {
-                NavigationStack { HostEditor(original: nil) }
-            }
-            .hostKeyConfirmations(forget: $confirmForget, reset: $confirmReset, model: model)
         }
+        .sheet(isPresented: $addingHost) {
+            NavigationStack { HostEditor(original: nil) }
+        }
+        .hostKeyConfirmations(forget: $confirmForget, reset: $confirmReset, model: model)
     }
 
     private func row(_ h: Host) -> some View {
