@@ -115,6 +115,10 @@ struct ConversationView: View {
             })
     }
 
+    /// How a message or card comes in: a fade where it lands. The thread is pinned to its end, so
+    /// what's above moves up at once; a row that also slid up moved a second way, and read as a jump.
+    static let arrival: AnyTransition = .opacity
+
     /// A plain stack, not a lazy one: exact heights keep the view pinned to the end as messages arrive.
     /// On Mac a gradient stands in for the scroll edge effect, which doesn't reach a split view's detail column.
     private var messages: some View {
@@ -148,13 +152,13 @@ struct ConversationView: View {
                         .background { findHighlight(block.id, in: found) }
                         // A sent message arriving replaces its pending copy in the same spot: an
                         // entrance there drew both at once, and the thread jumped a message's height.
-                        .transition(conversation.tookPendingPlace.contains(block.id) ? .identity : Motion.appear)
+                        .transition(conversation.tookPendingPlace.contains(block.id) ? .identity : Self.arrival)
                         .id(block.id)
                 }
                 ForEach(conversation.pending) { message in
                     QueuedMessageRow(message: message, conversation: conversation,
                                      working: state == .working, sendNow: $sendNow)
-                        .transition(.asymmetric(insertion: Motion.appear, removal: .identity))
+                        .transition(.asymmetric(insertion: Self.arrival, removal: .identity))
                 }
                 if !conversation.pending.isEmpty, state == .working {
                     Button("Send Now") { Task { await conversation.sendQueuedNow() } }
@@ -168,14 +172,14 @@ struct ConversationView: View {
                                enterCode: { code in Task { await conversation.enterCode(code) } },
                                run: { command in Task { try? await conversation.send(command) } },
                                openTerminal: { withAnimation(Motion.gentle) { model.chosenModes[conversation.session.id] = .terminal } })
-                        .transition(Motion.appear)
+                        .transition(Self.arrival)
                 } else if let prompt = conversation.prompt {
                     PromptCard(prompt: prompt, busy: conversation.isAnswering,
                                choose: { option in Task { await conversation.choose(option) } },
                                cancel: { Task { await conversation.press("Escape") } },
                                back: { Task { await conversation.press("Left") } },
                                answer: { option, text in Task { await conversation.answer(text, in: option) } })
-                        .transition(Motion.appear)
+                        .transition(Self.arrival)
                 } else {
                     WaitingSlot(conversation: conversation)
                 }
@@ -189,7 +193,7 @@ struct ConversationView: View {
                     .accessibilityHidden(!active)
                 .id("status")
             }
-            .animation(animateArrivals && !prepending ? Motion.gentle : nil, value: conversation.items.count)
+            .animation(animateArrivals && !prepending ? Motion.quick : nil, value: conversation.items.count)
             .animation(Motion.quick, value: state)
             .frame(maxWidth: ChatStyle.space(Space.readable), alignment: .leading)
             .environment(\.chatOverhang, overhang)

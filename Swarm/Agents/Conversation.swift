@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import os
+import SwiftUI
 
 /// An agent's conversation in a tmux session, read from its transcript on the host.
 /// Follows the file, pages back through history, and sends through the pane.
@@ -340,7 +341,7 @@ final class Conversation: TranscriptBuilder {
             return
         }
         offset += count
-        ingest(lines)
+        arrive(lines)
     }
 
     /// The first read: the transcript's recent end in one round trip.
@@ -366,6 +367,12 @@ final class Conversation: TranscriptBuilder {
         error = nil
     }
     #endif
+
+    /// Lines that came in while the conversation shows, in one animation: the thread is pinned to
+    /// its end, and outside one the rows above jumped up at once instead of moving.
+    private func arrive(_ data: Data) {
+        withAnimation(Motion.quick) { ingest(data) }
+    }
 
     private func ingest(_ data: Data) {
         for line in data.split(separator: 0x0A) { parser.ingest(Data(line), into: self) }
@@ -563,7 +570,7 @@ final class Conversation: TranscriptBuilder {
             if prompt != nil { throw CancellationError() }
         }
         let echo = PendingMessage(text: trimmed)
-        if !isCommand { pending.append(echo) }
+        if !isCommand { withAnimation(Motion.quick) { pending.append(echo) } }
         let previous = lastSend
         let (done, finish) = AsyncStream<Void>.makeStream()
         let turn = Task { for await _ in done {} }
@@ -757,10 +764,10 @@ extension Conversation {
     /// message pending, then the transcript bringing it, a tool and its result, and the reply.
     func demoSend(_ text: String) async {
         func line(_ json: [String: Any]) {
-            if let data = try? JSONSerialization.data(withJSONObject: json) { ingest(data) }
+            if let data = try? JSONSerialization.data(withJSONObject: json) { arrive(data) }
         }
         let n = items.count
-        pending.append(PendingMessage(text: text))
+        withAnimation(Motion.quick) { pending.append(PendingMessage(text: text)) }
         try? await Task.sleep(for: .seconds(1.2))
         line(["type": "user", "uuid": "send-\(n)-u", "message": ["role": "user", "content": text]])
         working = true
