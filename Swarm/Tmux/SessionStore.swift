@@ -43,12 +43,12 @@ final class SessionStore {
     @ObservationIgnored private let log: StateLog
     /// Called once a burst of host answers settles, for notifications and the Live Activity.
     @ObservationIgnored var onPublish: ((SessionStore) -> Void)?
-    /// The session selected in the list, which new sessions go after.
-    @ObservationIgnored var selected: (() -> String?)?
     /// The session each just-started one was started from, to list it right after.
     @ObservationIgnored var startedFrom: [String: String] = [:]
     /// Hosts given the `swarm` command and skill this launch.
     @ObservationIgnored private var kitted: Set<String> = []
+    /// Called for a session that's new under the name of one that ended, whose marks are gone.
+    @ObservationIgnored var onNewUnderOldName: @MainActor (String) -> Void = { _ in }
     /// The push script last written to each host, so it's only sent again when it changes.
     @ObservationIgnored private var pushWritten: [String: String] = [:]
 
@@ -212,6 +212,7 @@ final class SessionStore {
             }
         }
         #endif
+        for id in marks.noteBirths(found, host: name) { onNewUnderOldName(id) }
         marks.meet(found)
         marks.noteScreens(found, host: name)
         failingSince[name] = nil
@@ -248,7 +249,7 @@ final class SessionStore {
         }
     }
 
-    /// Sorts sessions by the saved order, new ones right after the selected session (else
+    /// Sorts sessions by the saved order, new ones under the session they were started from (else
     /// on top of the unplaced), and forgets sessions gone from hosts that answered.
     private func arrange() {
         let known = Set(marks.order)
@@ -256,14 +257,12 @@ final class SessionStore {
         if !fresh.isEmpty {
             let at: Int
             // A session started from another (New Terminal Here, an agent's `swarm new`) goes under
-            // it, in its group. Any other goes under the selected session only outside a group,
-            // so a group gains only sessions made from one of its own.
+            // it, in its group. Any other goes on top, below the sessions dragged there.
             let origin = fresh.lazy.compactMap { self.startedFrom[$0.id] }.first
-            let anchor = origin ?? selected?().flatMap { marks.groups[$0] == nil ? $0 : nil }
             for s in fresh { startedFrom[s.id] = nil }
-            if let anchor, let i = marks.order.firstIndex(of: anchor) {
+            if let origin, let i = marks.order.firstIndex(of: origin) {
                 at = i + 1
-                if let origin, let group = marks.groups[origin] {
+                if let group = marks.groups[origin] {
                     for s in fresh where marks.groups[s.id] == nil { marks.setGroup(group, for: s.id) }
                 }
             } else {

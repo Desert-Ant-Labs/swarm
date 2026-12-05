@@ -203,9 +203,13 @@ final class AppModel {
         #else
         Alerts.shared.start()
         #endif
-        sessions.selected = { [weak self] in self?.selectedID }
         sessions.marks.openedElsewhere = { [weak self] in self?.followOpenSession() }
         sessions.onCommand = { [weak self] in self?.run($0) }
+        sessions.onNewUnderOldName = { [weak self] id in
+            self?.discardState(for: id)
+            NotifySettings.shared.setRule(nil, for: id)
+            UserDefaults.standard.removeObject(forKey: DefaultsKey.draft(sessionID: id))
+        }
         sessions.onPublish = { store in
             Alerts.shared.update(store.sessions)
             #if os(iOS)

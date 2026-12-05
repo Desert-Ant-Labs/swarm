@@ -46,6 +46,60 @@ final class SessionMarks {
         didSet { UserDefaults.standard.set(screenMarks, forKey: DefaultsKey.sessionsScreenMarks) }
     }
 
+    /// When tmux created each session, kept a while after it ends: a session with a known name
+    /// but a new creation time is a new session, not the old one back.
+    var born: [String: Double] = UserDefaults.standard.dictionary(forKey: DefaultsKey.sessionsBorn) as? [String: Double] ?? [:] {
+        didSet { UserDefaults.standard.set(born, forKey: DefaultsKey.sessionsBorn) }
+    }
+
+    /// Records when a host's sessions were created, and forgets the marks of any that is new
+    /// under an old name. Returns those, for the app to forget what it keeps of them.
+    func noteBirths(_ found: [TmuxSession], host: String) -> [String] {
+        var next = born
+        var reborn: [String] = []
+        for s in found {
+            let t = s.created.timeIntervalSince1970
+            if let old = next[s.id], old != t { reborn.append(s.id) }
+            next[s.id] = t
+        }
+        // An ended session's time is kept for a month, long enough to catch its name coming back.
+        let live = Set(found.map(\.id))
+        let monthAgo = Date.now.timeIntervalSince1970 - 30 * 24 * 3600
+        next = next.filter { id, t in live.contains(id) || !id.hasPrefix(host + "/") || t > monthAgo }
+        if next != born { born = next }
+        for id in reborn { forget(id) }
+        for s in found where !reborn.contains(s.id) { dropEarlier(s) }
+        return reborn
+    }
+
+    /// Drops the synced marks set before the session was created, which belong to an earlier
+    /// session of that name: what a device that never saw the old one end would still have.
+    /// A few seconds' margin covers the device's and the host's clocks differing.
+    private func dropEarlier(_ s: TmuxSession) {
+        let id = s.id
+        let created = s.created.timeIntervalSince1970 - 5
+        // A time of 1 or less stands for a mark from before marks had times: its age is unknown.
+        func earlier(_ at: [String: Double]) -> Bool { at[id].map { $0 > 1 && $0 < created } ?? false }
+        if groups[id] != nil, earlier(groupsAt) { setGroup(nil, for: id) }
+        if tags[id] != nil, earlier(tagsAt) { setTag(nil, for: id) }
+        if icons[id] != nil, earlier(iconsAt) { setIcon(nil, for: id) }
+        if hidden.contains(id), earlier(hiddenAt) { setHidden(false, for: id) }
+    }
+
+    /// Drops every mark of a session, sharing the change so other devices drop theirs too.
+    private func forget(_ id: String) {
+        order.removeAll { $0 == id }
+        placed.remove(id)
+        if groups[id] != nil { setGroup(nil, for: id) }
+        if tags[id] != nil { setTag(nil, for: id) }
+        if icons[id] != nil { setIcon(nil, for: id) }
+        if hidden.contains(id) { setHidden(false, for: id) }
+        seenActivity[id] = nil
+        seenScreenHash[id] = nil
+        screenMarks[id] = nil
+        readUpTo[id] = nil
+    }
+
     /// Marks sessions seen for the first time as read.
     func meet(_ found: [TmuxSession]) {
         let unmet = found.filter { seenActivity[$0.id] == nil }
@@ -224,6 +278,7 @@ final class SessionMarks {
         move(&seenActivity)
         move(&seenScreenHash)
         move(&screenMarks)
+        move(&born)
 
         let now = Date.now.timeIntervalSince1970
         if let t = seenActivity[new] {

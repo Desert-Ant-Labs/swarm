@@ -26,6 +26,8 @@ enum DefaultsKey {
     static let sessionsGroups = "sessions.groups"
     static let sessionsGroupsAt = "sessions.groupsAt"
     static let sessionsCollapsedGroups = "sessions.collapsedGroups"
+    /// When tmux created each session, to tell a new session from an old one of the same name.
+    static let sessionsBorn = "sessions.born"
     /// The session opened last on any device: its id, when, and whether on this one.
     static let sessionsOpen = "sessions.open"
     static let sessionsOpenAt = "sessions.openAt"
