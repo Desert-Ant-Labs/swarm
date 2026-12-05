@@ -10,9 +10,9 @@ Everything lives in `Swarm/`.
 |---|---|
 | `App/` | the iOS entry, `AppModel` (stores, selection, open terminals; `+Lifecycle`), the root layout |
 | `Model/` | `Host` and `HostStore`, `Preferences`, `Machine`, `AgentState`, `AppConfig` (the build's `.env` values) |
-| `SSH/` | `ConnectionPool` (one pooled connection per host), `Shell` (`shellQuoted`, `homebrewPATH`, `tmuxWithTimeout`), `DeviceKey` (this device's Secure Enclave key, `AccessLine`), `DeviceAccess` (devices with access, requests through iCloud Drive), `KeyStore` (the old shared key, until removed), `SyncedKeychain`, `PortForward` |
-| `Tmux/` | `TmuxSession`, `TmuxCommand` (every tmux command), `HostScan` (the scan script and its parser), `SessionStore` (polling, order), `SessionMarks` and `StateLog` (read, hidden, tags, shared across devices), the session list |
-| `Agents/` | `AgentPlugin` and `Agents.all`, `TranscriptSource`, `TranscriptFile` (byte-range reads), `Conversation` (follows a transcript), `ChatItems`, `AgentScreen`, `AgentExtras`, `PaneInput`, `AgentInstalls` |
+| `SSH/` | `ConnectionPool` (a registry of `HostConnection`s, with the same API as before), `HostConnection` (one actor per host: the client, its SFTP channel, keepalive, reconnect backoff, a status), `ChannelBudget` (commands queue for a channel under sshd's per-connection limit), `Shell` (`shellQuoted`, `homebrewPATH`, `tmuxWithTimeout`), `DeviceKey` (this device's Secure Enclave key, `AccessLine`), `DeviceAccess` (devices with access, requests through iCloud Drive), `KeyStore` (the old shared key, until removed), `SyncedKeychain`, `PortForward` |
+| `Tmux/` | `TmuxSession`, `TmuxCommand` (every tmux command), `HostScan` (the scan script and its parser), `SessionStore` (polling, merging), `SessionOrdering` (the order, a pure function), `SessionCache`, `HostProvisioner` (once per connection: the host kit, push tokens, machine detection), `SessionMarks` and `StateLog` (read, hidden, tags, shared across devices), `Sidebar` (the list's rows, worked out once per change), the session list |
+| `Agents/` | `AgentPlugin` and `Agents.all`, `TranscriptSource` and `TranscriptReader` (parses off the main actor), `TranscriptFile` (byte-range reads), `TranscriptImage` (image bytes fetched when a row shows), `Conversation` (follows a transcript, keeps its blocks), `ChatItems`, `AgentScreen`, `AgentExtras`, `PaneInput`, `AgentInstalls` |
 | `Agents/<Name>/` | one agent: spotting it, its scan, screen, transcript parser, keys and extras (`Claude/`, `Codex/`, `Pi/`) |
 | `Conversation/` | the conversation UI: `ConversationView`, the composer, `UsageLine`; its rows and cards in `Rows/` |
 | `Workspace/` | one session's screen (conversation or terminal), its toolbar, `FilePanels` and `FileInspector`, `NewSessionView` |
@@ -37,14 +37,17 @@ Everything lives in `Swarm/`.
 
 ## Data flow
 
-- **Sessions.** `SessionStore` runs `HostScan`'s script on each host through `ConnectionPool`. One round trip returns the sessions, their panes and each agent's live runs. The parser turns them into `TmuxSession` rows.
+- **Sessions.** `SessionStore` runs `HostScan`'s script on each host through `ConnectionPool`. One round trip returns the sessions, their panes, each agent's live runs and the state log's new bytes. The host caches each transcript's title and last reply by size, so an idle agent costs a `stat`. The parser and the state log run off the main actor, and `SessionStore` publishes `Sidebar` only when it changed.
 - **Selection.** `AppModel` holds the selected session. `WorkspaceView` shows its conversation when the agent's plugin has a `TranscriptSource`, and its terminal otherwise.
-- **Conversation.** `Conversation` polls the transcript with `TranscriptFile`, hands new bytes to the plugin's parser, which writes into a `TranscriptBuilder`. Out come `ChatItems`, which `ConversationView` and its rows draw.
+- **Conversation.** `Conversation` reads the transcript's last window with `TranscriptFile`, then follows it and the pane's screen over one stream, polling when the stream is down. `TranscriptReader` parses new bytes off the main actor into `ChatItems`, and `Conversation` regroups only the blocks they touch. Earlier history and the first window come with images left out, as references `TranscriptImage` fetches when a row shows.
 - **Agent commands.** The `swarm` command (`Tmux/HostKit`), which the app installs on each host, appends a line to `~/.cache/swarm/commands` for what an agent asks of the app, such as `swarm open <path>`. `HostCommands` follows that file on each host over a live SSH stream, so a command lands at once, and `AppModel+AgentCommands` runs it. Marks that sync between devices go through `StateLog` instead, read on each scan.
 - **Notifications.** `Alerts` shows the app's own notifications from each scan; `NotifySettings` decides, per device and per session, what's worth one. Pushes come from the hosts, not a server: `Push` registers the phone and `SessionStore` writes its token and settings to `~/.cache/swarm/push/<token>` on each host. Claude Code's hooks run `swarm-push` (`Tmux/HostKit`, installed by the app; `scripts/install-host.sh` adds the hooks), which applies the phone's settings and sends to Apple with the APNs key in `~/.config/swarm/apns`, or through the host its config names as `RELAY`.
 - **Files.** `FilePanels` keeps each session's open folders and files. `FileInspector` shows them, and the panes load through `RemoteFiles`.
 
 ## Rules
+
+- **A slow command closes only its channel.** A connection is dropped only when the keepalive or a fresh check says it's gone, since every scan, terminal and file view on that host shares it.
+- **Work out per change, not per body.** Grouping, unread, search text and sidebar rows are computed when their data changes and read by views, never recomputed in `body`.
 
 - **Views never talk to SSH.** Stores are `@Observable @MainActor` classes owned by `AppModel`. Views read them and call methods. A view that needs a host goes through a store or a helper (`RemoteFiles`, `AgentInstalls`), never a raw command.
 - **All tmux commands come from `TmuxCommand`.** They run on `tmuxWithTimeout`. Only plain resizes from the terminal, never `refresh-client`, never a server restart: tmux hosts every agent on the machine.
