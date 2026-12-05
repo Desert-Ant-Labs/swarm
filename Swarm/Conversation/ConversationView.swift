@@ -146,13 +146,15 @@ struct ConversationView: View {
                         .environment(\.findWord, found.indices.contains(findIndex) && found[findIndex] == block.id
                                      ? findQuery.trimmingCharacters(in: .whitespaces) : nil)
                         .background { findHighlight(block.id, in: found) }
-                        .transition(Motion.appear)
+                        // A sent message arriving replaces its pending copy in the same spot: an
+                        // entrance there drew both at once, and the thread jumped a message's height.
+                        .transition(conversation.tookPendingPlace.contains(block.id) ? .identity : Motion.appear)
                         .id(block.id)
                 }
                 ForEach(conversation.pending) { message in
                     QueuedMessageRow(message: message, conversation: conversation,
                                      working: state == .working, sendNow: $sendNow)
-                        .transition(Motion.appear)
+                        .transition(.asymmetric(insertion: Motion.appear, removal: .identity))
                 }
                 if !conversation.pending.isEmpty, state == .working {
                     Button("Send Now") { Task { await conversation.sendQueuedNow() } }

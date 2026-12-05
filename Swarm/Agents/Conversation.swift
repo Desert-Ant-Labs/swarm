@@ -104,6 +104,9 @@ final class Conversation: TranscriptBuilder {
     var effortName: String? { usage?.effort ?? screenEffort }
     /// Messages sent from here that the transcript doesn't show yet.
     private(set) var pending: [PendingMessage] = []
+    /// Messages that arrived in the transcript in place of one shown as pending: they take its
+    /// place as it goes, without an entrance of their own.
+    @ObservationIgnored private(set) var tookPendingPlace: Set<String> = []
     /// An answer to the question card is on its way.
     private(set) var isAnswering = false
     /// Material handed to the composer for a reply, which the composer takes.
@@ -318,7 +321,7 @@ final class Conversation: TranscriptBuilder {
     }
 
     private func reset() {
-        offset = 0; items = []; toolIndex = [:]
+        offset = 0; items = []; toolIndex = [:]; tookPendingPlace = []
         historyStart = 0; hasEarlier = false
         parser = source.makeParser()
     }
@@ -399,6 +402,7 @@ final class Conversation: TranscriptBuilder {
     func lineDate(_ date: Date?) { readingDate = date }
 
     func user(_ text: String, images: [Data], id: String) {
+        if !readingHistory, !text.isEmpty, settles(text) { tookPendingPlace.insert(id) }
         items.append(ChatItem(id: id, kind: .user(text, images: images), date: readingDate))
         if !readingHistory, !text.isEmpty { settlePending(with: text) }
     }
@@ -445,6 +449,15 @@ final class Conversation: TranscriptBuilder {
 
     /// Drops pending copies of a message that arrived. Matches either way round, since
     /// an agent may fold several queued messages into one.
+    /// Whether `text` is one of the pending messages arriving.
+    private func settles(_ text: String) -> Bool {
+        let arrived = Self.normalized(text)
+        return pending.contains { p in
+            let sent = Self.normalized(p.text)
+            return arrived.contains(sent) || sent.contains(arrived)
+        }
+    }
+
     private func settlePending(with text: String) {
         guard !pending.isEmpty else { return }
         let arrived = Self.normalized(text)
