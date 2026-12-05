@@ -59,6 +59,8 @@ enum DefaultsKey {
     static func fileWrap(ext: String) -> String { "files.wrap." + ext }
     static let panelWidths = "panel.widths"
     static let panelWidth = "panel.width"
+    /// The sessions sidebar's width on iPhone and iPad, as last dragged.
+    static let sidebarWidth = "sidebar.width"
 
     static let screenCursorMode = "screen.cursorMode"
     static let screenSecureKeys = "screen.secureKeys"

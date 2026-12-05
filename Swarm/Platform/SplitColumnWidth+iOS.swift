@@ -45,41 +45,41 @@ private struct SplitColumnWidth: UIViewControllerRepresentable {
     }
 }
 
-/// A strip along the panel's leading edge, with a grabber in its middle, that drags the panel's
-/// width: `dragging` with each move, `ended` once on release.
-struct PanelResizeHandle: View {
+/// A strip along a column's edge, with a grabber in its middle, that drags the column's width:
+/// `dragging` with each move, `ended` once on release. The widths are as dragged, unclamped,
+/// so a caller can read a drag past the narrowest as a wish to hide the column.
+struct ColumnResizeHandle: View {
+    /// The column's edge the strip sits on: leading for a panel on the right, trailing for the sidebar.
+    let edge: HorizontalEdge
     let width: CGFloat
-    let min: CGFloat
-    let max: CGFloat
     var dragging: (CGFloat) -> Void
     var ended: (CGFloat) -> Void
     @State private var start: CGFloat?
 
     var body: some View {
+        let sign: CGFloat = edge == .leading ? -1 : 1
         Color.clear
-            .frame(width: 20)
+            .frame(width: 24)
             .frame(maxHeight: .infinity)
             .contentShape(Rectangle())
             // Always shown, faintly, so the edge reads as something to drag.
-            .overlay {
+            .overlay(alignment: edge == .leading ? .leading : .trailing) {
                 Capsule()
                     .fill(start == nil ? AnyShapeStyle(.tertiary) : AnyShapeStyle(.secondary))
                     .frame(width: start == nil ? 4 : 6, height: start == nil ? 36 : 48)
+                    .offset(x: sign * (start == nil ? 2 : 3))
                     .animation(Motion.quick, value: start == nil)
             }
-            .offset(x: -10)
             .gesture(DragGesture(minimumDistance: 2, coordinateSpace: .global)
                 .onChanged { value in
                     let from = start ?? width
                     if start == nil { start = from }
-                    dragging(clamped(from - value.translation.width))
+                    dragging(from + sign * value.translation.width)
                 }
                 .onEnded { value in
-                    ended(clamped((start ?? width) - value.translation.width))
+                    ended((start ?? width) + sign * value.translation.width)
                     start = nil
                 })
             .accessibilityHidden(true)
     }
-
-    private func clamped(_ w: CGFloat) -> CGFloat { Swift.min(Swift.max(w, min), max) }
 }

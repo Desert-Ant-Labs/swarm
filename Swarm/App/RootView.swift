@@ -157,6 +157,7 @@ struct RootView: View {
         .navigationSplitViewStyle(.balanced)
         #if os(iOS)
         .toolbar(removing: .sidebarToggle)
+        .overlay(alignment: .leading) { sidebarDragGuide }
         .withPanelColumn(inspectorShown.wrappedValue ? openFiles : nil) { id in
             let width = min(panelOpenWidth, panelWidthLimit)
             // While dragging, the panel grows over the session or uncovers it, and the session
@@ -167,12 +168,12 @@ struct RootView: View {
                 .background(Theme.canvas)
                 .overlay(alignment: .leading) { Theme.hairline.frame(width: 1).ignoresSafeArea() }
                 .overlay(alignment: .leading) {
-                    PanelResizeHandle(width: panelDragWidth ?? width, min: ColumnLayout.panelMinWidth, max: panelWidthLimit,
-                                      dragging: { panelDragWidth = $0 },
-                                      ended: { w in
-                                          panelOpenWidth = w
-                                          panelDragWidth = nil
-                                      })
+                    ColumnResizeHandle(edge: .leading, width: panelDragWidth ?? width,
+                                       dragging: { panelDragWidth = clampedPanel($0) },
+                                       ended: { w in
+                                           panelOpenWidth = clampedPanel(w)
+                                           panelDragWidth = nil
+                                       })
                 }
                 .frame(width: width, alignment: .trailing)
                 .background(Theme.canvas.ignoresSafeArea())
@@ -220,6 +221,40 @@ struct RootView: View {
     @State private var windowWidth: CGFloat = 0
     /// The panel's width while its edge is dragged; the session keeps its width until release.
     @State private var panelDragWidth: CGFloat?
+    private func clampedPanel(_ w: CGFloat) -> CGFloat { min(max(w, ColumnLayout.panelMinWidth), panelWidthLimit) }
+
+    #if os(iOS)
+    /// The sidebar's width while its edge is dragged, as dragged: the split view takes it on release.
+    @State private var sidebarDragWidth: CGFloat?
+    @AppStorage(DefaultsKey.sidebarWidth) private var sidebarWidth = Double(ColumnLayout.sidebarIdealWidth)
+    /// Dragged this far past its narrowest, the sidebar hides on release.
+    private static let sidebarHideReach: CGFloat = 80
+
+    private func sidebarDragEnded(_ w: CGFloat) {
+        sidebarDragWidth = nil
+        if w < ColumnLayout.sidebarMinWidth - Self.sidebarHideReach {
+            withAnimation(Motion.gentle) { model.columns = .detailOnly }
+        } else {
+            sidebarWidth = Double(min(max(w, ColumnLayout.sidebarMinWidth), ColumnLayout.sidebarMaxWidth))
+        }
+    }
+
+    /// Where the sidebar's edge will land, drawn over the split view while it's dragged: moving
+    /// the column itself reflowed the session with every move. Faded when letting go would hide it.
+    @ViewBuilder private var sidebarDragGuide: some View {
+        if let w = sidebarDragWidth {
+            let hides = w < ColumnLayout.sidebarMinWidth - Self.sidebarHideReach
+            let x = hides ? max(w, 0) : min(max(w, ColumnLayout.sidebarMinWidth), ColumnLayout.sidebarMaxWidth)
+            Rectangle()
+                .fill(Theme.accent.opacity(hides ? 0.3 : 0.8))
+                .frame(width: 2)
+                .ignoresSafeArea()
+                .offset(x: x - 1)
+                .allowsHitTesting(false)
+        }
+    }
+    #endif
+
     /// The widest the panel drags to: the session keeps its least width beside it.
     private var panelWidthLimit: CGFloat {
         Swift.max(Swift.min(ColumnLayout.panelMaxWidth, windowWidth - ColumnLayout.detailMinWidth), ColumnLayout.panelMinWidth)
@@ -244,7 +279,13 @@ struct RootView: View {
         SessionListView()
             .navigationSplitViewColumnWidth(min: ColumnLayout.sidebarMinWidth, ideal: ColumnLayout.sidebarIdealWidth, max: ColumnLayout.sidebarMaxWidth)
             #if os(iOS)
-            .sidebarWidth(min: ColumnLayout.sidebarMinWidth, ideal: ColumnLayout.sidebarIdealWidth, max: ColumnLayout.sidebarMaxWidth)
+            .sidebarWidth(min: ColumnLayout.sidebarMinWidth, ideal: CGFloat(sidebarWidth), max: ColumnLayout.sidebarMaxWidth)
+            .overlay(alignment: .trailing) {
+                if isRegularWidth {
+                    ColumnResizeHandle(edge: .trailing, width: CGFloat(sidebarWidth),
+                                       dragging: { sidebarDragWidth = $0 }, ended: sidebarDragEnded)
+                }
+            }
             .toolbar(removing: .sidebarToggle)
             #endif
     }
