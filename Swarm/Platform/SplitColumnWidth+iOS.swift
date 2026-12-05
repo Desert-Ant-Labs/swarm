@@ -44,3 +44,42 @@ private struct SplitColumnWidth: UIViewControllerRepresentable {
         }
     }
 }
+
+/// A strip along the panel's leading edge, with a grabber in its middle, that drags the panel's
+/// width: `dragging` with each move, `ended` once on release.
+struct PanelResizeHandle: View {
+    let width: CGFloat
+    let min: CGFloat
+    let max: CGFloat
+    var dragging: (CGFloat) -> Void
+    var ended: (CGFloat) -> Void
+    @State private var start: CGFloat?
+
+    var body: some View {
+        Color.clear
+            .frame(width: 20)
+            .frame(maxHeight: .infinity)
+            .contentShape(Rectangle())
+            // Always shown, faintly, so the edge reads as something to drag.
+            .overlay {
+                Capsule()
+                    .fill(start == nil ? AnyShapeStyle(.tertiary) : AnyShapeStyle(.secondary))
+                    .frame(width: start == nil ? 4 : 6, height: start == nil ? 36 : 48)
+                    .animation(Motion.quick, value: start == nil)
+            }
+            .offset(x: -10)
+            .gesture(DragGesture(minimumDistance: 2, coordinateSpace: .global)
+                .onChanged { value in
+                    let from = start ?? width
+                    if start == nil { start = from }
+                    dragging(clamped(from - value.translation.width))
+                }
+                .onEnded { value in
+                    ended(clamped((start ?? width) - value.translation.width))
+                    start = nil
+                })
+            .accessibilityHidden(true)
+    }
+
+    private func clamped(_ w: CGFloat) -> CGFloat { Swift.min(Swift.max(w, min), max) }
+}

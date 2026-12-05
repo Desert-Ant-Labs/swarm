@@ -129,7 +129,8 @@ struct RootView: View {
         model.screenInPanel[id] = nil
     }
 
-    /// Sessions and session in a split view, with files or the screen in the inspector.
+    /// Sessions and session in a split view, with files or the screen beside them: in the inspector
+    /// on the Mac, in a column of our own on iPhone and iPad.
     /// On the Mac both columns use fixed min and ideal widths, never content sizes, which sent AppKit into a size-constraint loop that crashed the app.
     @ViewBuilder private var splitView: some View {
         @Bindable var model = model
@@ -139,33 +140,53 @@ struct RootView: View {
             sessionStack
                 #if os(macOS)
                 .frame(minWidth: ColumnLayout.detailMinWidth, idealWidth: ColumnLayout.detailIdealWidth, maxWidth: .infinity, maxHeight: .infinity)
+                #else
+                // Without the sidebar button, the split view no longer brings the sidebar back on
+                // a swipe from the leading edge, so the swipe is ours. On the detail column, not the
+                // split view: the column's touches never reached a recognizer on the split view.
+                .gesture(EdgePan(
+                    changed: { _ in },
+                    ended: { translation, velocity in
+                        guard translation + velocity * 0.25 > ColumnLayout.drawerSessionPeek else { return }
+                        sidebarTuckedAway = false
+                        withAnimation(Motion.gentle) { model.columns = .all }
+                    },
+                    enabled: model.columns == .detailOnly))
                 #endif
         }
         .navigationSplitViewStyle(.balanced)
         #if os(iOS)
         .toolbar(removing: .sidebarToggle)
-        // Without the sidebar button, the split view no longer brings the sidebar back on a
-        // swipe from the leading edge, so the swipe is ours.
-        .gesture(EdgePan(
-            changed: { _ in },
-            ended: { translation, velocity in
-                guard translation + velocity * 0.25 > ColumnLayout.drawerSessionPeek else { return }
-                sidebarTuckedAway = false
-                withAnimation(Motion.gentle) { model.columns = .all }
-            },
-            enabled: model.columns == .detailOnly))
-        #endif
+        .withPanelColumn(inspectorShown.wrappedValue ? openFiles : nil) { id in
+            let width = min(panelOpenWidth, panelWidthLimit)
+            // While dragging, the panel grows over the session or uncovers it, and the session
+            // takes its new width once on release: reflowing the thread with every move stuttered.
+            panel(id)
+                .environment(\.panelShowsClose, false)
+                .frame(width: panelDragWidth ?? width)
+                .background(Theme.canvas)
+                .overlay(alignment: .leading) { Theme.hairline.frame(width: 1).ignoresSafeArea() }
+                .overlay(alignment: .leading) {
+                    PanelResizeHandle(width: panelDragWidth ?? width, min: ColumnLayout.panelMinWidth, max: panelWidthLimit,
+                                      dragging: { panelDragWidth = $0 },
+                                      ended: { w in
+                                          panelOpenWidth = w
+                                          panelDragWidth = nil
+                                      })
+                }
+                .frame(width: width, alignment: .trailing)
+                .background(Theme.canvas.ignoresSafeArea())
+        }
+        #else
         .inspector(isPresented: inspectorShown) {
             if let id = openFiles ?? closingPanel {
                 panel(id)
-                    #if os(macOS)
                     .frame(minWidth: ColumnLayout.panelMinWidth, idealWidth: ColumnLayout.panelIdealWidth, maxWidth: .infinity, maxHeight: .infinity)
-                    #endif
                     .inspectorColumnWidth(min: ColumnLayout.panelMinWidth, ideal: panelOpenWidth, max: ColumnLayout.panelMaxWidth)
                     .environment(\.panelShowsClose, false)
-
             }
         }
+        #endif
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { windowWidth = $0 }
         .onChange(of: openFiles) { old, new in
             closingPanel = new == nil ? old : nil
@@ -197,6 +218,12 @@ struct RootView: View {
     }
 
     @State private var windowWidth: CGFloat = 0
+    /// The panel's width while its edge is dragged; the session keeps its width until release.
+    @State private var panelDragWidth: CGFloat?
+    /// The widest the panel drags to: the session keeps its least width beside it.
+    private var panelWidthLimit: CGFloat {
+        Swift.max(Swift.min(ColumnLayout.panelMaxWidth, windowWidth - ColumnLayout.detailMinWidth), ColumnLayout.panelMinWidth)
+    }
     /// The panel just closed, still drawn while its column slides away. Dragged shut, the column
     /// otherwise lost its content mid-collapse and sometimes stopped there as an empty strip.
     @State private var closingPanel: String?
@@ -268,6 +295,23 @@ struct RootView: View {
         .floatingChrome()
     }
 }
+
+#if os(iOS)
+private extension View {
+    /// The files or screen panel beside the split view, in place of the inspector: iOS gives the
+    /// inspector no width to drag, and in a narrow window turns it into a sheet, which a fold of
+    /// the Duo left behind, empty, over the session.
+    func withPanelColumn<Panel: View>(_ id: String?, @ViewBuilder panel: @escaping (String) -> Panel) -> some View {
+        HStack(spacing: 0) {
+            self
+            if let id {
+                panel(id).transition(.move(edge: .trailing))
+            }
+        }
+        .animation(Motion.gentle, value: id)
+    }
+}
+#endif
 
 /// The phone-width layout: the session on top of the list, which a button or a leading-edge swipe slides out.
 /// The shadow sits on a plain shape behind the session, since shadowing the live view redraws it every frame.
