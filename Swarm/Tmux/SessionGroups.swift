@@ -142,6 +142,8 @@ struct SessionGroupHeader: View {
 struct GroupCardSlice: View {
     enum Piece { case top, middle, bottom, whole }
     let piece: Piece
+    /// In from the row's sides, for a row background; a row's content is already inset.
+    var insetSides = true
 
     var body: some View {
         GeometryReader { g in
@@ -161,7 +163,7 @@ struct GroupCardSlice: View {
             .offset(y: y)
         }
         .clipped()
-        .padding(.horizontal, Space.xs)
+        .padding(.horizontal, insetSides ? Space.xs : 0)
         .padding(.top, piece == .top || piece == .whole ? Space.xs : 0)
         .padding(.bottom, piece == .bottom || piece == .whole ? Space.xs : 0)
     }

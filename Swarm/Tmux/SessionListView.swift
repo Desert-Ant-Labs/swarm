@@ -4,6 +4,7 @@ import DesertAntUI
 /// Every session on every host, in the user's order, with what each is doing.
 /// Focus effects are off because iPadOS with a keyboard paints a ring and white text over the row's card.
 struct SessionListView: View {
+    @Environment(\.defaultMinListRowHeight) private var minRowHeight
     @Environment(AppModel.self) private var model
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.isRegularWidth) private var isRegularWidth
@@ -202,8 +203,13 @@ struct SessionListView: View {
                     }
                     .padding(.top, Space.xs)
                     .padding(.bottom, collapsed ? Space.xs : 0)
+                    // The row's full height, so the card behind it meets the next row.
+                    .frame(minHeight: minRowHeight)
+                    // Behind the header, not as the row's background: the list redrew that only
+                    // after the sessions had folded away, square at the bottom until then.
+                    .background { GroupCardSlice(piece: collapsed ? .whole : .top, insetSides: false) }
                     .selectionDisabled()
-                    .listRowBackground(GroupCardSlice(piece: collapsed ? .whole : .top))
+                    .listRowBackground(Color.clear)
                     .listRowSeparator(.hidden)
                     .listRowInsets(EdgeInsets(top: 0, leading: Space.xs, bottom: 0, trailing: Space.xs))
                     .contextMenu {
