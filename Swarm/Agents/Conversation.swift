@@ -409,9 +409,10 @@ final class Conversation: TranscriptBuilder {
     func lineDate(_ date: Date?) { readingDate = date }
 
     func user(_ text: String, images: [Data], id: String) {
-        if !readingHistory, !text.isEmpty, settles(text) { tookPendingPlace.insert(id) }
+        let arrival = !readingHistory && (!text.isEmpty || !images.isEmpty)
+        if arrival, settles(text, images: images.count) { tookPendingPlace.insert(id) }
         items.append(ChatItem(id: id, kind: .user(text, images: images), date: readingDate))
-        if !readingHistory, !text.isEmpty { settlePending(with: text) }
+        if arrival { settlePending(with: text, images: images.count) }
     }
 
     func imageSource(_ path: String) {
@@ -434,7 +435,7 @@ final class Conversation: TranscriptBuilder {
         call.isError = isError
         call.readAnswers()
         items[index].kind = .tool(call)
-        if !readingHistory, !text.isEmpty, call.category == .question { settlePending(with: text) }
+        if !readingHistory, !text.isEmpty, call.category == .question { settlePending(with: text, images: 0) }
     }
 
     func toolImages(of toolID: String, _ images: [Data]) {
@@ -454,31 +455,36 @@ final class Conversation: TranscriptBuilder {
         self.todos = todos
     }
 
-    /// Drops pending copies of a message that arrived. Matches either way round, since
-    /// an agent may fold several queued messages into one.
-    /// Whether `text` is one of the pending messages arriving.
-    private func settles(_ text: String) -> Bool {
+    /// Whether a message arriving with `text` and `images` is one of the pending ones.
+    private func settles(_ text: String, images: Int) -> Bool {
         let arrived = Self.normalized(text)
-        return pending.contains { p in
-            let sent = Self.normalized(p.text)
-            return arrived.contains(sent) || sent.contains(arrived)
-        }
+        return pending.contains { Self.matches(sent: Self.normalized($0.text), arrived: arrived, images: images) }
     }
 
-    private func settlePending(with text: String) {
+    /// Drops pending copies of a message that arrived. Matches either way round, since
+    /// an agent may fold several queued messages into one.
+    private func settlePending(with text: String, images: Int) {
         guard !pending.isEmpty else { return }
         let arrived = Self.normalized(text)
         pending.removeAll { p in
-            let sent = Self.normalized(p.text)
-            return arrived.contains(sent) || sent.contains(arrived)
+            Self.matches(sent: Self.normalized(p.text), arrived: arrived, images: images)
                 || Date.now.timeIntervalSince(p.sentAt) > Timing.pendingExpiry
         }
     }
 
-    /// Text for matching sent against arrived, ignoring case, spacing and the agent's
-    /// `<pasted_content>` wrapping.
+    /// A message of only images matches one that arrives with images and no text, since
+    /// Claude Code turns the uploaded paths into inline images and drops the paths.
+    private static func matches(sent: String, arrived: String, images: Int) -> Bool {
+        if sent.isEmpty || arrived.isEmpty { return sent.isEmpty && arrived.isEmpty && images > 0 }
+        return arrived.contains(sent) || sent.contains(arrived)
+    }
+
+    /// Text for matching sent against arrived, ignoring case, spacing, the agent's
+    /// `<pasted_content>` wrapping and the paths of images uploaded with the message,
+    /// which arrive as images instead.
     private static func normalized(_ s: String) -> String {
         s.replacingOccurrences(of: #"</?pasted_content[^>]*>"#, with: " ", options: .regularExpression)
+            .replacingOccurrences(of: #"\S*/\.cache/swarm/image-\S+"#, with: " ", options: .regularExpression)
             .lowercased().components(separatedBy: .whitespacesAndNewlines).filter { !$0.isEmpty }.joined(separator: " ")
     }
 
