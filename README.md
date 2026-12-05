@@ -172,13 +172,44 @@ For a machine without a copied host key, Swarm trusts the first host key the mac
 The setup script sets up each machine you pick. To set up a machine later, or to check a machine:
 
 ```sh
-scripts/install-host.sh you@machine   # adds the hook that reports Claude's usage
+scripts/install-host.sh you@machine   # adds the hooks that report Claude's usage and push to your phone
 scripts/check-host.sh you@machine     # checks a machine and changes nothing
 ```
 
-Swarm keeps its files on each machine in `~/.cache/swarm`: the sessions you've read and tagged, Claude's usage reports, the images you send, the commands agents send the app, and the `swarm` command in `bin` (see [Agent commands](#agent-commands)). Swarm deletes images and usage reports after 30 days.
+Swarm keeps its files on each machine in `~/.cache/swarm`: the sessions you've read and tagged, Claude's usage reports, the images you send, the commands agents send the app, your phones' push tokens in `push`, and the `swarm` and `swarm-push` commands in `bin` (see [Agent commands](#agent-commands) and [Push notifications](#push-notifications)). Swarm deletes images and usage reports after 30 days.
 
 To preview 3MF files, install `unzip` on the machine. To preview `.scad` files, install OpenSCAD.
+
+## Push notifications
+
+Your machines push to your iPhone or iPad when Claude Code needs you or finishes, while Swarm is closed. Each machine sends its own pushes with your APNs key, so no server sits in between. Pushes work with Claude Code; Codex and Pi don't have the hooks yet.
+
+You set this up once:
+
+1. Make an APNs key at [Certificates, Identifiers & Profiles › Keys](https://developer.apple.com/account/resources/authkeys/add). Name the key and check Apple Push Notifications service (APNs). Under Configure, pick Sandbox & Production and Team Scoped. Download the `.p8` file: Apple lets you download it only once. Note the Key ID.
+2. Find your Team ID under [Membership details](https://developer.apple.com/account#MembershipDetailsCard).
+3. Pick one machine to keep the key, and put the key and its IDs there:
+   ```sh
+   mkdir -p ~/.config/swarm/apns && chmod 700 ~/.config/swarm ~/.config/swarm/apns
+   mv ~/Downloads/AuthKey_ABC123DEFG.p8 ~/.config/swarm/apns/
+   printf 'KEY_ID=ABC123DEFG\nTEAM_ID=XYZ987TEAM\nKEY=AuthKey_ABC123DEFG.p8\n' > ~/.config/swarm/apns/config
+   chmod 600 ~/.config/swarm/apns/*
+   ```
+   The key can push to every app on your team, so keep it on that one machine and out of any repo. Git ignores `*.p8` files here, in case one lands in the folder.
+4. On each other machine, send pushes through the machine with the key:
+   ```sh
+   mkdir -p ~/.config/swarm/apns && echo RELAY=keymachine > ~/.config/swarm/apns/config
+   ```
+   `ssh keymachine` has to work from that machine without a password.
+5. Add the Claude Code hooks on each machine with `scripts/install-host.sh you@machine`.
+6. Install the new build with `scripts/install.sh device`, open Swarm on the phone, and allow notifications. Within one refresh, the phone leaves its token on each machine.
+7. Run `~/.cache/swarm/bin/swarm-push --test` on a machine. The phone shows a test push.
+
+Xcode's automatic signing turns on push for the app's App ID. If signing fails on push, turn on Push Notifications for the App ID under [Identifiers](https://developer.apple.com/account/resources/identifiers/list). A build from Xcode gets pushes from Apple's sandbox, and a TestFlight or App Store build from production. The phone tells each machine which one to use.
+
+Choose what you get in Settings › Notifications: when a session needs you, when a session finishes, sound, and the Live Activity. Turn on Not While You're Typing to skip pushes for a session someone typed in during the last 45 seconds. To change this for one session, open the session's menu and pick Notifications. The settings belong to each device: the phone keeps its own, and each machine applies the phone's settings before sending.
+
+On each machine, `~/.cache/swarm/push` holds one file per phone, with that phone's settings. `~/.cache/swarm/push.log` lists the pushes that failed. When Apple reports an app gone from a phone, the machine deletes that phone's file.
 
 ## Troubleshooting
 
@@ -193,6 +224,10 @@ A machine doesn't have the iPhone's key yet. Allow the iPhone in Settings › De
 ### No request on the Mac
 
 The Mac checks for new devices once a minute, while Swarm is open. Both devices need iCloud Drive on, signed in to the same Apple Account.
+
+### No pushes
+
+Run `~/.cache/swarm/bin/swarm-push --test` on the machine. It names each phone and why a push failed. With no phones listed, open Swarm on the phone while it can reach the machine. Check `~/.cache/swarm/push.log` for pushes from Claude Code, and run `scripts/install-host.sh you@machine` if Claude Code's settings lack the hooks. Claude Code reads hooks when a session starts, so restart running sessions.
 
 ### Unavailable device
 

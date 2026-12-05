@@ -1,6 +1,7 @@
 #!/bin/bash
 # Sets a machine up for Swarm: installs the status line hook that gives Swarm
-# Claude Code's usage, wires it into ~/.claude/settings.json, then checks the host.
+# Claude Code's usage, wires it into ~/.claude/settings.json with the Notification and
+# Stop hooks that push to your phone, then checks the host.
 # Safe to run again.
 # Usage: scripts/install-host.sh <user@host>
 set -eu
@@ -35,7 +36,8 @@ echo "  ok    ~/.cache/swarm"
 EOF
 
 # Claude Code's statusLine runs the hook: on its own, or wrapped around the status
-# line you already have. JSON::PP ships with perl on macOS and most Linux.
+# line you already have. The Notification and Stop hooks run swarm-push, which the app
+# installs; until it has, they do nothing. JSON::PP ships with perl on macOS and most Linux.
 ssh -T ${ssh_key[@]+"${ssh_key[@]}"} "$target" perl - <<'PERL'
 use strict;
 use warnings;
@@ -55,22 +57,39 @@ if (-e $file) {
 my $settings = $raw =~ /\S/ ? eval { decode_json($raw) } : {};
 die "  FAIL  $file isn't valid JSON, left as is\n" unless ref $settings eq 'HASH';
 
+my $changed = 0;
 my $line = $settings->{statusLine};
 my $command = ref $line eq 'HASH' ? ($line->{command} // '') : '';
 if ($command =~ m{^(~|\$HOME|\Q$home\E)/\.claude/swarm-status(\s|$)}) {
     print "  ok    statusLine already runs swarm-status\n";
-    exit 0;
-}
-
-if ($command ne '') {
+} elsif ($command ne '') {
+    $changed = 1;
     (my $quoted = $command) =~ s/'/'\\''/g;
     $line->{command} = "$hook sh -c '$quoted'";
     $line->{type} = 'command';
     print "  done  statusLine wrapped: $line->{command}\n";
 } else {
+    $changed = 1;
     $settings->{statusLine} = { type => 'command', command => $hook, padding => 0 };
     print "  done  statusLine set to $hook\n";
 }
+
+my $push = 'test -x ~/.cache/swarm/bin/swarm-push && ~/.cache/swarm/bin/swarm-push; true';
+for my $event (qw(Notification Stop)) {
+    my $hooks = $settings->{hooks} //= {};
+    die "  FAIL  hooks in $file isn't an object, left as is\n" unless ref $hooks eq 'HASH';
+    my $list = $hooks->{$event} //= [];
+    die "  FAIL  hooks.$event in $file isn't a list, left as is\n" unless ref $list eq 'ARRAY';
+    my $there = grep { ref $_ eq 'HASH' && grep { ($_->{command} // '') =~ /swarm-push/ } @{ $_->{hooks} // [] } } @$list;
+    if ($there) {
+        print "  ok    $event hook already runs swarm-push\n";
+    } else {
+        push @$list, { hooks => [{ type => 'command', command => $push }] };
+        $changed = 1;
+        print "  done  $event hook runs swarm-push\n";
+    }
+}
+exit 0 unless $changed;
 
 if (-e $file) {
     open my $bak, '>', "$file.bak-swarm" or die "  FAIL  can't back up $file: $!\n";

@@ -14,6 +14,16 @@ struct SettingsWindow: View {
             DevicesPane()
                 .frame(width: Self.width, height: 320)
                 .tabItem { Label("Devices", systemImage: "key") }
+            Form {
+                Section {
+                    NotificationRows()
+                } footer: {
+                    Text(NotificationFooter.text)
+                }
+            }
+                .formStyle(.grouped)
+                .frame(width: Self.width, height: 230)
+                .tabItem { Label("Notifications", systemImage: "bell") }
             Form { TerminalRows() }
                 .formStyle(.grouped)
                 .frame(width: Self.width, height: 170)

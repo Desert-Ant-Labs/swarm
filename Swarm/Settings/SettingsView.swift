@@ -49,6 +49,50 @@ private struct PersonalDataToggle: View {
     }
 }
 
+/// What this device is told about. On iPhone and iPad that includes the pushes your machines
+/// send while the app is away, and the Live Activity.
+struct NotificationRows: View {
+    @Bindable private var settings = NotifySettings.shared
+
+    var body: some View {
+        Toggle("Notifications", isOn: $settings.enabled)
+        Group {
+            Toggle("When a Session Needs You", isOn: $settings.needsYou)
+            #if os(iOS)
+            Toggle("When a Session Finishes", isOn: $settings.finished)
+            Toggle("Not While You're Typing", isOn: $settings.quietWhileTyping)
+                .help("No push for a session someone typed in during the last 45 seconds.")
+            #endif
+            Toggle("Sound", isOn: $settings.sound)
+        }
+        .disabled(!settings.enabled)
+        #if os(iOS)
+        Picker("Live Activity", selection: $settings.live) {
+            ForEach(NotifySettings.LiveMode.allCases) { Text($0.title).tag($0) }
+        }
+        LabeledContent("Push", value: pushStatus)
+        #endif
+    }
+
+    #if os(iOS)
+    private var pushStatus: String {
+        switch Push.shared.status {
+        case .starting: "Registering…"
+        case .ready: "Ready"
+        case .failed(let reason): reason
+        }
+    }
+    #endif
+}
+
+enum NotificationFooter {
+    #if os(iOS)
+    static let text = "Pushes come from your machines when Claude Code needs you or finishes, while Swarm is closed. Each session's menu can change this for that session. Setup is in the README."
+    #else
+    static let text = "Each session's menu can change this for that session."
+    #endif
+}
+
 #if os(macOS)
 /// The editor folders open in, among those installed.
 private struct EditorPicker: View {
@@ -343,6 +387,14 @@ struct SettingsView: View {
                     Text("Devices")
                 } footer: {
                     Text(SettingsFooter.devices)
+                }
+
+                Section {
+                    NotificationRows()
+                } header: {
+                    Text("Notifications")
+                } footer: {
+                    Text(NotificationFooter.text)
                 }
 
                 Section("Terminal") { TerminalRows() }

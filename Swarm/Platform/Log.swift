@@ -6,6 +6,7 @@ extension Logger {
     static let ssh = Logger(subsystem: AppConfig.appID, category: "ssh")
     static let screen = Logger(subsystem: AppConfig.appID, category: "screen")
     static let live = Logger(subsystem: AppConfig.appID, category: "live")
+    static let push = Logger(subsystem: AppConfig.appID, category: "push")
     /// What makes a conversation read again from the start, or its view draw anew.
     static let conversation = Logger(subsystem: AppConfig.appID, category: "conversation")
 }

@@ -3,6 +3,7 @@ import SwiftUI
 @main
 struct SwarmApp: App {
     @State private var model = AppModel()
+    @UIApplicationDelegateAdaptor(PushDelegate.self) private var pushDelegate
 
     var body: some Scene {
         WindowGroup {

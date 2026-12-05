@@ -1,0 +1,96 @@
+import Foundation
+import Observation
+import UIKit
+import os
+
+/// Push notifications from your machines. The phone registers with Apple, then leaves its
+/// token on each host, with what it wants to be told about, in ~/.cache/swarm/push. The
+/// host's swarm-push, run by Claude Code's hooks, sends from there with your APNs key.
+@MainActor @Observable
+final class Push {
+    static let shared = Push()
+
+    enum Status: Equatable {
+        case starting, ready, failed(String)
+    }
+
+    private(set) var status: Status = .starting
+    private(set) var token: String? = UserDefaults.standard.string(forKey: DefaultsKey.pushToken)
+
+    func register() {
+        UIApplication.shared.registerForRemoteNotifications()
+    }
+
+    func registered(_ data: Data) {
+        let new = data.map { String(format: "%02x", $0) }.joined()
+        if let old = token, old != new {
+            let olds = (UserDefaults.standard.stringArray(forKey: DefaultsKey.pushOldTokens) ?? []) + [old]
+            UserDefaults.standard.set(Array(olds.suffix(8)), forKey: DefaultsKey.pushOldTokens)
+        }
+        token = new
+        UserDefaults.standard.set(new, forKey: DefaultsKey.pushToken)
+        status = .ready
+        Logger.push.info("registered with Apple (\(Self.environment, privacy: .public))")
+    }
+
+    func failed(_ error: Error) {
+        status = .failed(error.localizedDescription)
+        Logger.push.error("registration failed: \(String(describing: error), privacy: .public)")
+    }
+
+    /// What one host keeps for this phone: its token file, with this phone's settings and its
+    /// rules for that host's sessions, or no file when notifications are off. Nil before Apple
+    /// has given a token.
+    func hostScript(host: String) -> String? {
+        guard let token, token.allSatisfy(\.isHexDigit) else { return nil }
+        let settings = NotifySettings.shared
+        let dir = "\"$HOME/.cache/swarm/push\""
+        let olds = (UserDefaults.standard.stringArray(forKey: DefaultsKey.pushOldTokens) ?? [])
+            .filter { $0.allSatisfy(\.isHexDigit) }
+        var lines = ["umask 077", "mkdir -p \(dir)"]
+        lines += olds.map { "rm -f \(dir)/\($0)" }
+        guard settings.enabled else {
+            return (lines + ["rm -f \(dir)/\(token)"]).joined(separator: "\n")
+        }
+        func bit(_ on: Bool) -> String { on ? "1" : "0" }
+        let fields = [
+            "ENV=\(Self.environment)",
+            "TOPIC=\(Bundle.main.bundleIdentifier ?? "")",
+            "HOST=\(host)",
+            "NEEDS=\(bit(settings.needsYou))",
+            "DONE=\(bit(settings.finished))",
+            "SOUND=\(bit(settings.sound))",
+            "QUIET=\(bit(settings.quietWhileTyping))",
+        ] + settings.rules(onHost: host).map { "S\t\($0.rule.rawValue)\t\($0.key)" }
+        lines.append("printf '%s\\n' \(fields.map(shellQuoted).joined(separator: " ")) > \(dir)/\(token).new")
+        lines.append("mv \(dir)/\(token).new \(dir)/\(token)")
+        return lines.joined(separator: "\n")
+    }
+
+    /// Which of Apple's two push services the token belongs to. A build from Xcode is signed
+    /// for development and gets the sandbox; TestFlight and the App Store get production.
+    static let environment: String = {
+        #if targetEnvironment(simulator)
+        return "sandbox"
+        #else
+        guard let url = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision"),
+              let data = try? Data(contentsOf: url) else { return "production" }
+        // The profile is a signed plist; its text is readable as is.
+        let text = String(decoding: data, as: UTF8.self)
+        guard let key = text.range(of: "<key>aps-environment</key>"),
+              let value = text[key.upperBound...].firstMatch(of: #/<string>(\w+)</string>/#) else { return "production" }
+        return value.1 == "development" ? "sandbox" : "production"
+        #endif
+    }()
+}
+
+/// Hands Apple's answer to registering for push to `Push`.
+final class PushDelegate: NSObject, UIApplicationDelegate {
+    func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
+        MainActor.assumeIsolated { Push.shared.registered(deviceToken) }
+    }
+
+    func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {
+        MainActor.assumeIsolated { Push.shared.failed(error) }
+    }
+}

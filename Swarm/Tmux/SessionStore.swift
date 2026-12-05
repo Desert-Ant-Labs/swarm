@@ -49,6 +49,8 @@ final class SessionStore {
     @ObservationIgnored var startedFrom: [String: String] = [:]
     /// Hosts given the `swarm` command and skill this launch.
     @ObservationIgnored private var kitted: Set<String> = []
+    /// The push script last written to each host, so it's only sent again when it changes.
+    @ObservationIgnored private var pushWritten: [String: String] = [:]
 
     init(hosts: HostStore, interval: @escaping () -> Double) {
         self.hosts = hosts
@@ -201,6 +203,15 @@ final class SessionStore {
         if kitted.insert(name).inserted, let script = HostKit.installScript() {
             Task { _ = try? await pool.runScript(script, on: host, timeout: 20) }
         }
+        #if os(iOS)
+        // This phone's push token and settings, written again whenever either changes.
+        if let script = Push.shared.hostScript(host: name), pushWritten[name] != script {
+            pushWritten[name] = script
+            Task {
+                do { _ = try await pool.runScript(script, on: host, timeout: 20) } catch { pushWritten[name] = nil }
+            }
+        }
+        #endif
         marks.meet(found)
         marks.noteScreens(found, host: name)
         failingSince[name] = nil

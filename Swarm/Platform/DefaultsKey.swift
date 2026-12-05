@@ -63,4 +63,15 @@ enum DefaultsKey {
     static func screenUser(host: String) -> String { "screen.user.\(host)" }
 
     static let liveActivity = "live.activity"
+
+    static let notifyEnabled = "notify.enabled"
+    static let notifyNeedsYou = "notify.needsYou"
+    static let notifyFinished = "notify.finished"
+    static let notifySound = "notify.sound"
+    static let notifyQuietWhileTyping = "notify.quietWhileTyping"
+    static let notifyLive = "notify.live"
+    static let notifySessions = "notify.sessions"
+    /// This phone's push token, and the ones it had before, to take off the hosts.
+    static let pushToken = "push.token"
+    static let pushOldTokens = "push.oldTokens"
 }

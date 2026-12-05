@@ -23,10 +23,12 @@ final class LiveStatus {
     func update(_ sessions: [TmuxSession], hidden: Set<String>, unread: Set<String>) {
         let log = Logger.live
         guard ActivityAuthorizationInfo().areActivitiesEnabled else { log.error("live activities off"); return }
+        let mode = NotifySettings.shared.live
+        guard mode != .off else { dismissed = false; end(); return }
         let shown = sessions.filter { !hidden.contains($0.id) }
         let waiting = shown.filter { $0.state == .needsYou }
-        let working = shown.filter { $0.state == .working }
-        let fresh = shown.filter { $0.state != .needsYou && $0.state != .working && unread.contains($0.id) }
+        let working = mode == .all ? shown.filter { $0.state == .working } : []
+        let fresh = mode == .all ? shown.filter { $0.state != .needsYou && $0.state != .working && unread.contains($0.id) } : []
         log.info("scan: \(waiting.count) waiting, \(working.count) working, \(fresh.count) new")
         if waiting.isEmpty && working.isEmpty && fresh.isEmpty {
             dismissed = false

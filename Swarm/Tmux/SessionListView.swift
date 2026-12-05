@@ -306,6 +306,7 @@ struct SessionListView: View {
                 }
             }
         }
+        SessionNotifyMenu(id: s.id)
         if model.sessions.hidden.contains(s.id) {
             Button("Unhide", systemImage: "eye") { withAnimation(Motion.gentle) { model.sessions.setHidden(false, for: s.id) } }
         } else {
