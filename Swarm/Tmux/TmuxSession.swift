@@ -95,4 +95,6 @@ struct AgentRun: Codable, Hashable, Sendable {
     var title: String?
     /// When the last message went either way.
     var lastMessage: Date?
+    /// The first line of the agent's last reply, from its transcript.
+    var lastReply: String? = nil
 }

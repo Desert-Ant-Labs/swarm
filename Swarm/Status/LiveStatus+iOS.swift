@@ -4,8 +4,8 @@ import Observation
 import UIKit
 import os
 
-/// Runs the Live Activity: started when a session is working or waiting, updated after
-/// each scan, ended when everything is quiet.
+/// Runs the Live Activity: started when a session waits for you or has news, updated after
+/// each scan, ended when there's nothing new.
 @MainActor @Observable
 final class LiveStatus {
     static let shared = LiveStatus()
@@ -13,7 +13,7 @@ final class LiveStatus {
     @ObservationIgnored private var last: SwarmActivity.ContentState?
     /// Swiped away by the user; stays away until everything is quiet again, or `show()`.
     private var dismissed = false
-    /// Whether the last scan had a session working, waiting or new to show.
+    /// Whether the last scan had a session waiting, with unread news, or reporting progress.
     private(set) var hasContent = false
     @ObservationIgnored private var watcher: Task<Void, Never>?
     /// The last scan, so `show()` can start the activity without waiting for the next.
@@ -33,7 +33,9 @@ final class LiveStatus {
     /// The activity this build started, kept so a relaunch can adopt it.
     private static let savedKey = DefaultsKey.liveActivity
     /// Bumped when ContentState changes shape, so an older activity is replaced, not read.
-    private static let layout = 2
+    private static let layout = 3
+    /// How recent a working session's last message must be to show it.
+    private static let newsWindow: TimeInterval = 10 * 60
 
     /// Updates the activity only when its content changes or every few minutes, and starts a
     /// new one only in the foreground, since iOS refuses to start one in the background.
@@ -43,12 +45,28 @@ final class LiveStatus {
         guard ActivityAuthorizationInfo().areActivitiesEnabled else { log.error("live activities off"); return }
         let mode = NotifySettings.shared.live
         guard mode != .off else { dismissed = false; end(); return }
+        func clean(_ s: String?) -> String? {
+            guard let s else { return nil }
+            let t = s.trimmingCharacters(in: .whitespacesAndNewlines)
+            return t.isEmpty ? nil : String(t.prefix(160))
+        }
+        /// When the session last had news: its last message, or tmux's last output.
+        func latest(_ s: TmuxSession) -> Date { s.run?.lastMessage ?? s.activity }
         let shown = sessions.filter { !hidden.contains($0.id) }
         let waiting = shown.filter { $0.state == .needsYou }
         let working = mode == .all ? shown.filter { $0.state == .working } : []
-        let fresh = mode == .all ? shown.filter { $0.state != .needsYou && $0.state != .working && unread.contains($0.id) } : []
-        log.info("scan: \(waiting.count) waiting, \(working.count) working, \(fresh.count) new")
-        let anything = !(waiting.isEmpty && working.isEmpty && fresh.isEmpty)
+        let fresh = mode == .all
+            ? shown.filter { $0.state != .needsYou && $0.state != .working && unread.contains($0.id) }
+                .sorted { latest($0) > latest($1) }
+            : []
+        // A working session earns a row only with something it wrote lately: its thinking line
+        // alone told nothing, and a session with no news needn't show.
+        let reporting = working
+            .filter { s in (clean(s.run?.lastReply) ?? clean(s.informativeHeadline)) != nil
+                && s.run?.lastMessage.map { Date.now.timeIntervalSince($0) < Self.newsWindow } ?? true }
+            .sorted { latest($0) > latest($1) }
+        log.info("scan: \(waiting.count) waiting, \(working.count) working, \(reporting.count) reporting, \(fresh.count) new")
+        let anything = !(waiting.isEmpty && reporting.isEmpty && fresh.isEmpty)
         if hasContent != anything { hasContent = anything }
         if !anything {
             dismissed = false
@@ -57,26 +75,17 @@ final class LiveStatus {
         }
         guard !dismissed else { return }
         adopt()
-        func clean(_ s: String?) -> String? {
-            guard let s else { return nil }
-            let t = s.trimmingCharacters(in: .whitespacesAndNewlines)
-            return t.isEmpty ? nil : String(t.prefix(120))
-        }
-        /// The agent's status line without its timer and token count, which would make every scan an update.
-        func now(_ s: TmuxSession) -> String? {
-            guard let status = s.screen.status else { return nil }
-            let words = status.replacingOccurrences(of: #"\s*\(.*$"#, with: "", options: .regularExpression)
-            return clean(words)
-        }
+        // Most pressing first: a question for you, then replies you haven't read, then news from work in progress.
+        /// The agent's last reply from its transcript, or the latest message on its screen.
+        func news(_ s: TmuxSession) -> String? { clean(s.run?.lastReply) ?? clean(s.informativeHeadline) }
         let rows: [SwarmActivity.Row] =
             waiting.map { .init(kind: .waiting, name: $0.name,
-                                detail: clean($0.screen.prompt?.question) ?? "Waiting for you") }
-            + working.map { .init(kind: .working, name: $0.name,
-                                  detail: now($0) ?? clean($0.run?.title) ?? clean($0.informativeHeadline)) }
-            + fresh.map { .init(kind: .fresh, name: $0.name, detail: clean($0.informativeHeadline)) }
+                                detail: clean($0.screen.prompt?.question) ?? news($0) ?? "Waiting for you") }
+            + fresh.map { .init(kind: .fresh, name: $0.name, detail: news($0) ?? clean($0.title)) }
+            + reporting.map { .init(kind: .working, name: $0.name, detail: news($0)) }
         var state = SwarmActivity.ContentState(
             waiting: waiting.count, working: working.count, fresh: fresh.count,
-            rows: Array(rows.prefix(4)), updated: last?.updated ?? .now)
+            rows: Array(rows.prefix(3)), news: rows.count, updated: last?.updated ?? .now)
         let stale = Date.now.timeIntervalSince(state.updated) > 4 * 60
         guard state != last || stale else { return }
         state.updated = .now

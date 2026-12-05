@@ -47,7 +47,7 @@ final class NotifySettings {
         var id: String { rawValue }
         var title: String {
             switch self {
-            case .all: "Waiting and Working"
+            case .all: "Waiting and News"
             case .waiting: "Only Waiting"
             case .off: "Off"
             }

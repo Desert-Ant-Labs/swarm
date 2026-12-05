@@ -101,7 +101,8 @@ enum HostScan {
                 let regSession = tmux.firstIndex(of: ":").map { String(tmux[..<$0]) } ?? ""
                 agents.append((AgentRun(kind: AgentKind(f[1]), pid: pid, conversation: f[5], status: f[4], pane: pane,
                                         name: f[7].isEmpty ? nil : f[7], title: decodeTitle(f[8]),
-                                        lastMessage: isoDate(f[9])),
+                                        lastMessage: isoDate(f[9]),
+                                        lastReply: f.count > 10 ? decodeReply(f[10]) : nil),
                                Int(f[3]) ?? 0, regSession))
             default:
                 guard f.count >= 10, !f[1].isEmpty else { continue }
@@ -148,6 +149,29 @@ enum HostScan {
         else { return nil }
         let clean = title.trimmingCharacters(in: .whitespacesAndNewlines)
         return clean.isEmpty ? nil : clean
+    }
+
+    /// The first line of a reply sent as base64 of its JSON-escaped start, without Markdown's marks.
+    static func decodeReply(_ b64: String) -> String? {
+        guard let data = Data(base64Encoded: b64), let escaped = String(data: data, encoding: .utf8) else { return nil }
+        // The cut can fall inside an escape, or between the halves of a character outside the
+        // Basic Multilingual Plane, such as an emoji: drop what's left of it.
+        let body = escaped.trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: #"(\\u[dD][89abAB][0-9a-fA-F]{2})?\\u[0-9a-fA-F]{0,3}$|\\u[dD][89abAB][0-9a-fA-F]{2}$"#,
+                                  with: "", options: .regularExpression)
+        // Its closing quote is cut off, unless the whole reply is there.
+        func string(_ json: String) -> String? {
+            try? JSONSerialization.jsonObject(with: Data(json.utf8), options: .fragmentsAllowed) as? String
+        }
+        guard let text = string(body) ?? string(body + "\""),
+              let line = text.split(whereSeparator: \.isNewline).map({ $0.trimmingCharacters(in: .whitespaces) }).first(where: { !$0.isEmpty })
+        else { return nil }
+        let plain = line
+            .replacingOccurrences(of: #"^(#+|[-*]|\d+\.)\s+"#, with: "", options: .regularExpression)
+            .replacingOccurrences(of: "**", with: "")
+            .replacingOccurrences(of: "`", with: "")
+            .trimmingCharacters(in: .whitespaces)
+        return plain.isEmpty ? nil : plain
     }
 
     /// A hash of the screen content the agent's plugin selects, or of the whole tail.

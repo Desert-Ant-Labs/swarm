@@ -17,7 +17,7 @@ struct ClaudePlugin: AgentPlugin {
     }
 
     /// Reads Claude Code's registry, counting only live pids since files outlive their
-    /// agents. Title and last message come from the transcript's tail.
+    /// agents. Title, last message and Claude's last reply come from the transcript's tail.
     var scanScript: String? {
         #"""
         v() { printf '%s' "$j" | sed -n "s/.*\"$1\":\"\([^\"]*\)\".*/\1/p" | head -n 1; }
@@ -30,17 +30,19 @@ struct ClaudePlugin: AgentPlugin {
           [ -n "$tm" ] || continue
           sid=$(v sessionId)
           ppid=$(ps -o ppid= -p "$pid" 2>/dev/null | tr -d ' ')
-          title=""; last=""
+          title=""; last=""; reply=""
           for tf in "$HOME"/.claude/projects/*/"$sid".jsonl; do
             if [ -f "$tf" ]; then
               recent=$(tail -c 300000 "$tf")
               title=$(printf '%s' "$recent" | grep -oE '"aiTitle":"([^"\\]|\\.)*"' | tail -n 1 | sed 's/^"aiTitle"://' | base64 | tr -d '\n')
               # The last message either way: a user or assistant line's timestamp.
               last=$(printf '%s' "$recent" | grep -E '"type":"(user|assistant)"' | tail -n 1 | grep -oE '"timestamp":"[^"]+"' | tail -n 1 | cut -d'"' -f4)
+              # The start of Claude's last reply, still JSON-escaped, cut between characters.
+              reply=$(printf '%s' "$recent" | grep -E '"type":"assistant"' | grep -oE '"type":"text","text":"([^"\\]|\\.){0,250}' | tail -n 1 | sed 's/^"type":"text","text"://' | base64 | tr -d '\n')
             fi
             break
           done
-          printf '@A~|~claude~|~%s~|~%s~|~%s~|~%s~|~%s~|~%s~|~%s~|~%s\n' "$pid" "$ppid" "$(v status)" "$sid" "$tm" "$(v name)" "$title" "$last"
+          printf '@A~|~claude~|~%s~|~%s~|~%s~|~%s~|~%s~|~%s~|~%s~|~%s~|~%s\n' "$pid" "$ppid" "$(v status)" "$sid" "$tm" "$(v name)" "$title" "$last" "$reply"
         done
         """#
     }

@@ -9,13 +9,13 @@ struct SwarmWidgets: WidgetBundle {
     }
 }
 
-/// The Lock Screen card and Dynamic Island: one line per session, the most pressing first.
+/// The Lock Screen card and Dynamic Island: the sessions with news, the most pressing first.
 struct SwarmLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: SwarmActivity.self) { context in
             LockScreenView(state: context.state)
                 .padding(.horizontal, 16)
-                .padding(.vertical, 14)
+                .padding(.vertical, 12)
         } dynamicIsland: { context in
             let s = context.state
             return DynamicIsland {
@@ -26,7 +26,7 @@ struct SwarmLiveActivity: Widget {
                     Counts(state: s).padding(.trailing, 4)
                 }
                 DynamicIslandExpandedRegion(.bottom) {
-                    Rows(rows: Array(s.rows.prefix(3)))
+                    Rows(rows: Array(s.rows.prefix(2)))
                         .padding(.horizontal, 4)
                 }
             } compactLeading: {
@@ -45,40 +45,50 @@ struct SwarmLiveActivity: Widget {
 
 private struct LockScreenView: View {
     let state: SwarmActivity.ContentState
+    private static let rows = 2
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
                 Mark().frame(width: 20, height: 20)
                 Text("Swarm").font(.subheadline.weight(.semibold))
                 Spacer(minLength: 0)
                 Counts(state: state)
             }
-            Rows(rows: state.rows)
-            Text("Updated \(state.updated, style: .relative) ago")
-                .font(.caption2)
-                .foregroundStyle(.tertiary)
+            // Two rows: iOS cuts the Lock Screen card off past about 160 points.
+            Rows(rows: Array(state.rows.prefix(Self.rows)))
+            HStack {
+                if state.news > Self.rows {
+                    Text("\(state.news - Self.rows) more with news")
+                }
+                Spacer(minLength: 0)
+                Text("Updated \(state.updated, style: .time)")
+            }
+            .font(.caption2)
+            .foregroundStyle(.tertiary)
         }
     }
 }
 
-/// One line per session: state, name, detail.
+/// A session per row: its state and name, then its latest news on a line of its own, where it
+/// has the width to say something.
 private struct Rows: View {
     let rows: [SwarmActivity.Row]
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 7) {
             ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     StateMark(kind: row.kind)
-                    Text(row.name)
-                        .font(.subheadline.weight(.semibold))
-                        .lineLimit(1)
-                        .layoutPriority(1)
-                    if let detail = row.detail {
-                        Text(detail)
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(row.name)
+                            .font(.subheadline.weight(.semibold))
                             .lineLimit(1)
+                        if let detail = row.detail {
+                            Text(detail)
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
                     }
                     Spacer(minLength: 0)
                 }
