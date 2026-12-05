@@ -31,37 +31,27 @@ struct StatusIndicator: View {
     }
 }
 
-/// A thin partial arc turning steadily. One repeating rotation the renderer runs on its own,
-/// not a timeline that rebuilt the view every frame, hidden or not.
+/// A thin partial arc turning once a second.
 private struct WorkingRing: View {
     let size: CGFloat
     let running: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var turned = false
 
+    /// The angle comes from the clock, not a repeating animation: a repeating rotation started
+    /// again while one still ran added up, and the ring spun faster each time the badge came back.
+    /// Paused while hidden, so it costs nothing out of sight.
     var body: some View {
-        ZStack {
-            Circle().stroke(Color.secondary.opacity(0.18), lineWidth: 1.6)
-            Circle()
-                .trim(from: 0, to: 0.28)
-                .stroke(Color.secondary, style: StrokeStyle(lineWidth: 1.6, lineCap: .round))
-                .rotationEffect(.degrees(turned ? 360 : 0))
+        TimelineView(.animation(paused: !running || reduceMotion)) { context in
+            let angle = context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1) * 360
+            ZStack {
+                Circle().stroke(Color.secondary.opacity(0.18), lineWidth: 1.6)
+                Circle()
+                    .trim(from: 0, to: 0.28)
+                    .stroke(Color.secondary, style: StrokeStyle(lineWidth: 1.6, lineCap: .round))
+                    .rotationEffect(.degrees(angle))
+            }
         }
         .frame(width: size, height: size)
-        .onAppear(perform: turn)
-        .onChange(of: running) { turn() }
-        .onChange(of: reduceMotion) { turn() }
-    }
-
-    private func turn() {
-        if running && !reduceMotion {
-            guard !turned else { return }
-            withAnimation(.linear(duration: 1).repeatForever(autoreverses: false)) { turned = true }
-        } else {
-            var stop = Transaction()
-            stop.disablesAnimations = true
-            withTransaction(stop) { turned = false }
-        }
     }
 }
 
