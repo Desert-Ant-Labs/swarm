@@ -86,17 +86,21 @@ Each session is a tmux session on one of your machines. Start one in the app, or
 - Right-click or long-press a session to rename, tag, group, hide, end it, or change its notifications.
 - A new session goes to the top of the list. A session started from another, with New Terminal Here or an agent's `swarm new`, goes right below that session, in its group.
 - A new session with an ended session's name starts clean, without the old one's group, tag, or place in the list.
+- On iPad and an unfolded iPhone, drag the sidebar's edge to change its width, or past its narrowest to hide it. Swipe in from the left edge to bring it back.
 
 ### Chat
 
 - A session running Claude Code, Codex, or Pi shows as a chat.
 - Send messages and images, and queue messages while the agent works.
+- Claude Code's suggested reply shows in the empty field. Send it as it is, or press Tab or Space, or swipe right on iPhone and iPad, to edit it first.
+- On iPhone and iPad, pull down at the top of a chat to load earlier messages.
 - Agents can start sessions of their own and show you files, with the `swarm` command. See [Agent commands](#agent-commands).
 - Swarm marks sensitive data in a draft, like street and email addresses, card and bank numbers, and ID numbers, and checks the draft again before it goes out. Tap the shield to swap what it found for placeholders. The check runs on your device, with the Redact model from [Desert Ant Labs](https://desertant.com).
 
 ### Files and git
 
 - Read files, Markdown, and images in the session's folder.
+- On iPad and an unfolded iPhone, drag the files panel's edge to change its width.
 - Edit text and Markdown files. The checkmark saves your edits and shows the file again.
 - Download a file from its menu: to Downloads on the Mac, and to the share sheet on iPhone and iPad.
 - See uncommitted changes, a file's history, and the diff of every commit.
@@ -212,7 +216,9 @@ You set this up once:
 
 Xcode's automatic signing turns on push for the app's App ID. If signing fails on push, turn on Push Notifications for the App ID under [Identifiers](https://developer.apple.com/account/resources/identifiers/list). A build from Xcode gets pushes from Apple's sandbox, and a TestFlight or App Store build from production. The phone tells each machine which one to use.
 
-Choose what you get in Settings › Notifications. Notify on This iPhone covers everything on the phone, and Notify on This Mac covers the Mac's own alerts, which start off. A session that needs you comes with a banner. A finished session sends nothing unless you pick Quietly, which puts it in Notification Center without a banner or sound, or With Banner. A finished push waits 30 seconds, and doesn't go if the session gets a new prompt or asks for something in the meantime. Only one push a minute makes a sound. Each push carries the session's name and replaces the session's last one, so each session keeps one notification. Turn on Not While You're Typing to skip pushes for a session someone typed in during the last 45 seconds. To change this for one session, open the session's menu and pick Notifications. The Live Activity shows the sessions that wait for you, replies you haven't read, and what working sessions wrote in the last 10 minutes, each with its latest message. A session with nothing new stays off it. If you closed it, Show Live Activity in Settings › Notifications brings it back. The settings belong to each device: the phone keeps its own, and each machine applies the phone's settings before sending.
+Choose what you get in Settings › Notifications. Notify on This iPhone covers everything on the phone, and Notify on This Mac covers the Mac's own alerts, which start off. A session that needs you comes with a banner. A finished session sends nothing unless you pick Quietly, which puts it in Notification Center without a banner or sound, or With Banner. A finished push waits 30 seconds, and doesn't go if the session gets a new prompt or asks for something in the meantime. Only one push a minute makes a sound. Each push carries the session's name and replaces the session's last one, so each session keeps one notification. Turn on Not While You're Typing to skip pushes for a session someone typed in during the last 45 seconds. To change this for one session, open the session's menu and pick Notifications. The settings belong to each device: the phone keeps its own, and each machine applies the phone's settings before sending.
+
+On iPhone, the Live Activity shows the sessions that wait for you, replies you haven't read, and what working sessions wrote in the last 10 minutes, each with its latest reply. A session with nothing new stays off it. Pick what it shows in Settings › Notifications. If you closed it, Show Live Activity there brings it back.
 
 On each machine, `~/.cache/swarm/push` holds one file per phone, with that phone's settings. `~/.cache/swarm/push.log` lists the pushes that failed. When Apple reports an app gone from a phone, the machine deletes that phone's file.
 
