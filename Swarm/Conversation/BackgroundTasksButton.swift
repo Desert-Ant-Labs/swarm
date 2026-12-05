@@ -1,19 +1,13 @@
 import SwiftUI
 
-/// The agent's footer lines under the composer, as its terminal shows them under the
-/// input. Opens the list: each task, how long it has run, and its output.
+/// One line under the composer: how much runs in the background, then the agent's first
+/// footer line, cut short. Opens the list: each task, how long it has run, and its output.
 struct BackgroundTasksButton: View {
     let conversation: Conversation
-    /// Only the first line, cut short: on a phone the lines would wrap into a column.
-    var oneLine = false
     @State private var showing = false
 
     var body: some View {
         let count = conversation.backgroundWorkCount
-        let footer = conversation.shownFooter
-        let lines = footer.isEmpty
-            ? [count == 1 ? "1 background task" : "\(count) background tasks"]
-            : Array(footer.prefix(oneLine ? 1 : Self.maxLines))
         Button {
             #if os(iOS)
             conversation.sheet = .background
@@ -21,24 +15,21 @@ struct BackgroundTasksButton: View {
             showing = true
             #endif
         } label: {
-            VStack(alignment: .leading, spacing: 2) {
-                ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
-                    if oneLine {
-                        Text(line.replacing(/\s+/, with: " ")).lineLimit(1).truncationMode(.tail)
-                    } else {
-                        Text(line).fixedSize(horizontal: false, vertical: true)
-                            .multilineTextAlignment(.leading)
-                    }
-                }
+            HStack(spacing: Space.xs) {
+                Image(systemName: "circle.dotted")
+                    .imageScale(.small)
+                Text(Self.summary(count: count, footer: conversation.shownFooter))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
             }
-            .mono(ChatStyle.codeSize(11.5))
+            .font(ChatStyle.font(13))
             .foregroundStyle(.secondary)
             .padding(.horizontal, Space.s)
             .padding(.vertical, Space.xs)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help("Background work")
+        .help(conversation.shownFooter.joined(separator: "\n"))
         .accessibilityLabel("\(count) background tasks")
         #if os(macOS)
         .popover(isPresented: $showing, arrowEdge: .bottom) {
@@ -46,11 +37,23 @@ struct BackgroundTasksButton: View {
         }
         #endif
     }
+
+    /// "12 in background · general-purpose: waiting on 9 shells": the count, then the first
+    /// line that says more than the count, without the terminal's marks and wide gaps.
+    static func summary(count: Int, footer: [String]) -> String {
+        let detail = footer.lazy
+            .filter { $0.range(of: #"^\d+ background tasks?$"#, options: .regularExpression) == nil }
+            .map { line in
+                line.replacing(/^[◯○◉●⏺]\s*/, with: "")
+                    .replacing(/\s{2,}/, with: ": ", maxReplacements: 1)
+                    .replacing(/\s+/, with: " ")
+            }
+            .first { !$0.isEmpty }
+        let lead = count > 0 ? "\(count) in background" : nil
+        return [lead, detail].compactMap { $0 }.joined(separator: " · ")
+    }
 }
 
-extension BackgroundTasksButton {
-    static let maxLines = 4
-}
 
 #if os(iOS)
 /// The background work as a sheet on iPhone and iPad.

@@ -3,9 +3,6 @@ import SwiftUI
 /// Under the conversation: the agent's open plan, the composer and the usage line,
 /// lifted clear of the Duo's crease and the keyboard.
 struct ConversationComposerBar: View {
-    /// Wide enough for the agent's footer lines beside the model and usage.
-    static let roomy: CGFloat = 640
-
     let conversation: Conversation
     /// Where the composer goes on a folded Duo, so it never sits on the crease.
     let crease: CreaseFit
@@ -15,8 +12,6 @@ struct ConversationComposerBar: View {
     /// (rotating or unfolding). Never from the bar's own safe area: the padding below moves the bar
     /// into that area, and measuring it there loops layout until the watchdog kills the app.
     @State private var homeIndicator: CGFloat = Self.windowHomeIndicator
-    /// The bar's width: below `roomy`, the agent's footer shrinks to one line.
-    @State private var width: CGFloat = 0
 
     var body: some View {
         VStack(spacing: Space.sm) {
@@ -27,9 +22,9 @@ struct ConversationComposerBar: View {
             Composer(conversation: conversation)
                 .environment(\.composerSingleRow, crease.compact)
             if !crease.compact, conversation.usage != nil || conversation.hasBackgroundWork || conversation.modelName != nil {
-                HStack(alignment: width < Self.roomy ? .center : .top, spacing: Space.s) {
+                HStack(alignment: .center, spacing: Space.s) {
                     if conversation.hasBackgroundWork {
-                        BackgroundTasksButton(conversation: conversation, oneLine: width < Self.roomy)
+                        BackgroundTasksButton(conversation: conversation)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .layoutPriority(1)
                             .transition(.opacity)
@@ -52,8 +47,7 @@ struct ConversationComposerBar: View {
         .padding(.bottom, crease.lift)
         .frame(maxWidth: ChatStyle.space(Space.readable) + Space.xl * 2)
         .padding(.horizontal, Space.m)
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { new in
-            width = new
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { _ in
             homeIndicator = Self.windowHomeIndicator
         }
         .padding(.bottom, keyboardUp || conversation.usage == nil ? Space.s : -max(homeIndicator - Space.s, 0))
