@@ -57,6 +57,7 @@ struct FileInspector: View {
             }
         }
         .animation(Motion.gentle, value: model.files.panelNotice[id])
+        .tapDismissesComposerKeyboard()
         #if os(macOS)
         .onGeometryChange(for: Int.self) { Int($0.size.width.rounded()) } action: { PanelWidth.note($0, for: id) }
         #endif
