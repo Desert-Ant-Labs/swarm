@@ -11,7 +11,11 @@ dd=${DERIVED:-.build/dd}
 # xcodegen rewrites the project file: one at a time.
 mkdir -p .build
 until mkdir .build/xcodegen.lock 2>/dev/null; do sleep 0.3; done
-{ scripts/fonts.sh; xcodegen generate -q; } always { rmdir .build/xcodegen.lock }
+# Released before any failure exits: under set -e, a failing command ends the script
+# without running an `always` block, which left the lock behind for every later build.
+scripts/fonts.sh && xcodegen generate -q && generated=0 || generated=$?
+rmdir .build/xcodegen.lock
+(( generated == 0 )) || exit $generated
 case ${1:-sim} in
   sim)    dest="platform=iOS Simulator,name=$simulator" ;;
   ipad)   dest="platform=iOS Simulator,name=${SWARM_IPAD_SIMULATOR:-iPad Pro 13-inch (M5)}" ;;
