@@ -361,6 +361,7 @@ final class Conversation: TranscriptBuilder {
         working = read.working
         prompt = read.prompt
         if read.prompt == nil { footer = read.footer; mode = read.mode }
+        suggestion = DebugFlag.demoSuggestion.value
         screenModel = "Opus 5.5"
         screenEffort = "Medium"
         loading = false

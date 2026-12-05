@@ -16,6 +16,7 @@ struct Composer: View {
     @State private var showsImagePicker = false
     @State private var showsCamera = false
     @State private var focused = false
+    @State private var heldSuggestion: String?
     @State private var showsExpandedEditor = false
     @AppStorage(DefaultsKey.checkPersonalData) private var checksPersonalData = true
     /// Personal data in the draft, from the last scan, and the text that scan read.
@@ -57,8 +58,11 @@ struct Composer: View {
     private var uploading: Bool { attachments.contains(where: \.uploading) }
     private var uploadedPaths: [String] { attachments.compactMap(\.path) }
     /// Claude Code's suggested next message, while nothing is typed.
-    private var suggestion: String? { isEmpty && uploadedPaths.isEmpty ? conversation.suggestion : nil }
-    private var placeholder: String { voice.status ?? conversation.suggestion ?? replyPrompt }
+    private var suggestion: String? { isEmpty && uploadedPaths.isEmpty ? offered : nil }
+    /// The suggestion on Claude Code's screen, or the last one until you type, send or the agent
+    /// starts: Claude Code takes it off its screen, and it went from here as you tapped in.
+    private var offered: String? { conversation.suggestion ?? heldSuggestion }
+    private var placeholder: String { voice.status ?? offered ?? replyPrompt }
     /// With a question open that takes its own answer, what's sent here answers it.
     private var replyPrompt: String {
         conversation.prompt?.options.contains(where: \.isFreeText) == true
@@ -288,7 +292,13 @@ struct Composer: View {
         }
         .onChange(of: draft) { _, text in
             if text.isEmpty { UserDefaults.standard.removeObject(forKey: draftKey) }
-            else { UserDefaults.standard.set(text, forKey: draftKey) }
+            else { UserDefaults.standard.set(text, forKey: draftKey); heldSuggestion = nil }
+        }
+        .onChange(of: conversation.suggestion, initial: true) { _, new in
+            if let new { heldSuggestion = new }
+        }
+        .onChange(of: conversation.working) { _, working in
+            if working { heldSuggestion = nil }
         }
         .background {
             Color.clear
@@ -580,6 +590,7 @@ struct Composer: View {
         let text = ([typed.trimmingCharacters(in: .whitespacesAndNewlines)] + uploadedPaths)
             .filter { !$0.isEmpty }.joined(separator: " ")
         hapticTrigger += 1
+        heldSuggestion = nil
         replaced = nil
         personalData = nil
         heldBack = nil

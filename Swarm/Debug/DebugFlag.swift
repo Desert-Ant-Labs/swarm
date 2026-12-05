@@ -39,6 +39,8 @@ enum DebugFlag: String, CaseIterable {
     case fileEdit = "SWARM_FILE_EDIT"
     /// Made-up sessions and a conversation for screenshots, with no SSH (see DemoMode).
     case demo = "SWARM_DEMO"
+    /// With demo: Claude's suggested next message, shown in the empty composer.
+    case demoSuggestion = "SWARM_DEMO_SUGGESTION"
     /// With demo: the chat ends with answered questions and a question card open.
     case demoQuestions = "SWARM_DEMO_QUESTIONS"
     /// Demo mode: the main session split with another, side by side; "down" stacks them, "empty" leaves the new pane empty.
