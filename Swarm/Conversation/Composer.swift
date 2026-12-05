@@ -146,6 +146,7 @@ struct Composer: View {
 
     /// One row (attach, text, mic, send) for the strip between a half-folded Duo's crease and the keyboard.
     @Environment(\.composerSingleRow) private var compact
+    @Environment(\.paneIsFocused) private var paneIsFocused
 
     /// Return makes a new line; the button or Command-Return sends.
     private var field: some View {
@@ -547,7 +548,9 @@ struct Composer: View {
         }
         .buttonStyle(.plain)
         .disabled(!canSend)
-        .keyboardShortcut(.return, modifiers: .command)
+        // Only the focused pane's: with every pane's button holding Command-Return, another
+        // pane often took the key, and sent there when it had a draft or a suggestion.
+        .keyboardShortcut(paneIsFocused ? KeyboardShortcut(.return, modifiers: .command) : nil)
         .accessibilityLabel("Send")
         .transition(.opacity)
     }

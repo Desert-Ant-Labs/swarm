@@ -188,7 +188,7 @@ struct ConversationView: View {
             // Behind the thread, not in it: a hidden view in the stack still took a gap of spacing,
             // and the thread moved a line when it came with the agent starting, and again when it went.
             .background {
-                if state == .working, conversation.pending.contains(where: \.queued) {
+                if paneIsFocused, state == .working, conversation.pending.contains(where: \.queued) {
                     Button("Send Now") { Task { await conversation.sendQueuedNow() } }
                         .keyboardShortcut(.return, modifiers: [.command, .shift])
                         .opacity(0)
