@@ -144,6 +144,16 @@ struct RootView: View {
         .navigationSplitViewStyle(.balanced)
         #if os(iOS)
         .toolbar(removing: .sidebarToggle)
+        // Without the sidebar button, the split view no longer brings the sidebar back on a
+        // swipe from the leading edge, so the swipe is ours.
+        .gesture(EdgePan(
+            changed: { _ in },
+            ended: { translation, velocity in
+                guard translation + velocity * 0.25 > ColumnLayout.drawerSessionPeek else { return }
+                sidebarTuckedAway = false
+                withAnimation(Motion.gentle) { model.columns = .all }
+            },
+            enabled: model.columns == .detailOnly))
         #endif
         .inspector(isPresented: inspectorShown) {
             if let id = openFiles ?? closingPanel {
