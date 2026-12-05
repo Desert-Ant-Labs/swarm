@@ -7,6 +7,8 @@ struct SessionRowsSection: View {
     @Environment(AppModel.self) private var model
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.defaultMinListRowHeight) private var minRowHeight
+    /// The group whose header a dragged session is over.
+    @State private var dropTarget: String?
     let sidebar: Sidebar
     let dialogs: SessionListDialogs
     /// Whether the list's own selection opens a session.
@@ -24,9 +26,10 @@ struct SessionRowsSection: View {
                     }
                 case .group(let name, let members):
                     let collapsed = model.sessions.collapsedGroups.contains(name)
-                    SessionGroupRow(name: name, members: members, collapsed: collapsed, minHeight: minRowHeight)
+                    SessionGroupRow(name: name, members: members, collapsed: collapsed, minHeight: minRowHeight,
+                                    dropTarget: $dropTarget)
                         .selectionDisabled()
-                        .listRowBackground(Color.clear)
+                        .listRowBackground(GroupHeaderCard(name: name, targeted: dropTarget == name))
                         .listRowSeparator(.hidden)
                         .listRowInsets(EdgeInsets(top: 0, leading: Space.xs, bottom: 0, trailing: Space.xs))
                         .contextMenu {

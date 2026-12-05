@@ -9,8 +9,8 @@ struct SessionGroupRow: View {
     let collapsed: Bool
     /// The list's row height, so the card behind the header meets the next row.
     let minHeight: CGFloat
-    /// A dragged session is over the header.
-    @State private var targeted = false
+    /// The group whose header a dragged session is over, drawn by its card.
+    @Binding var dropTarget: String?
 
     var body: some View {
         SessionGroupHeader(name: name, members: members, collapsed: collapsed) {
@@ -19,23 +19,31 @@ struct SessionGroupRow: View {
         .padding(.top, Space.xs)
         .padding(.bottom, collapsed ? Space.xs : 0)
         .frame(minHeight: minHeight)
-        // Behind the header, not as the row's background: the list redrew that only
-        // after the sessions had folded away, square at the bottom until then.
-        .background { GroupCardSlice(piece: collapsed ? .whole : .top, insetSides: false) }
-        .overlay {
-            if targeted {
-                RoundedRectangle.rounded(Radius.m + 2)
-                    .strokeBorder(Theme.accent, lineWidth: 2)
-                    .padding(.vertical, Space.xs)
-            }
-        }
-        .onDrop(of: [SessionDrag.type], isTargeted: $targeted) { providers in
+        .onDrop(of: [SessionDrag.type], isTargeted: Binding(
+            get: { dropTarget == name },
+            set: { over in
+                if over { dropTarget = name } else if dropTarget == name { dropTarget = nil }
+            })) { providers in
             guard let provider = providers.first else { return false }
             SessionDrag.load(provider) { id in
                 withAnimation(Motion.gentle) { model.sessions.addToGroup(id, group: name) }
             }
             return true
         }
+    }
+}
+
+/// The header's card, as the row's background like its sessions' cards, so the two line up:
+/// drawn behind the header's content instead, it sat inside the row's insets and came out
+/// narrower than the cards below it on the Mac. It reads the fold itself, so the rounded
+/// bottom follows a fold at once rather than when the list redraws its row backgrounds.
+struct GroupHeaderCard: View {
+    @Environment(AppModel.self) private var model
+    let name: String
+    let targeted: Bool
+
+    var body: some View {
+        GroupCardSlice(piece: model.sessions.collapsedGroups.contains(name) ? .whole : .top, highlighted: targeted)
     }
 }
 
@@ -65,7 +73,10 @@ struct SessionGroupHeader: View {
                 .foregroundStyle(.tertiary)
                 .rotationEffect(.degrees(collapsed ? 0 : 90))
         }
-        .padding(.vertical, collapsed ? Space.m + Space.xxs : Space.s)
+        // The same top either way, so folding moves only the card's bottom: a padding that
+        // changed at the top too moved the title and the card's top with every fold.
+        .padding(.top, Space.m)
+        .padding(.bottom, collapsed ? Space.m : Space.s)
         .padding(.horizontal, Space.l)
         .contentShape(Rectangle())
         // A tap, not a button, so the list can still drag the header by its title.
@@ -89,8 +100,8 @@ struct SessionGroupHeader: View {
 struct GroupCardSlice: View {
     enum Piece { case top, middle, bottom, whole }
     let piece: Piece
-    /// In from the row's sides, for a row background; a row's content is already inset.
-    var insetSides = true
+    /// A session dragged over the group's header: the edge takes the accent.
+    var highlighted = false
 
     var body: some View {
         GeometryReader { g in
@@ -104,13 +115,13 @@ struct GroupCardSlice: View {
             let shape = RoundedRectangle.rounded(Radius.m + 2)
             ZStack {
                 shape.fill(Theme.sidebarGroup)
-                shape.strokeBorder(Theme.sidebarGroupEdge, lineWidth: 0.75)
+                shape.strokeBorder(highlighted ? Theme.accent : Theme.sidebarGroupEdge, lineWidth: highlighted ? 2 : 0.75)
             }
             .frame(height: height)
             .offset(y: y)
         }
         .clipped()
-        .padding(.horizontal, insetSides ? Space.xs : 0)
+        .padding(.horizontal, Space.xs)
         .padding(.top, piece == .top || piece == .whole ? Space.xs : 0)
         .padding(.bottom, piece == .bottom || piece == .whole ? Space.xs : 0)
     }
