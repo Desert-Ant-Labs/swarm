@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// A row of the sidebar: a session, or the header of a group with its sessions under it.
-enum SidebarItem: Identifiable {
+enum SidebarItem: Identifiable, Equatable {
     case session(TmuxSession, group: String?)
     case group(String, members: [TmuxSession])
 
@@ -16,35 +16,6 @@ enum SidebarItem: Identifiable {
 }
 
 extension SessionStore {
-    /// The sidebar's rows: each group's header where its first session is in the order, its
-    /// sessions gathered under it (none while it's folded), and the rest in their places.
-    func sidebarItems(_ sessions: [TmuxSession]) -> [SidebarItem] {
-        var items: [SidebarItem] = []
-        var placed: Set<String> = []
-        for s in sessions {
-            guard let group = groups[s.id] else { items.append(.session(s, group: nil)); continue }
-            guard placed.insert(group).inserted else { continue }
-            let members = sessions.filter { groups[$0.id] == group }
-            items.append(.group(group, members: members))
-            if !collapsedGroups.contains(group) {
-                items += members.map { .session($0, group: group) }
-            }
-        }
-        return items
-    }
-
-    /// The sessions in sidebar order, members of folded groups included, for ⌘1-9 and stepping.
-    func sidebarOrder(_ sessions: [TmuxSession]) -> [TmuxSession] {
-        var out: [TmuxSession] = []
-        var placed: Set<String> = []
-        for s in sessions {
-            guard let group = groups[s.id] else { out.append(s); continue }
-            guard placed.insert(group).inserted else { continue }
-            out += sessions.filter { groups[$0.id] == group }
-        }
-        return out
-    }
-
     /// Moves a dragged row to `destination` in `items`: before the next session, and into the
     /// group at that position, or out of any group when the position is outside one.
     func drop(_ items: [SidebarItem], from source: Int, to destination: Int) {

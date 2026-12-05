@@ -108,7 +108,7 @@ final class SessionMarks {
         var screens = seenScreenHash
         for s in unmet {
             next[s.id] = s.activity.timeIntervalSince1970
-            screens[s.id] = HostScan.screenHash(s)
+            screens[s.id] = s.screenHash
         }
         seenActivity = next
         seenScreenHash = screens
@@ -119,7 +119,7 @@ final class SessionMarks {
         let live = Set(found.map(\.id))
         var marks = screenMarks.filter { !$0.key.hasPrefix(host + "/") || live.contains($0.key) }
         for s in found {
-            let hash = HostScan.screenHash(s)
+            let hash = s.screenHash
             let old = marks[s.id]?.split(separator: "|")
             if old?.first.map(String.init) != hash {
                 marks[s.id] = "\(hash)|\(s.activity.timeIntervalSince1970)"
@@ -169,7 +169,7 @@ final class SessionMarks {
     func markSeen(_ s: TmuxSession, opening: Bool = false) {
         let id = s.id
         let t = s.activity.timeIntervalSince1970
-        let screen = HostScan.screenHash(s)
+        let screen = s.screenHash
         if opening, readUpTo[id] == nil, isUnread(s), let before = seenActivity[id] { readUpTo[id] = before }
         if (seenActivity[id] ?? 0) < t || seenScreenHash[id] != screen {
             seenActivity[id] = max(seenActivity[id] ?? 0, t)
@@ -185,7 +185,7 @@ final class SessionMarks {
         #endif
         guard let t = seenActivity[s.id], s.activity.timeIntervalSince1970 > t + 1 else { return false }
         guard let screen = seenScreenHash[s.id] else { return true }
-        return HostScan.screenHash(s) != screen
+        return s.screenHash != screen
     }
 
     /// Sessions hidden from the list. They keep running.

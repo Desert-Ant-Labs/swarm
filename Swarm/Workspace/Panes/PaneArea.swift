@@ -271,12 +271,13 @@ private struct PaneHeader: View {
 
     private var title: String {
         guard let id = pane.session else { return "New Pane" }
-        return terminal?.sessionName ?? model.session(id: id)?.name ?? model.shell(id: id)?.name ?? "Session"
+        return terminal?.sessionName ?? model.sessions.identity(of: id)?.name ?? model.shell(id: id)?.name ?? "Session"
     }
 
+    /// From the session's identity, not the session, so a scan that changes only its screen leaves the header be.
     private var subtitle: String? {
         guard let id = pane.session, let terminal else { return nil }
-        return [terminal.host.name, terminal.isShell ? "outside tmux" : model.session(id: id)?.branch]
+        return [terminal.host.name, terminal.isShell ? "outside tmux" : model.sessions.identity(of: id)?.branch]
             .compactMap { $0 }.joined(separator: " · ")
     }
 
@@ -302,27 +303,29 @@ private struct EmptyPane: View {
         return seen
     }
 
-    /// Sessions no pane shows, most recently active first.
-    private var candidates: [TmuxSession] {
+    /// Sessions no pane shows, most recently active first. From the sidebar's snapshot, which
+    /// changes only when a row would, not the sessions, which change on most scans.
+    private var candidates: [Sidebar.Row] {
         let shown = Set(model.layout.sessions)
-        return model.visibleSessions.filter { !shown.contains($0.id) }
-            .sorted { model.sessions.lastActive($0) > model.sessions.lastActive($1) }
+        let sidebar = model.sessions.sidebar
+        return sidebar.order.filter { !shown.contains($0) }.compactMap { sidebar.rows[$0] }
+            .sorted { $0.lastActive > $1.lastActive }
     }
 
     /// The sessions of each group on screen, up to six each, then the most recent others, to
     /// five in all.
-    private var sections: [(title: String?, sessions: [TmuxSession])] {
+    private var sections: [(title: String?, sessions: [Sidebar.Row])] {
         let all = candidates
-        var out: [(String?, [TmuxSession])] = []
+        var out: [(String?, [Sidebar.Row])] = []
         var used = Set<String>()
         for group in groups {
-            let members = Array(all.filter { model.sessions.groups[$0.id] == group }.prefix(6))
+            let members = Array(all.filter { $0.group == group }.prefix(6))
             if !members.isEmpty {
                 out.append((group, members))
-                used.formUnion(members.map(\.id))
+                used.formUnion(members.map(\.session.id))
             }
         }
-        let rest = all.filter { !used.contains($0.id) }.prefix(max(5 - used.count, 0))
+        let rest = all.filter { !used.contains($0.session.id) }.prefix(max(5 - used.count, 0))
         if !rest.isEmpty { out.append((out.isEmpty ? nil : "Recent", Array(rest))) }
         return out
     }
@@ -365,12 +368,12 @@ private struct EmptyPane: View {
         .floatingChrome()
     }
 
-    private func card(_ sessions: [TmuxSession]) -> some View {
+    private func card(_ rows: [Sidebar.Row]) -> some View {
         VStack(spacing: 0) {
-            ForEach(sessions) { s in
-                Button { open(s.id) } label: { PickerRow(session: s) }
+            ForEach(rows, id: \.session.id) { row in
+                Button { open(row.session.id) } label: { PickerRow(session: row.session, lastActive: row.lastActive) }
                     .buttonStyle(RowPressStyle())
-                if s.id != sessions.last?.id {
+                if row.session.id != rows.last?.session.id {
                     Divider().padding(.leading, Space.m + Size.rowIcon + Space.m)
                 }
             }
@@ -387,8 +390,8 @@ private struct EmptyPane: View {
 
 /// One session in an empty pane's list: its agent, name, host and how recent it is.
 private struct PickerRow: View {
-    @Environment(AppModel.self) private var model
     let session: TmuxSession
+    let lastActive: Date
 
     var body: some View {
         HStack(spacing: Space.m) {
@@ -416,7 +419,7 @@ private struct PickerRow: View {
             if session.state == .working || session.state == .needsYou {
                 StatusIndicator(state: session.state)
             } else {
-                AgeText(date: model.sessions.lastActive(session))
+                AgeText(date: lastActive)
             }
         }
         .padding(.horizontal, Space.m)

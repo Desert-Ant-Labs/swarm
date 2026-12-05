@@ -103,7 +103,7 @@ final class AppModel {
             saved.closePanes(where: AppShell.isShell)
             if saved.isSplit {
                 if !saved.sessions.allSatisfy({ id in sessions.sessions.contains { $0.id == id } }) {
-                    for _ in 0..<Timing.firstScanChecks where sessions.lastScan == nil { try? await Task.sleep(for: Timing.firstScanCheckInterval) }
+                    for _ in 0..<Timing.firstScanChecks where !sessions.hasScanned { try? await Task.sleep(for: Timing.firstScanCheckInterval) }
                 }
                 guard selectedID == nil else { return }
                 layout = saved
@@ -117,7 +117,7 @@ final class AppModel {
             isSessionDrawerOpen = false
             return
         }
-        for _ in 0..<Timing.firstScanChecks where sessions.lastScan == nil { try? await Task.sleep(for: Timing.firstScanCheckInterval) }
+        for _ in 0..<Timing.firstScanChecks where !sessions.hasScanned { try? await Task.sleep(for: Timing.firstScanCheckInterval) }
         guard selectedID == nil, !sessions.sessions.isEmpty else { return }
         if let last, sessions.sessions.contains(where: { $0.id == last }) {
             selectedID = last
@@ -141,8 +141,13 @@ final class AppModel {
 
     /// The conversation `prepareWorkspace` made, if it's still the same tmux session and agent.
     func existingConversation(for session: TmuxSession) -> Conversation? {
-        guard let kept = conversations[session.id], kept.agent.kind == session.agent?.kind,
-              abs(kept.session.created.timeIntervalSince(session.created)) < Self.sameSessionTolerance else { return nil }
+        existingConversation(id: session.id, identity: SessionStore.Identity(session))
+    }
+
+    /// The same, by the session's identity alone, for views that shouldn't redraw on every scan.
+    func existingConversation(id: String, identity: SessionStore.Identity?) -> Conversation? {
+        guard let identity, let kept = conversations[id], kept.agent.kind == identity.agent,
+              abs(kept.session.created.timeIntervalSince(identity.created)) < Self.sameSessionTolerance else { return nil }
         return kept
     }
 
@@ -166,12 +171,12 @@ final class AppModel {
     var chosenModes: [String: WorkspaceMode] = [:]
 
     func mode(for id: String) -> WorkspaceMode {
-        chosenModes[id] ?? (session(id: id)?.hasConversation == true ? .conversation : .terminal)
+        chosenModes[id] ?? (sessions.identity(of: id)?.hasConversation == true ? .conversation : .terminal)
     }
 
     /// Switches between the conversation and the terminal.
     func toggleMode(for id: String) {
-        guard session(id: id)?.hasConversation == true else { return }
+        guard sessions.identity(of: id)?.hasConversation == true else { return }
         withAnimation(Motion.gentle) { chosenModes[id] = mode(for: id) == .conversation ? .terminal : .conversation }
     }
 
@@ -236,7 +241,7 @@ final class AppModel {
         #endif
     }
 
-    func session(id: String) -> TmuxSession? { sessions.sessions.first { $0.id == id } }
+    func session(id: String) -> TmuxSession? { sessions.session(id: id) }
 
     /// The live terminal for an id, opening one if needed.
     func terminal(for id: String) -> TerminalSession? {
@@ -315,11 +320,14 @@ final class AppModel {
         }
     }
 
-    var showHidden = false
+    var showHidden: Bool {
+        get { sessions.showHidden }
+        set { sessions.showHidden = newValue }
+    }
 
     /// The sessions as the sidebar lists them, for shortcuts and swiping between sessions.
     var visibleSessions: [TmuxSession] {
-        sessions.sidebarOrder(showHidden ? sessions.sessions : sessions.sessions.filter { !sessions.hidden.contains($0.id) })
+        sessions.sidebar.order.compactMap { sessions.session(id: $0) }
     }
 
     /// ⌘ is held alone, so the list shows each row's shortcut.

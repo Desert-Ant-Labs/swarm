@@ -2,8 +2,9 @@ import SwiftUI
 
 /// A session in the list: its name and tag, its state or age, a detail line only when something is new,
 /// and its host and command. The age uses the last message or screen change, not tmux's activity.
-struct SessionRow: View {
-    @Environment(AppModel.self) private var model
+/// Everything it shows comes in as values, not from the model, so it's Equatable and the list
+/// skips the rows that didn't change.
+struct SessionRow: View, Equatable {
     let session: TmuxSession
     let isOpen: Bool
     var isUnread = false
@@ -11,11 +12,21 @@ struct SessionRow: View {
     var tag: SessionTag? = nil
     /// The SF Symbol chosen for the session, before its name.
     var icon: String? = nil
+    /// The last message or screen change, for the age.
+    var lastActive: Date
+    var machineSymbol = "macmini"
     /// The ⌘-number that opens this row, shown over its age while ⌘ is held.
     var shortcut: Int? = nil
     /// Opens the Tag sheet, from the icon or dot.
     var editTag: (() -> Void)? = nil
     var headlineLines = 4
+
+    /// Leaves out `editTag`: a closure can't be compared, and it only ever opens this session's sheet.
+    nonisolated static func == (a: SessionRow, b: SessionRow) -> Bool {
+        a.session == b.session && a.isOpen == b.isOpen && a.isUnread == b.isUnread && a.isSelected == b.isSelected
+            && a.tag == b.tag && a.icon == b.icon && a.lastActive == b.lastActive && a.machineSymbol == b.machineSymbol
+            && a.shortcut == b.shortcut && a.headlineLines == b.headlineLines
+    }
 
     var body: some View {
         let state = session.state
@@ -51,22 +62,7 @@ struct SessionRow: View {
                     }
 
                     Spacer(minLength: Space.s)
-                    Group {
-                        if state == .working || state == .needsYou {
-                            StatusIndicator(state: state)
-                                .transition(.opacity.combined(with: .scale(scale: 0.6)))
-                        } else {
-                            AgeText(date: model.sessions.lastActive(session))
-                                .transition(.opacity)
-                        }
-                    }
-                    .opacity(shortcut == nil ? 1 : 0)
-                    .overlay(alignment: .trailing) {
-                        if let shortcut {
-                            KeyHint(text: "⌘\(shortcut)")
-                                .transition(.opacity)
-                        }
-                    }
+                    RowStateOrAge(state: state, lastActive: lastActive, shortcut: shortcut)
                 }
 
 
@@ -79,7 +75,7 @@ struct SessionRow: View {
                 }
 
                 HStack(spacing: Space.m) {
-                    Label(session.hostLabel, systemImage: model.sessions.machines[session.host]?.symbol ?? "macmini")
+                    Label(session.hostLabel, systemImage: machineSymbol)
                     if let agent = session.agent {
                         Label { Text(agent.command) } icon: { agent.mark.view(size: 11) }
                     } else if !session.command.isEmpty {
@@ -111,16 +107,40 @@ struct SessionRow: View {
         }
     }
 
-    /// A key that changes when the list should animate: rows, state, unread, title.
-    @MainActor static func animationKey(of sessions: [TmuxSession], model: AppModel) -> [String] {
-        sessions.map { "\($0.id)|\($0.state.rawValue)|\(model.sessions.isUnread($0))|\($0.title ?? "")" }
-    }
-
     static func age(_ date: Date, now: Date) -> String {
         let d = max(0, Int(now.timeIntervalSince(date)))
         if d < 60 { return "now" }
         if d < 3600 { return "\(d / 60)m" }
         if d < 86400 { return "\(d / 3600)h" }
         return "\(d / 86400)d"
+    }
+}
+
+/// The row's state or age, with its ⌘-number over it while ⌘ is held. Its own view, so
+/// holding ⌘ redraws these and not the list.
+private struct RowStateOrAge: View {
+    @Environment(AppModel.self) private var model
+    let state: AgentState
+    let lastActive: Date
+    let shortcut: Int?
+
+    var body: some View {
+        let key = shortcut != nil && model.commandHeld ? shortcut : nil
+        Group {
+            if state == .working || state == .needsYou {
+                StatusIndicator(state: state)
+                    .transition(.opacity.combined(with: .scale(scale: 0.6)))
+            } else {
+                AgeText(date: lastActive)
+                    .transition(.opacity)
+            }
+        }
+        .opacity(key == nil ? 1 : 0)
+        .overlay(alignment: .trailing) {
+            if let key {
+                KeyHint(text: "⌘\(key)")
+                    .transition(.opacity)
+            }
+        }
     }
 }

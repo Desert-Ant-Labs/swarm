@@ -22,17 +22,17 @@ struct SessionListView: View {
 
     var body: some View {
         @Bindable var model = model
-        let all = model.sessions.sessions
-        let hiddenCount = all.filter { model.sessions.hidden.contains($0.id) }.count
-        let sessions = model.showHidden || hiddenCount == 0 ? all : all.filter { !model.sessions.hidden.contains($0.id) }
-        let waiting = sessions.filter { $0.state == .needsYou && !model.sessions.hidden.contains($0.id) }
+        // The store's snapshot, not its sessions: it changes only when a row would look
+        // different, while the sessions change on most scans.
+        let sidebar = model.sessions.sidebar
+        let waiting = sidebar.waiting
         ScrollViewReader { proxy in
             List(selection: listSelection) {
-                keyPrompt
+                keyPrompt(sidebar)
                 pinnedButton
                 shellRows
-                sessionRows(sessions)
-                hiddenToggle(hiddenCount)
+                sessionRows(sidebar)
+                hiddenToggle(sidebar.hiddenCount)
             }
             .overlay(alignment: .bottom) { attentionPill(waiting, proxy: proxy) }
             .animation(Motion.quick, value: waiting.isEmpty)
@@ -53,17 +53,17 @@ struct SessionListView: View {
             #if os(iOS)
             .containerBackground(Theme.sidebar, for: .navigation)
             #endif
-        .animation(Motion.quick, value: SessionRow.animationKey(of: sessions, model: model))
-        .sensoryFeedback(.impact(weight: .light), trigger: Set(waiting.map(\.id))) { old, new in
+        .animation(Motion.quick, value: sidebar.animationKey)
+        .sensoryFeedback(.impact(weight: .light), trigger: Set(waiting)) { old, new in
             !new.subtracting(old).isEmpty
         }
         .marksSessionsRead()
         .floatingChrome()
         .overlay {
-            if sessions.isEmpty && !model.refusedHosts.isEmpty {
+            if sidebar.order.isEmpty && !model.refusedHosts.isEmpty {
                 AccessOnboarding()
-            } else if sessions.isEmpty && model.shells.isEmpty {
-                if model.sessions.lastScan == nil {
+            } else if sidebar.order.isEmpty && model.shells.isEmpty {
+                if !model.sessions.hasScanned {
                     EmptyState(title: "Looking for sessions", icon: { Loading(size: .large) }, actions: { EmptyView() })
                 } else {
                     EmptyState("No sessions", symbol: "terminal") {
@@ -131,19 +131,19 @@ struct SessionListView: View {
     // MARK: - Parts
 
     /// One line while some hosts refuse this device's key; with no sessions at all, the onboarding fills the list instead.
-    @ViewBuilder private var keyPrompt: some View {
+    @ViewBuilder private func keyPrompt(_ sidebar: Sidebar) -> some View {
         let refused = model.refusedHosts
-        if !refused.isEmpty, !model.sessions.sessions.isEmpty {
+        if !refused.isEmpty, sidebar.hasSessions {
             AccessNotice(hosts: refused)
                 .plainListRow()
                 .selectionDisabled()
         }
     }
 
-    @ViewBuilder private func attentionPill(_ waiting: [TmuxSession], proxy: ScrollViewProxy) -> some View {
+    @ViewBuilder private func attentionPill(_ waiting: [String], proxy: ScrollViewProxy) -> some View {
         if let first = waiting.first {
             AttentionPill(count: waiting.count) {
-                withAnimation(Motion.gentle) { proxy.scrollTo(first.id, anchor: .top) }
+                withAnimation(Motion.gentle) { proxy.scrollTo(first, anchor: .top) }
             }
             .padding(.bottom, Space.m)
             .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -188,16 +188,15 @@ struct SessionListView: View {
 
     /// The session rows. Where the app keeps the selection itself, rows can't be selected by
     /// the list, since a click would paint the table's highlight behind the card with nothing to clear it.
-    private func sessionRows(_ sessions: [TmuxSession]) -> some View {
+    private func sessionRows(_ sidebar: Sidebar) -> some View {
         Section {
-            let numbers = Dictionary(model.visibleSessions.prefix(9).enumerated().map { ($1.id, $0 + 1) },
-                                     uniquingKeysWith: { a, _ in a })
-            let items = model.sessions.sidebarItems(sessions)
-            ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+            let items = sidebar.items
+            ForEach(items) { item in
                 switch item {
-                case .session(let s, let group):
-                    let last = group != nil && (index + 1 == items.count || items[index + 1].session.map { model.sessions.groups[$0.id] != group } ?? true)
-                    sessionRow(s, numbers: numbers, card: group == nil ? nil : (last ? .bottom : .middle))
+                case .session(let s, _):
+                    if let row = sidebar.rows[s.id] {
+                        sessionRow(row, shortcut: sidebar.shortcuts[s.id], groupNames: sidebar.groupNames)
+                    }
                 case .group(let name, let members):
                     let collapsed = model.sessions.collapsedGroups.contains(name)
                     SessionGroupHeader(name: name, members: members, collapsed: collapsed) {
@@ -247,18 +246,20 @@ struct SessionListView: View {
         }
     }
 
-    private func sessionRow(_ s: TmuxSession, numbers: [String: Int], card: GroupCardSlice.Piece?) -> some View {
+    private func sessionRow(_ row: Sidebar.Row, shortcut: Int?, groupNames: [String]) -> some View {
+        let s = row.session
+        let card = row.card
         let selected = model.selectedID == s.id
         return SessionRow(session: s, isOpen: model.terminals.existing(s.id) != nil,
-                          isUnread: !selected && model.sessions.isUnread(s), isSelected: selected,
-                          tag: model.sessions.tags[s.id], icon: model.sessions.icons[s.id],
-                          shortcut: model.commandHeld ? numbers[s.id] : nil,
+                          isUnread: !selected && row.unread, isSelected: selected,
+                          tag: row.tag, icon: row.icon, lastActive: row.lastActive, machineSymbol: row.machineSymbol,
+                          shortcut: shortcut,
                           editTag: { choosingIcon = s })
+            .equatable()
             .padding(.bottom, card == .bottom ? Space.xs : 0)
             .fixedInk(colorScheme)
-            .opacity(model.sessions.hidden.contains(s.id) ? 0.45
-                     : model.sessions.isStale(s) ? 0.6 : 1)
-            .animation(Motion.gentle, value: model.sessions.isStale(s))
+            .opacity(row.hidden ? 0.45 : row.stale ? 0.6 : 1)
+            .animation(Motion.gentle, value: row.stale)
             .sidebarRow(id: s.id, selects: listSelects, compact: compact) {
                 ZStack {
                     if let card { GroupCardSlice(piece: card) }
@@ -274,7 +275,7 @@ struct SessionListView: View {
                 Button { beginRename(s) } label: { Label("Rename", systemImage: "pencil") }
                     .tint(Theme.neutral)
             }
-            .contextMenu { menu(for: s) }
+            .contextMenu { menu(for: row, groupNames: groupNames) }
     }
 
     @ViewBuilder private func hiddenToggle(_ hiddenCount: Int) -> some View {
@@ -312,19 +313,22 @@ struct SessionListView: View {
         SessionActions()
     }
 
-    @ViewBuilder private func menu(for s: TmuxSession) -> some View {
+    /// Built from the row's marks, not the store's: the menu is made with the row, and reading
+    /// the store here would redraw the list on every scan.
+    @ViewBuilder private func menu(for row: Sidebar.Row, groupNames: [String]) -> some View {
+        let s = row.session
         OpenInSplitButtons(id: s.id)
         Button("Rename…", systemImage: "pencil") { beginRename(s) }
-        Button("Tag…", systemImage: model.sessions.icons[s.id] ?? "tag") { choosingIcon = s }
+        Button("Tag…", systemImage: row.icon ?? "tag") { choosingIcon = s }
         Menu("Group", systemImage: "folder") {
-            let current = model.sessions.groups[s.id]
-            ForEach(model.sessions.groupNames, id: \.self) { name in
+            let current = row.group
+            ForEach(groupNames, id: \.self) { name in
                 Button(name, systemImage: name == current ? "checkmark" : "folder") {
                     withAnimation(Motion.gentle) { model.sessions.setGroup(name, for: s.id) }
                 }
                 .disabled(name == current)
             }
-            if !model.sessions.groupNames.isEmpty { Divider() }
+            if !groupNames.isEmpty { Divider() }
             Button("New Group…", systemImage: "folder.badge.plus") { newGroupName = ""; groupingSession = s }
             if current != nil {
                 Button("Remove from Group", systemImage: "folder.badge.minus") {
@@ -333,7 +337,7 @@ struct SessionListView: View {
             }
         }
         SessionNotifyMenu(id: s.id)
-        if model.sessions.hidden.contains(s.id) {
+        if row.hidden {
             Button("Unhide", systemImage: "eye") { withAnimation(Motion.gentle) { model.sessions.setHidden(false, for: s.id) } }
         } else {
             Button("Hide", systemImage: "eye.slash") { withAnimation(Motion.gentle) { model.sessions.setHidden(true, for: s.id) } }

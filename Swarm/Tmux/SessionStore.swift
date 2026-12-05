@@ -16,9 +16,72 @@ final class SessionStore {
         static let publishDelay: Duration = .milliseconds(400)
     }
 
-    private(set) var sessions: [TmuxSession] = []
+    private(set) var sessions: [TmuxSession] = [] {
+        didSet { index() }
+    }
+    /// Each session by id, so a lookup isn't a walk through the list.
+    private(set) var byID: [String: TmuxSession] = [:]
+    /// Each session's identity, written only when a session comes, goes or changes identity.
+    /// For views that need to know which session an id is, but not what it's doing, so a scan
+    /// that only changes screens doesn't redraw them.
+    private(set) var identities: [String: Identity] = [:]
+
+    /// What makes a session the one a view was built for: tmux's creation time and the agent
+    /// (a new session under an old name, or another agent, is a different one), plus the
+    /// name and branch a pane's header shows.
+    struct Identity: Equatable {
+        var created: Date
+        var agent: AgentKind?
+        var name: String
+        var branch: String?
+
+        init(_ s: TmuxSession) {
+            created = s.created
+            agent = s.agent?.kind
+            name = s.name
+            branch = s.branch
+        }
+
+        /// Whether the agent's conversation can be shown, as `TmuxSession.hasConversation`.
+        var hasConversation: Bool { agent.flatMap(Agents.plugin)?.transcripts != nil }
+    }
+
+    func session(id: String) -> TmuxSession? { byID[id] }
+    func identity(of id: String) -> Identity? { identities[id] }
+
+    private func index() {
+        byID = Dictionary(sessions.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        let next = byID.mapValues(Identity.init)
+        if next != identities { identities = next }
+    }
+
+    /// The list as the sidebar draws it.
+    private(set) var sidebar = Sidebar()
+    /// Whether the sidebar lists hidden sessions too. Not saved: they hide again next launch.
+    var showHidden = false {
+        didSet { refreshSidebar() }
+    }
+    @ObservationIgnored private var sidebarGeneration = 0
+
+    /// Works the sidebar out again now, and again whenever anything it read changes. Actions
+    /// call it at once, so a change made in an animation animates; scans and other devices'
+    /// changes come through the tracking, coalesced into one pass on the next turn.
+    func refreshSidebar() {
+        sidebarGeneration += 1
+        let generation = sidebarGeneration
+        let next = withObservationTracking { makeSidebar() } onChange: { [weak self] in
+            Task { @MainActor in
+                guard let self, generation == self.sidebarGeneration else { return }
+                self.refreshSidebar()
+            }
+        }
+        if next != sidebar { sidebar = next }
+    }
+
     private(set) var hostState: [String: HostState] = [:]
-    private(set) var lastScan: Date?
+    /// Whether any host has answered or failed since launch. A flag, not the scan's time: that
+    /// changed on every scan and redrew every view that checked it.
+    private(set) var hasScanned = false
     private(set) var isScanning = false
 
     /// Whether the row comes from an earlier scan because its host hasn't answered since launch or is unreachable.
@@ -41,16 +104,13 @@ final class SessionStore {
     private var interval: () -> Double
     let marks: SessionMarks
     @ObservationIgnored private let log: StateLog
+    @ObservationIgnored private let cache = SessionCache()
     /// Called once a burst of host answers settles, for notifications and the Live Activity.
     @ObservationIgnored var onPublish: ((SessionStore) -> Void)?
     /// The session each just-started one was started from, to list it right after.
     @ObservationIgnored var startedFrom: [String: String] = [:]
-    /// Hosts given the `swarm` command and skill this launch.
-    @ObservationIgnored private var kitted: Set<String> = []
     /// Called for a session that's new under the name of one that ended, whose marks are gone.
     @ObservationIgnored var onNewUnderOldName: @MainActor (String) -> Void = { _ in }
-    /// The push script last written to each host, so it's only sent again when it changes.
-    @ObservationIgnored private var pushWritten: [String: String] = [:]
 
     init(hosts: HostStore, interval: @escaping () -> Double) {
         self.hosts = hosts
@@ -62,6 +122,7 @@ final class SessionStore {
         marks.share = { [weak log] host, line in log?.share(host, line) }
         log.arrange = { [weak self] in self?.arrange() }
         loadCache()
+        refreshSidebar()
     }
 
     // MARK: - Polling
@@ -179,39 +240,31 @@ final class SessionStore {
         guard let host = hosts.host(named: name) else { return }
         if hostState[name] == nil { hostState[name] = .scanning }
         do {
-            let out = try await pool.runScript(HostScan.script(sockets: host.sockets), on: host, timeout: Timing.scanTimeout)
-            let found = await Task.detached(priority: .utility) { HostScan.parse(out, host: name) }.value
-            let shared = StateLog.parse(out, host: name)
-            log.merge(shared, host: name)
+            let script = HostScan.script(sockets: host.sockets, log: log.cursor(for: name))
+            let out = try await pool.runScript(script, on: host, timeout: Timing.scanTimeout)
+            // Both parses, and the screen hashes, off the main actor: the output holds every
+            // session's screen and, on a first scan, the host's whole state log.
+            let (found, chunk) = await Task.detached(priority: .utility) {
+                (HostScan.parse(out, host: name), StateLog.parse(out, host: name))
+            }.value
+            if let shared = log.absorb(chunk, host: name) { log.merge(shared, host: name) }
             // A session an agent just started goes under the agent's session.
             let known = Set(marks.order)
-            for (id, (anchor, t)) in shared.from where !known.contains(id) && Date.now.timeIntervalSince1970 - t < 300 {
+            for (id, (anchor, t)) in chunk.from where !known.contains(id) && Date.now.timeIntervalSince1970 - t < 300 {
                 startedFrom[id] = anchor
             }
             apply(found, host: host)
         } catch {
             markHostFailed(name, error)
         }
-        lastScan = .now
+        if !hasScanned { hasScanned = true }
         arrange()
         publishSoon()
     }
 
     private func apply(_ found: [TmuxSession], host: Host) {
         let name = host.name
-        if machines[name] == nil { detectMachine(host) }
-        if kitted.insert(name).inserted, let script = HostKit.installScript() {
-            Task { _ = try? await pool.runScript(script, on: host, timeout: 20) }
-        }
-        #if os(iOS)
-        // This phone's push token and settings, written again whenever either changes.
-        if let script = Push.shared.hostScript(host: name), pushWritten[name] != script {
-            pushWritten[name] = script
-            Task {
-                do { _ = try await pool.runScript(script, on: host, timeout: 20) } catch { pushWritten[name] = nil }
-            }
-        }
-        #endif
+        provisioner.prepare(host)
         for id in marks.noteBirths(found, host: name) { onNewUnderOldName(id) }
         marks.meet(found)
         marks.noteScreens(found, host: name)
@@ -226,7 +279,7 @@ final class SessionStore {
     private func markHostFailed(_ name: String, _ error: Error) {
         let label = (error as? SwarmError)?.shortLabel ?? "offline"
         Logger.scan.error("\(name, privacy: .public): \(String(describing: error), privacy: .public)")
-        hostState[name] = .failed(label)
+        if hostState[name] != .failed(label) { hostState[name] = .failed(label) }
         let since = failingSince[name] ?? .now
         failingSince[name] = since
         if Date.now.timeIntervalSince(since) > Timing.staleHostRemoval { sessions.removeAll { $0.host == name } }
@@ -249,32 +302,18 @@ final class SessionStore {
         }
     }
 
-    /// Sorts sessions by the saved order, new ones under the session they were started from (else
-    /// on top of the unplaced), and forgets sessions gone from hosts that answered.
+    /// Puts sessions in the saved order (see `SessionOrdering`) and forgets the read marks of
+    /// sessions gone from hosts that answered. Writes back only what changed: each write notifies
+    /// every view that reads it, and the order's also goes to UserDefaults, which happened on every scan.
     private func arrange() {
-        let known = Set(marks.order)
-        let fresh = sessions.filter { !known.contains($0.id) }.sorted { $0.created > $1.created }
-        if !fresh.isEmpty {
-            let at: Int
-            // A session started from another (New Terminal Here, an agent's `swarm new`) goes under
-            // it, in its group. Any other goes on top, below the sessions dragged there.
-            let origin = fresh.lazy.compactMap { self.startedFrom[$0.id] }.first
-            for s in fresh { startedFrom[s.id] = nil }
-            if let origin, let i = marks.order.firstIndex(of: origin) {
-                at = i + 1
-                if let group = marks.groups[origin] {
-                    for s in fresh where marks.groups[s.id] == nil { marks.setGroup(group, for: s.id) }
-                }
-            } else {
-                at = marks.order.firstIndex { !marks.placed.contains($0) } ?? marks.order.count
-            }
-            marks.order.insert(contentsOf: fresh.map(\.id), at: at)
-        }
-        let index = Dictionary(marks.order.enumerated().map { ($1, $0) }, uniquingKeysWith: { a, _ in a })
-        sessions.sort { (index[$0.id] ?? 0) < (index[$1.id] ?? 0) }
-        let live = Set(sessions.map(\.id))
         let answered = Set(hostState.compactMap { if case .ok = $1 { $0 } else { nil } })
-        marks.order.removeAll { id in !live.contains(id) && answered.contains(TmuxSession.host(ofID: id)) }
+        let result = SessionOrdering.arrange(sessions, order: marks.order, dragged: marks.placed, groups: marks.groups,
+                                             startedFrom: startedFrom, answered: answered)
+        for id in result.placed { startedFrom[id] = nil }
+        for (id, group) in result.joinGroup { marks.setGroup(group, for: id) }
+        if result.sessions != sessions { sessions = result.sessions }
+        if result.order != marks.order { marks.order = result.order }
+        let live = Set(result.sessions.map(\.id))
         let kept = marks.seenActivity.filter { live.contains($0.key) || !answered.contains(TmuxSession.host(ofID: $0.key)) }
         if kept.count != marks.seenActivity.count { marks.seenActivity = kept }
     }
@@ -285,26 +324,37 @@ final class SessionStore {
     var tags: [String: SessionTag] { marks.tags }
     func isUnread(_ s: TmuxSession) -> Bool { marks.isUnread(s) }
     func lastActive(_ s: TmuxSession) -> Date { marks.lastActive(s) }
-    func setHidden(_ isHidden: Bool, for id: String) { marks.setHidden(isHidden, for: id) }
-    func setTag(_ tag: SessionTag?, for id: String) { marks.setTag(tag, for: id) }
+    func setHidden(_ isHidden: Bool, for id: String) {
+        marks.setHidden(isHidden, for: id)
+        refreshSidebar()
+    }
+    func setTag(_ tag: SessionTag?, for id: String) {
+        marks.setTag(tag, for: id)
+        refreshSidebar()
+    }
     var icons: [String: String] { marks.icons }
-    func setIcon(_ icon: String?, for id: String) { marks.setIcon(icon, for: id) }
+    func setIcon(_ icon: String?, for id: String) {
+        marks.setIcon(icon, for: id)
+        refreshSidebar()
+    }
 
     // MARK: - Groups
 
     var groups: [String: String] { marks.groups }
-    func setGroup(_ group: String?, for id: String) { marks.setGroup(group, for: id) }
+    func setGroup(_ group: String?, for id: String) {
+        marks.setGroup(group, for: id)
+        refreshSidebar()
+    }
 
     /// The groups in use, in list order.
-    var groupNames: [String] {
-        var seen: [String] = []
-        for s in sessions { if let g = marks.groups[s.id], !seen.contains(g) { seen.append(g) } }
-        return seen
-    }
+    var groupNames: [String] { sidebar.groupNames }
 
     /// Groups folded shut in the sidebar, on this device.
     var collapsedGroups: Set<String> = Set(UserDefaults.standard.stringArray(forKey: DefaultsKey.sessionsCollapsedGroups) ?? []) {
-        didSet { UserDefaults.standard.set(Array(collapsedGroups), forKey: DefaultsKey.sessionsCollapsedGroups) }
+        didSet {
+            UserDefaults.standard.set(Array(collapsedGroups), forKey: DefaultsKey.sessionsCollapsedGroups)
+            refreshSidebar()
+        }
     }
 
     func toggleGroup(_ group: String) {
@@ -316,50 +366,41 @@ final class SessionStore {
         guard !name.isEmpty, name != old else { return }
         for (id, g) in marks.groups where g == old { marks.setGroup(name, for: id) }
         if collapsedGroups.remove(old) != nil { collapsedGroups.insert(name) }
+        refreshSidebar()
     }
 
     /// Takes every session out of the group; the sessions stay where they are.
     func ungroup(_ group: String) {
         for (id, g) in marks.groups where g == group { marks.setGroup(nil, for: id) }
         collapsedGroups.remove(group)
+        refreshSidebar()
     }
 
     /// `opening`: the session just came into view, so what's unread now gets the unread line.
     func markSeen(_ id: String, opening: Bool = false) {
-        guard let s = sessions.first(where: { $0.id == id }) else { return }
+        guard let s = byID[id] else { return }
         marks.markSeen(s, opening: opening)
     }
 
     // MARK: - Machines
 
+    let provisioner = HostProvisioner()
     /// What kind of machine each host is, detected once and remembered.
-    private(set) var machines: [String: Machine] = {
-        let raw = UserDefaults.standard.dictionary(forKey: DefaultsKey.hostMachines) as? [String: String] ?? [:]
-        return raw.compactMapValues(Machine.init(rawValue:))
-    }() {
-        didSet { UserDefaults.standard.set(machines.mapValues(\.rawValue), forKey: DefaultsKey.hostMachines) }
-    }
-    @ObservationIgnored private var detecting: Set<String> = []
-
-    private func detectMachine(_ host: Host) {
-        guard detecting.insert(host.name).inserted else { return }
-        Task {
-            defer { detecting.remove(host.name) }
-            guard let machine = await Machine.detect(on: host) else { return }
-            machines[host.name] = machine
-        }
-    }
+    var machines: [String: Machine] { provisioner.machines }
 
     /// Moves `id` just before `target`, or to the end without one, in a list that may skip rows.
     func move(_ id: String, before target: String?) {
         guard id != target, let from = sessions.firstIndex(where: { $0.id == id }) else { return }
         marks.placed.insert(id)
-        let item = sessions.remove(at: from)
-        let to = target.flatMap { t in sessions.firstIndex { $0.id == t } } ?? sessions.count
-        sessions.insert(item, at: to)
-        let shown = sessions.map(\.id)
+        var list = sessions
+        let item = list.remove(at: from)
+        let to = target.flatMap { t in list.firstIndex { $0.id == t } } ?? list.count
+        list.insert(item, at: to)
+        sessions = list
+        let shown = list.map(\.id)
         marks.order = shown + marks.order.filter { !shown.contains($0) }
         marks.shareOrder()
+        refreshSidebar()
     }
 
     // MARK: - Actions
@@ -388,36 +429,29 @@ final class SessionStore {
 
     // MARK: - Cache
 
-    private var cacheURL: URL {
-        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appending(path: "sessions-v2.json")
-    }
-
     private func loadCache() {
-        guard let data = try? Data(contentsOf: cacheURL),
-              let cached = try? JSONDecoder().decode([TmuxSession].self, from: data) else { return }
-        sessions = cached
+        guard let saved = cache.load() else { return }
+        sessions = saved
         arrange()
     }
 
-    private func saveCache() {
-        let snapshot = sessions
-        let url = cacheURL
-        Task.detached(priority: .utility) {
-            if let data = try? JSONEncoder().encode(snapshot) { try? data.write(to: url, options: .atomic) }
-        }
-    }
+    private func saveCache() { cache.save(sessions) }
 }
 
 #if DEBUG
 extension SessionStore {
     /// Shows made-up sessions as one finished scan, for demo mode.
     func showDemo(_ demo: [TmuxSession]) {
-        sessions = demo
+        sessions = demo.map { s in
+            var s = s
+            s.screenDigest = HostScan.screenHash(s)
+            return s
+        }
         for host in Set(demo.map(\.host)) {
             hostState[host] = .ok(demo.filter { $0.host == host }.count)
-            machines[host] = host == "mini" ? .macMini : .macbook
+            provisioner.machines[host] = host == "mini" ? .macMini : .macbook
         }
-        lastScan = .now
+        hasScanned = true
     }
 }
 #endif

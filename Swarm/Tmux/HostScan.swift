@@ -10,7 +10,7 @@ enum HostScan {
     /// state log doesn't give the scan a nonzero exit status, which would fail it. Its stderr
     /// goes nowhere, since any of it fails the whole scan: one grep the host's version refused
     /// once emptied every machine's sessions.
-    static func script(sockets: [String]) -> String {
+    static func script(sockets: [String], log: StateLog.Cursor? = nil) -> String {
         let script = #"""
         exec 2>/dev/null
         PATH=/opt/homebrew/bin:/usr/local/bin:$PATH
@@ -67,11 +67,32 @@ enum HostScan {
           touch "$c/.cleaned"
           find "$c" -maxdepth 1 -name 'image-*' -mtime +30 -delete 2>/dev/null
           find "$c/usage" -name '*.json' ! -name limits.json -mtime +30 -delete 2>/dev/null
+          find "$c/scan" -type f -mtime +7 -delete 2>/dev/null
         fi
-        [ -f "$HOME/.cache/swarm/state.log" ] && sed 's/^/@S~|~/' "$HOME/.cache/swarm/state.log"
+        \#(stateLogScript(after: log))
         true
         """#
         return script
+    }
+
+    /// Prints the state log from `cursor` on, or whole when the file was replaced (folded) or
+    /// shrank, after an `@L~|~inode~|~end~|~from` line. It stops at the last full line, so a
+    /// line being written isn't read half, and reads only to `end`, which the next scan starts from.
+    static func stateLogScript(after cursor: StateLog.Cursor?) -> String {
+        #"""
+        f="$HOME/.cache/swarm/state.log"
+        if [ -f "$f" ]; then
+          ino=$(ls -di "$f" | awk '{ print $1 }')
+          end=$(wc -c < "$f" | tr -d ' ')
+          if [ "$end" -gt 0 ] && [ "$(tail -c 1 "$f" | od -An -c | tr -d ' ')" != '\n' ]; then
+            end=$((end - $(tail -n 1 "$f" | wc -c | tr -d ' ')))
+          fi
+          from=\#(cursor?.end ?? 0)
+          [ "$ino" = \#(shellQuoted(cursor?.inode ?? "")) ] && [ "$from" -le "$end" ] || from=0
+          echo "@L~|~$ino~|~$end~|~$from"
+          head -c "$end" "$f" | tail -c +$((from + 1)) | sed 's/^/@S~|~/'
+        fi
+        """#
     }
 
     static func isoDate(_ s: String) -> Date? {
@@ -140,6 +161,7 @@ enum HostScan {
         for i in sessions.indices {
             sessions[i].run = found["\(sessions[i].socket ?? "")/\(sessions[i].name)"]?.run
             sessions[i].readScreen()
+            sessions[i].screenDigest = screenHash(sessions[i])
         }
         return sessions
     }

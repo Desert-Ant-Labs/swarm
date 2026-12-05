@@ -17,32 +17,59 @@ struct ClaudePlugin: AgentPlugin {
     }
 
     /// Reads Claude Code's registry, counting only live pids since files outlive their
-    /// agents. Title, last message and Claude's last reply come from the transcript's tail.
+    /// agents. Title, last message and Claude's last reply come from the transcript's tail,
+    /// kept in ~/.cache/swarm/scan by the transcript's size, so an agent that wrote nothing
+    /// since the last scan costs a `wc` instead of three passes over 300 KB.
+    /// Registry files are named by pid, so a dead one costs a `kill -0` and nothing more.
     var scanScript: String? {
         #"""
-        v() { printf '%s' "$j" | sed -n "s/.*\"$1\":\"\([^\"]*\)\".*/\1/p" | head -n 1; }
+        cs="$HOME/.cache/swarm/scan"
+        [ -d "$cs" ] || (umask 077; mkdir -p "$cs")
         for f in "$HOME"/.claude/sessions/*.json; do
           [ -f "$f" ] || continue
-          j=$(head -c 8000 "$f")
-          pid=$(printf '%s' "$j" | sed -n 's/.*"pid":\([0-9][0-9]*\).*/\1/p' | head -n 1)
+          n=${f##*/}; n=${n%.json}
+          case $n in ''|*[!0-9]*) ;; *) kill -0 "$n" 2>/dev/null || continue ;; esac
+          # Every field in one sed: the first line that has each, its last match on that line.
+          # The echo ends the file's last line, which macOS sed would otherwise print fields of unbroken.
+          pid=""; tm=""; sid=""; st=""; nm=""
+          while IFS= read -r l; do
+            case $l in
+              P*) [ -n "$pid" ] || pid=${l#P} ;;
+              T*) [ -n "$tm" ] || tm=${l#T} ;;
+              S*) [ -n "$sid" ] || sid=${l#S} ;;
+              U*) [ -n "$st" ] || st=${l#U} ;;
+              N*) [ -n "$nm" ] || nm=${l#N} ;;
+            esac
+          done <<EOF
+        $({ head -c 8000 "$f"; echo; } | sed -n -e h -e 's/.*"pid":\([0-9][0-9]*\).*/P\1/p' -e g -e 's/.*"tmux":"\([^"]*\)".*/T\1/p' -e g -e 's/.*"sessionId":"\([^"]*\)".*/S\1/p' -e g -e 's/.*"status":"\([^"]*\)".*/U\1/p' -e g -e 's/.*"name":"\([^"]*\)".*/N\1/p')
+        EOF
           [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null || continue
-          tm=$(v tmux)
           [ -n "$tm" ] || continue
-          sid=$(v sessionId)
-          ppid=$(ps -o ppid= -p "$pid" 2>/dev/null | tr -d ' ')
+          ppid=$(printf '%s\n' "$PS" | awk -v p="$pid" '$1 == p { print $2; exit }')
+          [ -n "$ppid" ] || ppid=$(ps -o ppid= -p "$pid" 2>/dev/null | tr -d ' ')
           title=""; last=""; reply=""
           for tf in "$HOME"/.claude/projects/*/"$sid".jsonl; do
             if [ -f "$tf" ]; then
-              recent=$(tail -c 300000 "$tf")
-              title=$(printf '%s' "$recent" | grep -oE '"aiTitle":"([^"\\]|\\.)*"' | tail -n 1 | sed 's/^"aiTitle"://' | base64 | tr -d '\n')
-              # The last message either way: a user or assistant line's timestamp.
-              last=$(printf '%s' "$recent" | grep -E '"type":"(user|assistant)"' | tail -n 1 | grep -oE '"timestamp":"[^"]+"' | tail -n 1 | cut -d'"' -f4)
-              # The start of Claude's last reply, still JSON-escaped, cut between characters.
-              reply=$(printf '%s' "$recent" | grep -E '"type":"assistant"' | grep -oE '"type":"text","text":"([^"\\]|\\.){0,250}' | tail -n 1 | sed 's/^"type":"text","text"://' | base64 | tr -d '\n')
+              size=$(( $(wc -c < "$tf") ))
+              case $sid in *[!A-Za-z0-9-]*) cf="" ;; *) cf="$cs/claude-$sid" ;; esac
+              csize=""
+              if [ -n "$cf" ] && [ -f "$cf" ]; then
+                { read -r csize; read -r title; read -r last; read -r reply; } < "$cf"
+              fi
+              if [ "$csize" != "$size" ]; then
+                recent=$(tail -c 300000 "$tf")
+                title=$(printf '%s' "$recent" | grep -oE '"aiTitle":"([^"\\]|\\.)*"' | tail -n 1 | sed 's/^"aiTitle"://' | base64 | tr -d '\n')
+                # The last message either way: a user or assistant line's timestamp.
+                last=$(printf '%s' "$recent" | grep -E '"type":"(user|assistant)"' | tail -n 1 | grep -oE '"timestamp":"[^"]+"' | tail -n 1 | cut -d'"' -f4)
+                # The start of Claude's last reply, still JSON-escaped, cut between characters.
+                reply=$(printf '%s' "$recent" | grep -E '"type":"assistant"' | grep -oE '"type":"text","text":"([^"\\]|\\.){0,250}' | tail -n 1 | sed 's/^"type":"text","text"://' | base64 | tr -d '\n')
+                # Written aside and moved, since another device's scan can read it at the same time.
+                [ -n "$cf" ] && (umask 077; printf '%s\n' "$size" "$title" "$last" "$reply" > "$cf.$$" && mv -f "$cf.$$" "$cf")
+              fi
             fi
             break
           done
-          printf '@A~|~claude~|~%s~|~%s~|~%s~|~%s~|~%s~|~%s~|~%s~|~%s~|~%s\n' "$pid" "$ppid" "$(v status)" "$sid" "$tm" "$(v name)" "$title" "$last" "$reply"
+          printf '@A~|~claude~|~%s~|~%s~|~%s~|~%s~|~%s~|~%s~|~%s~|~%s~|~%s\n' "$pid" "$ppid" "$st" "$sid" "$tm" "$nm" "$title" "$last" "$reply"
         done
         """#
     }

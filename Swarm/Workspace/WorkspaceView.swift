@@ -23,7 +23,9 @@ struct WorkspaceView: View {
     @State private var newTerminalName: String?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private var session: TmuxSession? { model.session(id: id) }
+    /// Which session the id is, not what it's doing: reading the session itself would redraw
+    /// this on every scan that changes its screen.
+    private var identity: SessionStore.Identity? { model.sessions.identity(of: id) }
 
     /// Too little room for every button (the Duo's rail with the keyboard up, or a narrow
     /// column beside the sidebar), so Files and Screen move into the ••• menu.
@@ -43,14 +45,11 @@ struct WorkspaceView: View {
         #endif
     }
     /// Read only; `prepareWorkspace` creates the conversation.
-    private var conversation: Conversation? {
-        guard let session else { return nil }
-        return model.existingConversation(for: session)
-    }
+    private var conversation: Conversation? { model.existingConversation(id: id, identity: identity) }
     /// Identifies what the terminal and conversation were made for: the tmux session's
     /// creation time and agent, and whether its terminal is open, so any change rebuilds them.
     private var workspaceKey: String {
-        "\(id)|\(session?.created.timeIntervalSince1970 ?? 0)|\(session?.agent.map { "\($0.kind)" } ?? "")|\(model.terminals.existing(id) == nil)"
+        "\(id)|\(identity?.created.timeIntervalSince1970 ?? 0)|\(identity?.agent.map { "\($0)" } ?? "")|\(model.terminals.existing(id) == nil)"
     }
     private var transcriptBlocked: Bool { conversation?.blocked == true }
     private var mode: Mode { model.mode(for: id) }
@@ -60,7 +59,7 @@ struct WorkspaceView: View {
         Group {
             if let terminal = model.terminals.existing(id) {
                 content(terminal)
-            } else if session == nil {
+            } else if identity == nil {
                 EmptyState("Session ended", symbol: "rectangle.dashed") {
                     EmptyStateButton(title: "New Session", symbol: "plus") { model.showNewSession = true }
                 }

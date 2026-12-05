@@ -27,6 +27,13 @@ struct TmuxSession: Codable, Hashable, Identifiable, Sendable {
     var run: AgentRun?
     /// The agent's screen as its plugin reads it.
     var screen = AgentScreen()
+    /// `HostScan.screenHash` of this tail, worked out once in the scan's parse, off the main
+    /// actor: the list asks whether each row is unread on every redraw. Optional so caches
+    /// written before it still decode.
+    var screenDigest: String? = nil
+
+    /// The hash unread marks compare: the one the scan worked out, else worked out now.
+    var screenHash: String { screenDigest ?? HostScan.screenHash(self) }
 
     var tmuxFlags: String { socket.map { "-L \(shellQuoted($0)) " } ?? "" }
 

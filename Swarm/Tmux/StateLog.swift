@@ -17,6 +17,68 @@ final class StateLog {
         /// The session opened last on any device, with its host, and when.
         var open: (id: String, at: Double)?
         var lines = 0
+        /// The part of the file these lines came from, from the scan's `@L` line; nil without a log.
+        var read: (cursor: Cursor, from: Int)?
+
+        /// Adds lines read after these, by the same rules `parse` folds lines with: the later wins a tie.
+        mutating func fold(_ newer: SharedState) {
+            for (id, t) in newer.seen where t >= seen[id] ?? 0 {
+                seen[id] = t
+                if let screen = newer.screens[id] { screens[id] = screen }
+            }
+            func latest<V>(_ old: inout [String: (V, Double)], _ new: [String: (V, Double)]) {
+                for (id, v) in new where v.1 >= old[id]?.1 ?? 0 { old[id] = v }
+            }
+            latest(&hidden, newer.hidden)
+            latest(&tags, newer.tags)
+            latest(&icons, newer.icons)
+            latest(&groups, newer.groups)
+            from.merge(newer.from) { _, new in new }
+            if let o = newer.order, o.at >= order?.at ?? 0 { order = o }
+            if let o = newer.open, o.at >= open?.at ?? 0 { open = o }
+            lines += newer.lines
+            read = newer.read
+        }
+    }
+
+    /// Where the app has read a host's log to: the file's inode, since folding replaces the file,
+    /// and the byte offset of the end of the last full line read.
+    struct Cursor: Equatable, Sendable {
+        var inode: String
+        var end: Int
+    }
+
+    /// Each host's log as read so far, folded, and where the next scan reads from.
+    private var folded: [String: SharedState] = [:]
+    func cursor(for host: String) -> Cursor? { folded[host]?.read?.cursor }
+
+    /// Adds what a scan read of a host's log to what was read before, or starts over when the
+    /// scan read it whole. Returns the whole log folded, or nil when nothing new came, since
+    /// merging the same lines again changes nothing.
+    func absorb(_ chunk: SharedState, host: String) -> SharedState? {
+        guard let read = chunk.read else {
+            // No log on the host: start over once one appears.
+            let had = folded[host] != nil
+            folded[host] = nil
+            return had ? nil : chunk
+        }
+        if read.from == 0 {
+            folded[host] = chunk
+            return chunk
+        }
+        // Only the end of a log this launch never read from the start: use it, but read it whole next time.
+        // No line count, which would fold the file by the wrong number of lines.
+        guard folded[host] != nil else {
+            var part = chunk
+            part.lines = 0
+            return part
+        }
+        guard chunk.lines > 0 else {
+            folded[host]?.read = read
+            return nil
+        }
+        folded[host]?.fold(chunk)
+        return folded[host]
     }
 
     private let hosts: HostStore
@@ -77,8 +139,14 @@ final class StateLog {
     /// Folds a host's `@S` log lines, keeping the latest entry per session.
     nonisolated static func parse(_ out: String, host: String) -> SharedState {
         var shared = SharedState()
-        for line in out.split(separator: "\n") where line.hasPrefix("@S~|~") {
+        for line in out.split(separator: "\n") where line.hasPrefix("@S~|~") || line.hasPrefix("@L~|~") {
             let f = line.components(separatedBy: "~|~")
+            if f[0] == "@L" {
+                if f.count >= 4, let end = Int(f[2]), let from = Int(f[3]) {
+                    shared.read = (Cursor(inode: f[1], end: end), from)
+                }
+                continue
+            }
             shared.lines += 1
             switch f.count >= 4 ? f[1] : "" {
             case "seen":
@@ -122,8 +190,12 @@ final class StateLog {
 
     private var sharedOnce: Set<String> = []
 
+    /// How many lines a log holds before it's rewritten folded. Scans read only new lines, but a
+    /// launch reads the whole log, and each `order` line holds the whole list.
+    static let foldAfter = 500
+
     /// Merges a host's log into this device's marks. Marks from before syncing are offered
-    /// dated 1, so any later change wins; a log over 2000 lines is rewritten folded.
+    /// dated 1, so any later change wins; a log over `foldAfter` lines is rewritten folded.
     func merge(_ remote: SharedState, host: String) {
         var nextSeen = marks.seenActivity, nextScreens = marks.seenScreenHash
         for (id, t) in remote.seen where t > nextSeen[id] ?? 0 || (t == nextSeen[id] && remote.screens[id] != nil) {
@@ -183,7 +255,7 @@ final class StateLog {
         if host == Self.layoutHost, remote.order == nil, marks.orderAt == 0, !marks.order.isEmpty, sharedOnce.contains(host) {
             share(host, Self.orderLine(marks.order, placed: marks.placed, at: 1))
         }
-        if remote.lines > 2000 {
+        if remote.lines > Self.foldAfter {
             var lines: [String] = []
             for (id, t) in nextSeen where id.hasPrefix(host + "/") {
                 lines.append(Self.seenLine(id, at: t, screen: nextScreens[id] ?? ""))
@@ -206,7 +278,9 @@ final class StateLog {
             if host == Self.layoutHost, let open = marks.openSession, marks.openAt > 0 {
                 lines.append(Self.openLine(open, at: marks.openAt))
             }
-            rewrite(host, lines, replacing: remote.lines)
+            // Only when folding at least halves it: marks that are never dropped could otherwise
+            // fold to more than `foldAfter` lines and rewrite the log on every scan.
+            if lines.count * 2 < remote.lines { rewrite(host, lines, replacing: remote.lines) }
         }
     }
 
