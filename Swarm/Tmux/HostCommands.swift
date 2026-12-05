@@ -19,10 +19,16 @@ enum HostCommands {
     static let window: Double = 30
 
     /// Follows the file from its last lines, so a reconnect finds what came while it was away.
+    /// An empty line every 30 seconds checks the connection is still there: `tail` writes only
+    /// when a command comes, so after a dropped connection it waited on, one more each time.
     static let script = #"""
     f="$HOME/.cache/swarm/commands"
     umask 077; mkdir -p "$HOME/.cache/swarm" && touch "$f" || exit 1
-    exec tail -n 50 -F "$f" 2>/dev/null
+    trap '' PIPE
+    tail -n 50 -F "$f" 2>/dev/null &
+    t=$!
+    trap 'kill $t 2>/dev/null' EXIT HUP TERM
+    while kill -0 $t 2>/dev/null && sleep 30 && echo 2>/dev/null; do :; done
     """#
 
     nonisolated static func parse(_ line: Substring, host: String) -> Command? {
@@ -31,9 +37,13 @@ enum HostCommands {
         return Command(id: "\(host)/\(f[1])", verb: f[2], argument: f[3...].joined(separator: "~|~"), at: t, line: String(line))
     }
 
+    /// How long the watch waits for any line, the script's empty ones included, before it checks
+    /// the connection and starts over: two and a half of the script's 30 second beats.
+    static let silence: Double = 75
+
     /// Follows the host's commands until the connection ends, handing each line to `received`.
     static func watch(_ host: Host, received: @MainActor (Command) -> Void) async throws {
-        let output = try await ConnectionPool.shared.follow(script, on: host)
+        let output = try await ConnectionPool.shared.follow(script, on: host, silence: silence)
         var pending = ""
         for try await chunk in output {
             guard case .stdout(let buffer) = chunk else { continue }

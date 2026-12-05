@@ -10,6 +10,12 @@ extension AppModel {
         #if os(iOS)
         endBackgroundTime()
         #endif
+        // A connection can die while the app is away and still look open: check each now
+        // rather than when a command times out, and let hosts that failed connect again at once.
+        Task {
+            await ConnectionPool.shared.resetBackoff()
+            await ConnectionPool.shared.verifyAll()
+        }
         Task { await restoreSelection() }
         sessions.startPolling()
         terminals.resumeAll()
@@ -32,9 +38,19 @@ extension AppModel {
     #if os(iOS)
     private func endBackgroundTime() {
         guard backgroundTime != .invalid else { return }
-        if !isActive { sessions.stopPolling() }
-        UIApplication.shared.endBackgroundTask(backgroundTime)
+        let task = backgroundTime
         backgroundTime = .invalid
+        guard !isActive else {
+            UIApplication.shared.endBackgroundTask(task)
+            return
+        }
+        sessions.stopPolling()
+        // Closes each connection before iOS suspends the app, so the host ends its channels.
+        // One left open just goes quiet, and the host keeps its `tail -F` running.
+        Task {
+            _ = try? await withTimeout(2) { await ConnectionPool.shared.closeAll() }
+            UIApplication.shared.endBackgroundTask(task)
+        }
     }
 
     /// One scan on a background wake so the Live Activity and alerts catch up.

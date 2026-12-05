@@ -370,3 +370,21 @@ public final class SSHClient {
         try await self.session.channel.close()
     }
 }
+
+extension SSHClient {
+    /// Swarm patch: checks the server still answers on this connection, without opening a channel.
+    /// NIOSSH can only send TCP forwarding global requests, so this cancels a forward that was
+    /// never made. OpenSSH refuses it, and the refusal is the answer. A dead connection never
+    /// answers, so give this a timeout.
+    public func ping() async throws {
+        do {
+            try await eventLoop.flatSubmit { [eventLoop, sshHandler = session.sshHandler] in
+                let reply = eventLoop.makePromise(of: GlobalRequest.TCPForwardingResponse?.self)
+                sshHandler.value.sendTCPForwardingRequest(.cancel(host: "swarm-keepalive", port: 0), promise: reply)
+                return reply.futureResult.map { _ in () }
+            }.get()
+        } catch let error as NIOSSHError where error.type == .globalRequestRefused {
+            return
+        }
+    }
+}

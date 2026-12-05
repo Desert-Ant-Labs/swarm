@@ -27,12 +27,20 @@ final class PortForward: @unchecked Sendable {
                     do {
                         let client = try await ConnectionPool.shared.client(for: host)
                         let back = Relay()
-                        let remote = try await client.createDirectTCPIPChannel(
-                            using: SSHChannelType.DirectTCPIP(
-                                targetHost: "127.0.0.1",
-                                targetPort: remotePort,
-                                originatorAddress: try SocketAddress(ipAddress: "127.0.0.1", port: 0))
-                        ) { $0.pipeline.addHandler(back) }
+                        let hold = await ConnectionPool.shared.holdChannel(on: host)
+                        let remote: Channel
+                        do {
+                            remote = try await client.createDirectTCPIPChannel(
+                                using: SSHChannelType.DirectTCPIP(
+                                    targetHost: "127.0.0.1",
+                                    targetPort: remotePort,
+                                    originatorAddress: try SocketAddress(ipAddress: "127.0.0.1", port: 0))
+                            ) { $0.pipeline.addHandler(back) }
+                        } catch {
+                            hold.release()
+                            throw error
+                        }
+                        remote.closeFuture.whenComplete { _ in hold.release() }
                         back.connect(to: local)
                         relay.connect(to: remote)
                     } catch {

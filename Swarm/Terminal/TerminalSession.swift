@@ -178,6 +178,8 @@ final class TerminalSession: NSObject {
         task = Task { [weak self] in
             do {
                 let client = try await ConnectionPool.shared.client(for: host)
+                let hold = await ConnectionPool.shared.holdChannel(on: host)
+                defer { hold.release() }
                 let request = SSHChannelRequestEvent.PseudoTerminalRequest(
                     wantReply: true, term: "xterm-256color",
                     terminalCharacterWidth: cols, terminalRowHeight: rows,
@@ -208,13 +210,18 @@ final class TerminalSession: NSObject {
                         await MainActor.run { self?.view.feed(byteArray: out[...]) }
                     }
                 }
-                await MainActor.run { self?.finish(nil, generation: gen) }
+                // A closed connection ends the PTY's output like a detach does, with no exit status.
+                // Ending with an error lets the terminal reattach when the app comes back.
+                let lost = client.isConnected ? nil : SwarmError.unreachable(host.name).errorDescription
+                await MainActor.run { self?.finish(lost, generation: gen) }
             } catch {
                 let message = (SwarmError.from(error, host: host)).errorDescription
                 let isExit = error is SSHClient.CommandFailed
                 if error is CancellationError || Task.isCancelled { return }
+                // The connection stays unless it stops answering: other terminals, scans and
+                // files share it.
                 await MainActor.run { self?.finish(isExit ? nil : message, generation: gen) }
-                if !isExit { await ConnectionPool.shared.drop(host) }
+                if !isExit { await ConnectionPool.shared.verify(host) }
             }
         }
     }

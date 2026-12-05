@@ -5,7 +5,8 @@ import NIOCore
 import NIOSSH
 
 /// One live SSH connection per host, shared by scans, terminals and file access,
-/// so each use costs a channel rather than a handshake.
+/// so each use costs a channel rather than a handshake. Each host's `HostConnection`
+/// owns its connection; this keeps them by host name.
 actor ConnectionPool {
     static let shared = ConnectionPool()
 
@@ -14,76 +15,52 @@ actor ConnectionPool {
         static let command: Double = 20
     }
 
-    private var clients: [String: SSHClient] = [:]
-    private var pending: [String: Task<SSHClient, Error>] = [:]
-    /// Each host's SFTP channel, with the connection it runs on.
-    private var sftpChannels: [String: (client: ObjectIdentifier, sftp: SFTPClient)] = [:]
-    private var sftpPending: [String: Task<SFTPClient, Error>] = [:]
+    private var connections: [String: HostConnection] = [:]
     private var credential: (@Sendable () async -> KeyStore.Credential?)?
 
     func configure(credential: @escaping @Sendable () async -> KeyStore.Credential?) { self.credential = credential }
 
-    /// The host's pooled client, connecting if needed. The handshake gets its own timeout since
-    /// TCP's doesn't cover it; the disconnect handler holds only the client's identity, since
-    /// Citadel keeps that closure on the client and would otherwise never free it.
+    /// The host's connection, made on first use and kept for the app's life.
+    func connection(for host: Host) -> HostConnection {
+        if let c = connections[host.name] { return c }
+        let c = HostConnection(name: host.name)
+        connections[host.name] = c
+        return c
+    }
+
+    /// The host's pooled client, connecting if needed.
     func client(for host: Host) async throws -> SSHClient {
         #if DEBUG
         if DemoMode.isOn { throw SwarmError.unreachable(host.name) }
         #endif
-        if let c = clients[host.name], c.isConnected { return c }
-        clients[host.name] = nil
-        if let task = pending[host.name] { return try await task.value }
-
-        let validator = TrustOnFirstUse(hostName: host.name)
-        let credential = self.credential
-
-        let task = Task<SSHClient, Error> {
-            var keys: [NIOSSHPrivateKey] = []
-            do { keys.append(try DeviceKey.privateKey()) } catch {
-                Logger.ssh.error("device key: \(String(describing: error), privacy: .public)")
-            }
-            if let old = await credential?(), let key = try? old.privateKey() { keys.append(key) }
-            let offers = KeyOffers(user: host.user, keys: keys)
-            var settings = SSHClientSettings(
-                host: host.address,
-                port: host.port,
-                authenticationMethod: { .custom(offers) },
-                hostKeyValidator: .custom(validator)
-            )
-            settings.connectTimeout = .seconds(6)
-            return try await withTimeout(Timeouts.connect, late: { client in Task { try? await client.close() } }) {
-                try await SSHClient.connect(to: settings)
-            }
-        }
-        pending[host.name] = task
-        defer { pending[host.name] = nil }
-        do {
-            let client = try await task.value
-            clients[host.name] = client
-            let name = host.name
-            let id = ObjectIdentifier(client)
-            client.onDisconnect { [weak self] in
-                Task { await self?.forget(name, id: id) }
-            }
-            return client
-        } catch {
-            throw SwarmError.from(error, host: host)
-        }
+        return try await connection(for: host).client(for: host, credential: credential)
     }
 
-    private func forget(_ name: String, id: ObjectIdentifier) {
-        if let c = clients[name], ObjectIdentifier(c) == id { clients[name] = nil }
+    /// The host's connection status. `ConnectionStatus.shared` has the same for views.
+    func status(of host: Host) async -> HostConnection.Status {
+        guard let c = connections[host.name] else { return .idle }
+        return await c.status
     }
 
     /// Runs a command and returns stdout. Retries once on a fresh connection only when the
-    /// command never reached the host, so a message can't be typed twice; a timeout drops the connection.
+    /// command never reached the host, so a message can't be typed twice. A timeout closes only
+    /// the command's own channel: dropping the connection for one slow command used to end the
+    /// host's scans, terminals, files and chat with it.
     func run(_ command: String, on host: Host, timeout: Double = Timeouts.command) async throws -> String {
         do {
             return try await runOnce(command, on: host, timeout: timeout)
         } catch let error as SSHClient.CommandFailed {
             throw SwarmError.commandFailed(code: error.exitCode)
         } catch let error where Self.neverStarted(error) {
-            drop(host)
+            // A host out of sessions refused the channel on a connection that's fine, so the
+            // retry waits a moment. A channel that never opened may mean a dead connection: a
+            // check drops it only if so, since dropping outright also closed the fresh connection
+            // another failed command had just retried on.
+            if Self.refused(error) {
+                try await Task.sleep(for: .milliseconds(500))
+            } else if !(error is NotStarted) {
+                await connection(for: host).verify()
+            }
             do {
                 return try await runOnce(command, on: host, timeout: timeout)
             } catch let again as SSHClient.CommandFailed {
@@ -91,27 +68,69 @@ actor ConnectionPool {
             } catch let again as NotStarted {
                 throw SwarmError.from(again.underlying, host: host)
             } catch is TimeoutError {
-                drop(host)
+                checkSoon(host)
                 throw SwarmError.unreachable(host.name)
             } catch {
                 throw SwarmError.from(error, host: host)
             }
         } catch is TimeoutError {
-            drop(host)
+            // Slow, or the connection is gone: a check tells which, and drops it only if it's gone.
+            checkSoon(host)
             throw SwarmError.unreachable(host.name)
-        } catch let error as CancellationError where !Task.isCancelled {
-            // Cancelled with nobody cancelling: the channel closed under the command, so the
-            // connection is likely gone. The next command connects again.
-            drop(host)
-            throw error
         }
     }
 
     /// Starts a script that keeps printing, such as `tail -F`, and returns its output as it comes.
-    /// Stopping the read closes the channel.
-    func follow(_ script: String, on host: Host) async throws -> AsyncThrowingStream<ExecCommandOutput, Error> {
+    /// Stopping the read closes the channel. With `silence`, the stream fails once nothing has come
+    /// for that many seconds, after a check that drops the connection if it no longer answers.
+    func follow(_ script: String, on host: Host, silence: Double? = nil) async throws -> AsyncThrowingStream<ExecCommandOutput, Error> {
+        let connection = connection(for: host)
         let client = try await client(for: host)
-        return try await client.executeFollowingCommand(Self.command(running: script))
+        let hold = ChannelHold(connection.budget)
+        let output: AsyncThrowingStream<ExecCommandOutput, Error>
+        do {
+            output = try await client.executeFollowingCommand(Self.command(running: script))
+        } catch {
+            hold.release()
+            throw error
+        }
+        return AsyncThrowingStream { continuation in
+            let heard = LastHeard()
+            let relay = Task {
+                do {
+                    for try await chunk in output {
+                        heard.now()
+                        continuation.yield(chunk)
+                    }
+                    continuation.finish()
+                } catch {
+                    continuation.finish(throwing: error)
+                }
+            }
+            let watchdog = silence.map { limit in
+                Task {
+                    while !Task.isCancelled {
+                        try? await Task.sleep(for: .seconds(min(limit / 5, 15)))
+                        guard !Task.isCancelled, heard.seconds > limit else { continue }
+                        Logger.ssh.notice("\(host.name, privacy: .public): nothing followed for \(Int(limit))s")
+                        await connection.verify()
+                        continuation.finish(throwing: SwarmError.unreachable(host.name))
+                        return
+                    }
+                }
+            }
+            continuation.onTermination = { _ in
+                relay.cancel()
+                watchdog?.cancel()
+                hold.release()
+            }
+        }
+    }
+
+    /// A slot in the host's channel budget for a long-lived channel opened on its client, such as
+    /// a terminal or a forwarded port. Release it when the channel closes.
+    func holdChannel(on host: Host) -> ChannelHold {
+        ChannelHold(connection(for: host).budget)
     }
 
     /// Runs a script base64-encoded through sh, so it behaves the same under any login shell with no quoting issues.
@@ -123,6 +142,8 @@ actor ConnectionPool {
         "echo \(Data(script.utf8).base64EncodedString()) | base64 -d | sh"
     }
 
+    /// Waiting for a channel slot counts toward the command's timeout, so a caller waits no
+    /// longer than it asked to.
     private func runOnce(_ command: String, on host: Host, timeout: Double) async throws -> String {
         let client: SSHClient
         do {
@@ -130,7 +151,14 @@ actor ConnectionPool {
         } catch {
             throw NotStarted(underlying: error)
         }
-        let buffer = try await withTimeout(timeout) { try await client.executeCommand(command) }
+        let budget = connection(for: host).budget
+        let start = ContinuousClock.now
+        if !budget.tryAcquire() {
+            try await withTimeout(timeout, late: { _ in budget.release() }) { try await budget.acquire() }
+        }
+        defer { budget.release() }
+        let waited = Double((ContinuousClock.now - start).components.seconds)
+        let buffer = try await withTimeout(max(1, timeout - waited)) { try await client.executeCommand(command) }
         return Self.droppingExitCodes(String(buffer: buffer))
     }
 
@@ -148,47 +176,65 @@ actor ConnectionPool {
         if error is NotStarted { return true }
         if let e = error as? CitadelError, case .channelCreationFailed = e { return true }
         if let e = error as? SSHClientError, case .channelCreationFailed = e { return true }
-        return false
+        return refused(error)
     }
 
-    /// The host's SFTP channel, opened once per connection and shared by every file request.
-    /// A channel per request left some open on the host when many opened at once, such as a
-    /// README's images, until the host refused more channels and the rest failed.
+    private static func refused(_ error: Error) -> Bool {
+        (error as? NIOSSHError)?.type == .channelSetupRejected
+    }
+
+    /// The host's one SFTP channel, shared by every file request.
     func sftp(for host: Host) async throws -> SFTPClient {
+        let client = try await client(for: host)
         do {
-            let client = try await client(for: host)
-            let id = ObjectIdentifier(client)
-            if let open = sftpChannels[host.name], open.client == id, open.sftp.isActive { return open.sftp }
-            if let task = sftpPending[host.name] { return try await task.value }
-            let task = Task { try await withTimeout(Timeouts.connect, late: { sftp in Task { try? await sftp.close() } }) { try await client.openSFTP() } }
-            sftpPending[host.name] = task
-            defer { sftpPending[host.name] = nil }
-            let sftp = try await task.value
-            if let old = sftpChannels[host.name]?.sftp { Task { try? await old.close() } }
-            sftpChannels[host.name] = (id, sftp)
-            return sftp
+            return try await connection(for: host).sftp(on: client)
         } catch is TimeoutError {
-            drop(host)
+            checkSoon(host)
             throw SwarmError.unreachable(host.name)
         }
     }
 
-    /// Closes a host's SFTP channel after it failed, so the next request opens a new one.
-    func resetSFTP(_ host: Host) {
-        if let open = sftpChannels.removeValue(forKey: host.name) { Task { try? await open.sftp.close() } }
+    /// Checks the host's connection answers and drops it if not. Cheap, and needs no channel.
+    func verify(_ host: Host) async {
+        await connections[host.name]?.verify()
     }
 
-    func drop(_ host: Host) {
-        sftpChannels[host.name] = nil
-        if let c = clients.removeValue(forKey: host.name) {
-            Task { try? await c.close() }
+    /// Checks every connection at once, such as when the app comes back and any of them
+    /// may have died while it was away.
+    func verifyAll() async {
+        await withTaskGroup(of: Void.self) { group in
+            for c in connections.values { group.addTask { await c.verify() } }
         }
     }
 
-    func dropAll() {
-        for (_, c) in clients { Task { try? await c.close() } }
-        clients.removeAll()
-        sftpChannels.removeAll()
+    private func checkSoon(_ host: Host) {
+        guard let c = connections[host.name] else { return }
+        Task { await c.verify() }
+    }
+
+    /// Closes a host's SFTP channel after it failed, so the next request opens a new one.
+    func resetSFTP(_ host: Host) async {
+        await connections[host.name]?.resetSFTP()
+    }
+
+    func drop(_ host: Host) async {
+        await connections[host.name]?.drop()
+    }
+
+    func dropAll() async {
+        for c in connections.values { await c.drop() }
+    }
+
+    /// Closes every connection and returns once they're closed, such as before iOS suspends the app.
+    func closeAll() async {
+        await withTaskGroup(of: Void.self) { group in
+            for c in connections.values { group.addTask { await c.close() } }
+        }
+    }
+
+    /// Lets every host connect again at once, without waiting out a backoff.
+    func resetBackoff() async {
+        for c in connections.values { await c.resetBackoff() }
     }
 }
 
@@ -224,7 +270,7 @@ enum SwarmError: LocalizedError {
     static func from(_ error: Error, host: Host) -> SwarmError {
         if let e = error as? SwarmError { return e }
         if let e = error as? NotStarted { return from(e.underlying, host: host) }
-        if error is TimeoutError { return .unreachable(host.name) }
+        if error is TimeoutError || error is SSHClient.ChannelClosed { return .unreachable(host.name) }
         if error is InvalidHostKey || error is HostKeyMismatch { return .hostKeyChanged(host.name) }
         if isAuthFailure(error) { return .authFailed(host.name) }
         if let e = error as? KeyStore.KeyError { return .other(e.localizedDescription) }
@@ -245,6 +291,22 @@ enum SwarmError: LocalizedError {
         }
         if let e = error as? CitadelError, case .unauthorized = e { return true }
         return false
+    }
+}
+
+/// When a followed stream last printed.
+private final class LastHeard: @unchecked Sendable {
+    private let lock = NSLock()
+    private var last = ContinuousClock.now
+
+    func now() {
+        lock.lock(); defer { lock.unlock() }
+        last = .now
+    }
+
+    var seconds: Double {
+        lock.lock(); defer { lock.unlock() }
+        return Double((ContinuousClock.now - last).components.seconds)
     }
 }
 
