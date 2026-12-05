@@ -16,6 +16,8 @@ enum DebugFlag: String, CaseIterable {
     case switchFile = "SWARM_SWITCH_FILE"
     case forceConversation = "SWARM_FORCE_CONVERSATION"
     case hideKeyboard = "SWARM_HIDE_KEYBOARD"
+    /// Opens the conversation's mode, model and effort sheet.
+    case agentSheet = "SWARM_AGENT_SHEET"
     case sidebarHidden = "SWARM_SIDEBAR_HIDDEN"
     case listOpen = "SWARM_LIST_OPEN"
     case toggleSidebar = "SWARM_TOGGLE_SIDEBAR"

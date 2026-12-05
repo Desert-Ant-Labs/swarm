@@ -59,9 +59,10 @@ struct AgentSettingsSheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                if conversation.canSwitchMode { modeSection }
+                // The model first, so all of them fit in the half-height sheet without scrolling.
                 if !conversation.models.isEmpty || conversation.canCycleModel { modelSection }
                 if !conversation.effortLevels.isEmpty { effortSection }
+                if conversation.canSwitchMode { modeSection }
                 if let permissions = conversation.permissions {
                     Section("Permissions") { Text(permissions).foregroundStyle(.secondary) }
                 }

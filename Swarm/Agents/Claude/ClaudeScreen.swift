@@ -192,7 +192,8 @@ enum ClaudeScreen {
         let parts = o.label.split(separator: #/\s{2,}/#, maxSplits: 1).map(String.init)
         if parts.count == 2, !parts[1].isEmpty, parts[1].count <= 40 {
             o.label = parts[0]
-            o.detail = [parts[1], o.detail].compactMap { $0 }.joined(separator: " · ")
+            // A long description wraps onto lines of its own, already added to the detail.
+            o.detail = [parts[1], o.detail].compactMap { $0 }.joined(separator: " ")
         }
         if let check = o.label.firstMatch(of: #/\s*[✔✓]$/#) {
             o.label.removeSubrange(check.range)

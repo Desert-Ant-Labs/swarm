@@ -38,6 +38,10 @@ enum DebugLaunch {
                     _ = model.terminals.existing(id)?.view.resignFirstResponder()
                 }
                 if DebugFlag.sidebarHidden.isSet { model.columns = .detailOnly }
+                if DebugFlag.agentSheet.isSet, let s = model.session(id: id) {
+                    try? await Task.sleep(for: .seconds(3))
+                    model.existingConversation(for: s)?.sheet = .settings
+                }
                 if let name = DebugFlag.screenPanel.value, let host = model.hosts.host(named: name) {
                     try? await Task.sleep(for: .seconds(2))
                     model.screenInPanel[id] = host
