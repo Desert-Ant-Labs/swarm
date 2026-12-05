@@ -75,6 +75,18 @@ extension SessionStore {
         setGroup(group, for: moving.id)
     }
 
+    /// A session dropped on a group's header: it joins the group as its last session, so the
+    /// group stays where it is.
+    func addToGroup(_ id: String, group: String) {
+        guard sessions.contains(where: { $0.id == id }), groups[id] != group else { return }
+        let members = sessions.filter { groups[$0.id] == group && $0.id != id }
+        if let last = members.last, let at = sessions.firstIndex(where: { $0.id == last.id }) {
+            let after = sessions[(at + 1)...].first { $0.id != id }
+            move(id, before: after?.id)
+        }
+        setGroup(group, for: id)
+    }
+
     /// A group's header dragged to `destination`: its sessions move there together, in their
     /// order, before the next session outside the group.
     private func dropGroup(_ name: String, members: [TmuxSession], _ items: [SidebarItem], to destination: Int) {

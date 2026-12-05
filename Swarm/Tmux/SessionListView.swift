@@ -17,6 +17,8 @@ struct SessionListView: View {
     @State private var groupingSession: TmuxSession?
     @State private var renamingGroup: String?
     @State private var newGroupName = ""
+    /// The group whose header a dragged session is over.
+    @State private var dropGroup: String?
 
     var body: some View {
         @Bindable var model = model
@@ -208,6 +210,24 @@ struct SessionListView: View {
                     // Behind the header, not as the row's background: the list redrew that only
                     // after the sessions had folded away, square at the bottom until then.
                     .background { GroupCardSlice(piece: collapsed ? .whole : .top, insetSides: false) }
+                    .overlay {
+                        if dropGroup == name {
+                            RoundedRectangle.rounded(Radius.m + 2)
+                                .strokeBorder(Theme.accent, lineWidth: 2)
+                                .padding(.vertical, Space.xs)
+                        }
+                    }
+                    .onDrop(of: [SessionDrag.type], isTargeted: Binding(
+                        get: { dropGroup == name },
+                        set: { over in
+                            if over { dropGroup = name } else if dropGroup == name { dropGroup = nil }
+                        })) { providers in
+                        guard let provider = providers.first else { return false }
+                        SessionDrag.load(provider) { id in
+                            withAnimation(Motion.gentle) { model.sessions.addToGroup(id, group: name) }
+                        }
+                        return true
+                    }
                     .selectionDisabled()
                     .listRowBackground(Color.clear)
                     .listRowSeparator(.hidden)
