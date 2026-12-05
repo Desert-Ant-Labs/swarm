@@ -1,8 +1,8 @@
 import Foundation
 
 /// A row of the conversation; consecutive tool calls fold into one "steps" block.
-struct ChatBlock: Identifiable {
-    enum Content { case user(String, [Data]), assistant(String), tools([ToolCall]), answers(ToolCall), event(String), summary(String), skill(String, String), report(String) }
+struct ChatBlock: Identifiable, Equatable, Sendable {
+    enum Content: Equatable, Sendable { case user(String, [Data]), assistant(String), tools([ToolCall]), answers(ToolCall), event(String), summary(String), skill(String, String), report(String) }
     let id: String
     let content: Content
     /// When its first item was recorded.
@@ -70,5 +70,43 @@ struct ChatBlock: Identifiable {
         }
         flush()
         return out
+    }
+}
+
+/// The conversation's rows, regrouped from the first changed item instead of from the top:
+/// an arrival usually touches only the last block, a tool result the block of its call. The
+/// view grouped every item dozens of times per redraw before the rows were kept.
+struct ChatBlocks: Equatable, Sendable {
+    private(set) var all: [ChatBlock] = []
+    /// The index of each block's first item.
+    private var starts: [Int] = []
+    /// Bumped on every change, for views that act on one.
+    private(set) var version = 0
+
+    /// Regroups `items` from the block holding item `changed`, or from the top when no block
+    /// starts at or before it: an open question makes no block, and one first in the window
+    /// was skipped when its answer came in. Returns the blocks grouped again.
+    @discardableResult
+    mutating func regroup(_ items: [ChatItem], from changed: Int) -> ArraySlice<ChatBlock> {
+        let k = starts.lastIndex { $0 <= changed }
+        let start = k.map { starts[$0] } ?? 0
+        let grouped = ChatBlock.group(items[min(start, items.count)...])
+        all.replaceSubrange((k ?? 0)..., with: grouped.map(\.block))
+        starts.replaceSubrange((k ?? 0)..., with: grouped.map(\.start))
+        version += 1
+        return all[(k ?? 0)...]
+    }
+
+    mutating func removeAll() {
+        all = []
+        starts = []
+        version += 1
+    }
+
+    /// The first block recorded after `readTo`, and how many messages came from there on. A
+    /// second's grace, since tmux keeps activity in whole seconds.
+    static func unread(in blocks: [ChatBlock], after readTo: Double) -> (id: String, count: Int)? {
+        guard let first = blocks.firstIndex(where: { ($0.date?.timeIntervalSince1970 ?? 0) > readTo + 1 }) else { return nil }
+        return (blocks[first].id, max(blocks[first...].filter(\.isMessage).count, 1))
     }
 }

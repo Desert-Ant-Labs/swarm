@@ -1,8 +1,8 @@
 import Foundation
 
 /// One thing in an agent's conversation, as the app shows it.
-struct ChatItem: Identifiable, Equatable {
-    enum Kind: Equatable {
+struct ChatItem: Identifiable, Equatable, Sendable {
+    enum Kind: Equatable, Sendable {
         /// The user's message and the images pasted into it.
         case user(String, images: [Data] = [])
         case assistant(String)
@@ -23,7 +23,7 @@ struct ChatItem: Identifiable, Equatable {
 }
 
 /// A step the agent took: a command, a file read or edited, a search.
-struct ToolCall: Equatable {
+struct ToolCall: Equatable, Sendable {
     var id: String
     var name: String
     var category: Category
@@ -43,12 +43,12 @@ struct ToolCall: Equatable {
     /// The questions of a question tool, with the answers once its result arrives.
     var questions: [Question] = []
 
-    struct Change: Equatable {
+    struct Change: Equatable, Sendable {
         var old: String
         var new: String
     }
 
-    struct Question: Equatable {
+    struct Question: Equatable, Sendable {
         var header: String
         var text: String
         var answer: String?
@@ -72,7 +72,7 @@ struct ToolCall: Equatable {
 
     /// The kind of step, for describing a run of them in words. A `question` waits for
     /// an answer, and a message sent meanwhile arrives as its result.
-    enum Category: Int, CaseIterable { case command, read, edit, search, web, agent, plan, other, question }
+    enum Category: Int, CaseIterable, Sendable { case command, read, edit, search, web, agent, plan, other, question }
 
     /// A tool whose name says it waits for the user's answer.
     static func asksYou(_ tool: String) -> Bool {
@@ -147,8 +147,8 @@ struct MediaItem: Identifiable, Equatable {
 }
 
 /// The agent's plan for the conversation: its to-do list.
-struct Todo: Equatable, Identifiable {
-    enum Status: String { case pending, inProgress = "in_progress", completed }
+struct Todo: Equatable, Identifiable, Sendable {
+    enum Status: String, Sendable { case pending, inProgress = "in_progress", completed }
     var id: Int
     var content: String
     /// What the agent shows while doing it ("Running the tests").
@@ -171,16 +171,16 @@ struct PendingMessage: Identifiable, Equatable {
 /// Material taken from an agent's message into a reply: a quote, or an image to
 /// attach (optionally marked up first).
 struct ReplyMaterial: Identifiable, Equatable {
-    enum Kind: Equatable { case quote(String), image(Data, ext: String, markUp: Bool) }
+    enum Kind: Equatable, Sendable { case quote(String), image(Data, ext: String, markUp: Bool) }
     let id = UUID()
     let kind: Kind
 }
 
 /// Work an agent runs in the background: a shell command, a subagent or a monitor,
 /// as Claude Code lists it under its input.
-struct BackgroundTask: Identifiable, Equatable {
-    enum Kind { case shell, agent, monitor, other }
-    enum Status { case running, completed, failed, stopped }
+struct BackgroundTask: Identifiable, Equatable, Sendable {
+    enum Kind: Sendable { case shell, agent, monitor, other }
+    enum Status: Sendable { case running, completed, failed, stopped }
 
     let id: String
     var kind: Kind
@@ -213,8 +213,39 @@ struct BackgroundTask: Identifiable, Equatable {
         }
     }
 
+    /// The task `existing` with news of it merged in, or a new one. A finished task never goes
+    /// back to running, since history read later holds its start.
+    static func merging(_ update: Update, into existing: BackgroundTask?, id: String) -> BackgroundTask {
+        var task = existing ?? BackgroundTask(id: id, kind: .other, title: "Background task", status: .running)
+        if let kind = update.kind, kind != .other || task.kind == .other { task.kind = kind }
+        if let title = update.title?.trimmingCharacters(in: .whitespacesAndNewlines), !title.isEmpty { task.title = title }
+        if let file = update.outputFile { task.outputFile = file }
+        if let status = update.status, !(status == .running && !task.isRunning && existing != nil) {
+            task.status = status
+            if status != .running { task.finishedAt = task.finishedAt ?? update.at }
+        }
+        if update.status == .running || existing == nil {
+            if let at = update.at, task.startedAt.map({ at < $0 }) ?? true { task.startedAt = at }
+        }
+        return task
+    }
+
+    /// Running tasks, oldest first. One started over a day ago is taken as gone: its end
+    /// fell outside what was read.
+    static func running(in tasks: [String: BackgroundTask], now: Date) -> [BackgroundTask] {
+        tasks.values.filter { $0.isRunning && ($0.startedAt.map { now.timeIntervalSince($0) < 86_400 } ?? true) }
+            .sorted { ($0.startedAt ?? .distantPast) < ($1.startedAt ?? .distantPast) }
+    }
+
+    /// The latest finished tasks, newest first.
+    static func finished(in tasks: [String: BackgroundTask], limit: Int = 5) -> [BackgroundTask] {
+        Array(tasks.values.filter { !$0.isRunning }
+            .sorted { ($0.finishedAt ?? $0.startedAt ?? .distantPast) > ($1.finishedAt ?? $1.startedAt ?? .distantPast) }
+            .prefix(limit))
+    }
+
     /// A partial report: only the fields it knows are set.
-    struct Update {
+    struct Update: Equatable, Sendable {
         var kind: Kind?
         var title: String?
         var status: Status?

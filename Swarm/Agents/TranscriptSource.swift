@@ -33,6 +33,13 @@ protocol TranscriptSource: Sendable {
     /// Nil when the agent has no queue.
     func recallQueue(length: Int) -> (keys: [String], erase: Int)?
 
+    /// A sent message as the transcript may record it, without the agent's own wrapping, for
+    /// telling when a message sent from the app arrived.
+    func textForMatching(_ text: String) -> String
+    /// The message a tool's result carries when the agent records a message typed while the
+    /// tool waited as the tool's result; nil when this result isn't one.
+    func message(inResult result: String, of call: ToolCall) -> String?
+
     func usage(conversation: String, on host: Host) async -> SessionUsage?
     /// Every background task in the whole transcript, oldest news first, for the ones
     /// started before the part read.
@@ -43,7 +50,6 @@ protocol TranscriptSource: Sendable {
 
 extension TranscriptSource {
     func newerScript(than path: String, since: Date) -> String? { nil }
-    /// A single line starting with a slash.
     /// A slash command: `/name`, maybe with arguments. A message that starts with a path, such as
     /// a photo's, isn't one: its first word has more slashes.
     func isCommand(_ text: String) -> Bool {
@@ -61,6 +67,8 @@ extension TranscriptSource {
     var effortCycleKey: String? { nil }
     var nextModelKey: String? { nil }
     func recallQueue(length: Int) -> (keys: [String], erase: Int)? { nil }
+    func textForMatching(_ text: String) -> String { text }
+    func message(inResult result: String, of call: ToolCall) -> String? { nil }
     func usage(conversation: String, on host: Host) async -> SessionUsage? { nil }
     func backgroundTasks(in path: String, on host: Host) async -> [(id: String, update: BackgroundTask.Update)] { [] }
     func account(on host: Host) async -> AgentAccount? { nil }
@@ -70,7 +78,7 @@ extension TranscriptSource {
 /// Reads one transcript line by line into a builder, keeping whatever state the format
 /// needs between lines. Used by one reader at a time, off the main actor.
 protocol TranscriptParser: AnyObject {
-    func ingest(_ line: Data, into conversation: TranscriptBuilder)
+    func ingest(_ line: Data, into builder: TranscriptBuilder)
 }
 
 /// What a transcript parser writes into, item by item.
@@ -108,8 +116,8 @@ extension TranscriptBuilder {
     func settings(model: String?, effort: String?, permissions: String?) {}
 }
 
-/// One call a parser made, recorded off the main actor and played into the conversation on it.
-enum TranscriptEvent: @unchecked Sendable {
+/// One call a parser made, recorded and then played into a `TranscriptThread`.
+enum TranscriptEvent: Equatable, Sendable {
     case lineDate(Date?)
     case title(String)
     case user(String, images: [Data], id: String)
@@ -128,7 +136,8 @@ enum TranscriptEvent: @unchecked Sendable {
     case settings(model: String?, effort: String?, permissions: String?)
 }
 
-/// A builder that only records, so parsing, JSON decoding and image base64 run off the main actor.
+/// A builder that only records, so the parser stays apart from the thread it feeds: earlier
+/// history is parsed on its own and put in front.
 final class TranscriptRecorder: TranscriptBuilder {
     private(set) var events: [TranscriptEvent] = []
 
@@ -156,27 +165,5 @@ final class TranscriptRecorder: TranscriptBuilder {
     func backgroundTask(_ id: String, _ update: BackgroundTask.Update) { events.append(.backgroundTask(id, update)) }
     func settings(model: String?, effort: String?, permissions: String?) {
         events.append(.settings(model: model, effort: effort, permissions: permissions))
-    }
-}
-
-/// Parses a conversation's transcript off the main actor. Owns the live parser, whose state
-/// carries from one read to the next; earlier history gets a parser of its own.
-actor TranscriptReader {
-    private let source: any TranscriptSource
-    private let parser: any TranscriptParser
-
-    init(source: any TranscriptSource) {
-        self.source = source
-        parser = source.makeParser()
-    }
-
-    /// The new whole lines, read with the live parser.
-    func parse(_ data: Data) -> [TranscriptEvent] {
-        TranscriptRecorder.events(of: data, with: parser)
-    }
-
-    /// Lines from before what was read, with a fresh parser.
-    func parseHistory(_ data: Data) -> [TranscriptEvent] {
-        TranscriptRecorder.events(of: data, with: source.makeParser())
     }
 }

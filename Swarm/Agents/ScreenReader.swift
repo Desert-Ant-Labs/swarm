@@ -1,0 +1,77 @@
+import Foundation
+
+/// What the conversation shows of the agent's terminal screen.
+struct ScreenState: Equatable, Sendable {
+    var working = false
+    var prompt: AgentPrompt?
+    var signIn: AgentSignIn?
+    /// The agent's suggested next message, shown dim in its empty input box.
+    var suggestion: String?
+    /// The last lines without blanks and borders, shown when the agent waits on something the
+    /// prompt card can't read.
+    var tail: [String] = []
+    /// Subagents the agent's footer lists as running now.
+    var activeAgents: [String] = []
+    /// The agent's own count of background tasks.
+    var backgroundCount = 0
+    /// The lines under the agent's input box.
+    var footer: [String] = []
+    /// How freely the agent acts, from its footer.
+    var mode: AgentMode?
+    /// The model and effort from the footer, for agents without a status line.
+    var model: String?
+    var effort: String?
+
+    /// This screen read over `shown`. A menu or permission dialog takes the input box's place,
+    /// its border read as the box's, so the footer and mode stay as they were before it.
+    func shown(over shown: ScreenState) -> ScreenState {
+        guard prompt != nil else { return self }
+        var next = self
+        next.footer = shown.footer
+        next.mode = shown.mode
+        return next
+    }
+}
+
+/// Reads the agent's pane: captures it with styles, since a suggested reply is dim text in the
+/// agent's input box, and reads the capture through the agent's plugin off the main actor.
+struct ScreenReader: Sendable {
+    private enum Limits {
+        static let linesRead = 30
+        static let tailLines = 10
+    }
+
+    let host: Host
+    let tmux: TmuxCommand
+    let agent: any AgentPlugin
+
+    /// The command that captures the pane, which the transcript stream also runs.
+    static func captureCommand(_ tmux: TmuxCommand) -> String { tmux.capturePane(styled: true, last: Limits.linesRead) }
+
+    /// The screen now, or nil when the capture failed.
+    func read() async -> ScreenState? {
+        guard let capture = try? await ConnectionPool.shared.run(Self.captureCommand(tmux), on: host) else { return nil }
+        return await read(capture)
+    }
+
+    /// A capture, from a read or the stream, read off the main actor: dozens of lines through the
+    /// plugin's patterns on every poll.
+    func read(_ capture: String) async -> ScreenState {
+        let agent = self.agent
+        return await Task.detached(priority: .userInitiated) { Self.state(of: capture, agent: agent) }.value
+    }
+
+    static func state(of capture: String, agent: any AgentPlugin) -> ScreenState {
+        let styled = capture.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+        let lines = styled.map(ScreenText.plain)
+        let screen = agent.read(screen: lines)
+        let tail = lines.map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty && !$0.unicodeScalars.allSatisfy { "─━│┃╭╮╰╯ ".unicodeScalars.contains($0) } }
+            .suffix(Limits.tailLines)
+        return ScreenState(
+            working: screen.working, prompt: screen.prompt, signIn: screen.signIn,
+            suggestion: agent.suggestion(styled: styled), tail: Array(tail),
+            activeAgents: screen.activeAgents, backgroundCount: screen.backgroundCount,
+            footer: screen.footer, mode: screen.mode, model: screen.model, effort: screen.effort)
+    }
+}

@@ -57,6 +57,16 @@ struct ClaudeTranscripts: TranscriptSource {
     /// text is erased. With nothing queued, Up recalls the last prompt and the erase clears it.
     func recallQueue(length: Int) -> (keys: [String], erase: Int)? { (["Up"], length) }
 
+    /// A long message is pasted, and Claude Code records the paste wrapped in `<pasted_content>`.
+    func textForMatching(_ text: String) -> String { Self.pastedTag.replacing(in: text, with: " ") }
+
+    private static let pastedTag = NSRegularExpression.fixed(#"</?pasted_content[^>]*>"#)
+
+    /// A message sent while Claude asks a question is typed into the question's free-text row,
+    /// so it arrives as the question's result.
+    func message(inResult result: String, of call: ToolCall) -> String? {
+        call.category == .question ? result : nil
+    }
 
     /// The status line's last report for this conversation, with the host's latest plan
     /// limits unless billed to an API key. Rejects ids that aren't plain letters, digits and dashes.

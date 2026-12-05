@@ -40,6 +40,9 @@ protocol AgentPlugin: Sendable {
     /// Lowercased text that is never news, even after the agent quits (a resume hint),
     /// matched anywhere in a line.
     var boilerplate: [String] { get }
+    /// The lines under the input box as the app shows them, given the subagents the
+    /// transcript has running.
+    func footer(_ lines: [String], runningAgents: [BackgroundTask], now: Date) -> [String]
 
     /// How to follow the agent's conversation, or nil to show only its terminal.
     var transcripts: (any TranscriptSource)? { get }
@@ -67,6 +70,7 @@ extension AgentPlugin {
     }
     func suggestion(styled lines: [String]) -> String? { nil }
     func content(of lines: [String]) -> [String] { lines }
+    func footer(_ lines: [String], runningAgents: [BackgroundTask], now: Date) -> [String] { lines }
     /// Most menus take the choice's number; one without numbers is walked with the arrows.
     func keys(choosing option: AgentPrompt.Option, in prompt: AgentPrompt) -> [String] {
         if option.key.isEmpty || prompt.cursorInField { return prompt.arrowKeys(to: option) }

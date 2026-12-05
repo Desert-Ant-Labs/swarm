@@ -1,0 +1,74 @@
+import Foundation
+import Observation
+
+/// What an agent reports beside its transcript: usage, the account and slash commands, each
+/// read on its own clock, since each costs a round trip and changes at its own pace. Only the
+/// clocks run on the main actor; the plugin reads off it.
+@MainActor
+@Observable
+final class AgentExtrasReader {
+    private enum Timing {
+        static let usage: TimeInterval = 10
+        static let account: TimeInterval = 600
+        static let commands: TimeInterval = 60
+    }
+
+    private(set) var usage: SessionUsage?
+    private(set) var account: AgentAccount?
+    private(set) var slashCommands: [SlashCommand] = []
+
+    /// The latest plan limits per agent. Limits belong to the account, so a host without fresh
+    /// ones shows the latest read from any host.
+    private static var planLimits: [AgentKind: [SessionUsage.Limit]] = [:]
+
+    private let host: Host
+    private let project: String
+    private let agent: AgentKind
+    private let source: any TranscriptSource
+    @ObservationIgnored private var lastUsageRead = Date.distantPast
+    @ObservationIgnored private var lastAccountRead = Date.distantPast
+    @ObservationIgnored private var lastCommandsRead = Date.distantPast
+    @ObservationIgnored private var readingCommands = false
+
+    init(host: Host, project: String, agent: AgentKind, source: any TranscriptSource) {
+        self.host = host
+        self.project = project
+        self.agent = agent
+        self.source = source
+    }
+
+    /// Reads what's due: usage often, the account rarely, the commands the first time.
+    func readDue(conversationID: String?) async {
+        let now = Date.now
+        let usageDue = now.timeIntervalSince(lastUsageRead) > Timing.usage
+        let accountDue = now.timeIntervalSince(lastAccountRead) > Timing.account
+        if usageDue { lastUsageRead = now }
+        if accountDue { lastAccountRead = now }
+        async let commands: Void = lastCommandsRead == .distantPast ? readCommands(olderThan: 0) : ()
+        async let usage = usageDue ? readUsage(conversationID: conversationID) : nil
+        async let account = accountDue ? source.account(on: host) : nil
+        if let usage = await usage, usage != self.usage { self.usage = usage }
+        if let account = await account, account != self.account { self.account = account }
+        await commands
+    }
+
+    /// Rereads the slash commands at most once per `age` seconds, so new skills on the host show up.
+    func readCommands(olderThan age: TimeInterval = Timing.commands) async {
+        guard !readingCommands, Date.now.timeIntervalSince(lastCommandsRead) > age else { return }
+        readingCommands = true
+        defer { readingCommands = false }
+        lastCommandsRead = .now
+        let found = await source.commands(project: project, on: host)
+        if found != slashCommands { slashCommands = found }
+    }
+
+    private func readUsage(conversationID: String?) async -> SessionUsage? {
+        guard let conversationID, var found = await source.usage(conversation: conversationID, on: host) else { return nil }
+        if !found.limits.isEmpty {
+            Self.planLimits[agent] = found.limits
+        } else if !found.onAPIKey, let shared = Self.planLimits[agent] {
+            found = found.withLimits(shared)
+        }
+        return found
+    }
+}

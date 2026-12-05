@@ -119,6 +119,24 @@ struct ClaudePlugin: AgentPlugin {
 
     func suggestion(styled lines: [String]) -> String? { ClaudeScreen.suggestion(in: lines) }
 
+    /// Claude's terminal cuts each running subagent's line to the pane's width
+    /// ("general-purpose  Read… 39s"), so those lines come from the transcript instead, with
+    /// each subagent's whole description and how long it has run.
+    func footer(_ lines: [String], runningAgents: [BackgroundTask], now: Date) -> [String] {
+        let isAgentLine: (String) -> Bool = { $0.hasPrefix("◯ ") || $0.hasPrefix("○ ") || $0.hasPrefix("◉ ") }
+        guard !runningAgents.isEmpty, let first = lines.firstIndex(where: isAgentLine) else { return lines }
+        let agents = runningAgents.map { task -> String in
+            let time = task.startedAt.map {
+                Duration.seconds(now.timeIntervalSince($0))
+                    .formatted(.units(allowed: [.hours, .minutes, .seconds], width: .narrow, maximumUnitCount: 2))
+            }
+            return "◯ " + task.title + (time.map { "  " + $0 } ?? "")
+        }
+        var shown = lines.filter { !isAgentLine($0) }
+        shown.insert(contentsOf: agents, at: min(first, shown.count))
+        return shown
+    }
+
     /// The resume hint Claude Code prints as it quits.
     let boilerplate = ["claude --resume"]
 
