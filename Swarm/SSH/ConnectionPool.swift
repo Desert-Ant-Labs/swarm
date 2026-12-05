@@ -50,16 +50,6 @@ actor ConnectionPool {
         return command.parse(out)
     }
 
-    /// A shell line, for call sites not yet on `RemoteCommand`: a write's policy, retried only if unsent.
-    func run(_ line: String, on host: Host, timeout: Double = RemoteTimeout.standard) async throws -> String {
-        try await output(of: line, on: host, timeout: timeout, retry: .unsent)
-    }
-
-    /// A script, for call sites not yet on `RemoteCommand`, with the same policy as `run`.
-    func runScript(_ script: String, on host: Host, timeout: Double = RemoteTimeout.standard) async throws -> String {
-        try await output(of: RemoteBody.script(script).shellLine, on: host, timeout: timeout, retry: .unsent)
-    }
-
     /// Runs a line, and once more on a fresh connection when the policy allows: always when it
     /// never reached the host, and for a read also when the connection died under it.
     private func output(of line: String, on host: Host, timeout: Double, retry: RemoteRetry) async throws -> String {
@@ -143,11 +133,6 @@ actor ConnectionPool {
                 hold.release()
             }
         }
-    }
-
-    /// A script followed with no silence limit, for call sites not yet on `RemoteStream`.
-    func follow(_ script: String, on host: Host) async throws -> AsyncThrowingStream<ExecCommandOutput, Error> {
-        try await follow(RemoteStream(script: script), on: host)
     }
 
     /// A slot in the host's channel budget for a long-lived channel opened on its client, such as

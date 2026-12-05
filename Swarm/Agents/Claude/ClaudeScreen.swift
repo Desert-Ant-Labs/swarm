@@ -151,6 +151,9 @@ enum ClaudeScreen {
         for i in options.indices where options[i].label == "Type something."
             || (i == options.count - 2 && options.count >= 3 && options[i + 1].label == "Chat about this") {
             options[i].isFreeText = true
+            // The row shows its placeholder until something is typed, a checkbox in front on a multi-select.
+            let text = options[i].label.replacingOccurrences(of: #"^\[.\]\s*"#, with: "", options: .regularExpression)
+            options[i].typed = text == "Type something." || text == "Type something" ? nil : text
         }
         if lines.indices.contains(where: { i in
             i >= first && (
@@ -179,6 +182,7 @@ enum ClaudeScreen {
         guard marked || text.hasSuffix("?") else { return nil }
         var prompt = AgentPrompt(question: text, options: options, selected: selected)
         prompt.answers = answers
+        prompt.isMultiSelect = options.contains { $0.label.hasPrefix("[ ]") || $0.label.hasPrefix("[✔]") }
         prompt.needsEnter = lines != screen
         prompt.canGoBack = tabs.map(isPastFirst) ?? false
         prompt.inForm = tabs != nil

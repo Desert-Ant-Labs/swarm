@@ -12,10 +12,13 @@ extension SessionUsage {
         let limits: [Limit] = rates.compactMap { key, value in
             guard let v = value as? [String: Any], let p = (v["used_percentage"] as? NSNumber)?.intValue else { return nil }
             let reset = (v["resets_at"] as? NSNumber).map { Date(timeIntervalSince1970: $0.doubleValue) }
-            return Limit(key: key, percent: p, resetsAt: reset)
+            return Limit(key: key, percent: p, resetsAt: reset, label: Self.claudeWindowLabels[key])
         }.sorted { $0.key < $1.key }
         let replied = d["prompt_cache"] != nil
         self.init(model: model, effort: effort, contextPercent: contextPercent, limits: limits,
                   onAPIKey: replied && d["rate_limits"] == nil)
     }
+
+    /// Claude's plans cap some models apart from the weekly window.
+    private static let claudeWindowLabels = ["seven_day_opus": "Weekly · Opus", "seven_day_sonnet": "Weekly · Sonnet"]
 }

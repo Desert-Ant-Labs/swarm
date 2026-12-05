@@ -7,13 +7,21 @@ struct SessionUsage: Equatable {
         let key: String
         let percent: Int
         let resetsAt: Date?
+        /// The window's name as the usage popover shows it. The agent that reports a window of
+        /// its own, such as one per model, names it; the common windows name themselves.
+        let label: String
 
-        var label: String {
+        init(key: String, percent: Int, resetsAt: Date?, label: String? = nil) {
+            self.key = key
+            self.percent = percent
+            self.resetsAt = resetsAt
+            self.label = label ?? Self.label(of: key)
+        }
+
+        private static func label(of key: String) -> String {
             switch key {
             case "five_hour": "5-hour"
             case "seven_day": "Weekly"
-            case "seven_day_opus": "Weekly · Opus"
-            case "seven_day_sonnet": "Weekly · Sonnet"
             default: key.replacingOccurrences(of: "_", with: " ").capitalized
             }
         }
@@ -56,6 +64,16 @@ struct SessionUsage: Equatable {
         a.model == b.model && a.effort == b.effort && a.contextPercent == b.contextPercent && a.limits == b.limits
             && a.onAPIKey == b.onAPIKey
     }
+}
+
+/// What the usage line says when a session bills an API key instead of the agent's plan.
+struct APIKeyNote: Sendable {
+    /// The warning's tooltip.
+    let help: String
+    /// The warning read aloud.
+    let accessibilityLabel: String
+    /// The popover's explanation, with how to move back to the plan.
+    let detail: String
 }
 
 /// Who the agent is signed in as on a host.

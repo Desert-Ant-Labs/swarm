@@ -50,8 +50,10 @@ struct ScreenReader: Sendable {
 
     /// The screen now, or nil when the capture failed.
     func read() async -> ScreenState? {
-        guard let capture = try? await ConnectionPool.shared.run(Self.captureCommand(tmux), on: host) else { return nil }
-        return await read(capture)
+        let agent = self.agent
+        // A capture only reads the pane, so it may run again. The pool parses off the main actor.
+        let capture = RemoteCommand(.line(Self.captureCommand(tmux)), retry: .idempotent) { Self.state(of: $0, agent: agent) }
+        return try? await ConnectionPool.shared.run(capture, on: host)
     }
 
     /// A capture, from a read or the stream, read off the main actor: dozens of lines through the

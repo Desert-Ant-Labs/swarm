@@ -60,12 +60,38 @@ struct ClaudeTranscripts: TranscriptSource {
     /// A long message is pasted, and Claude Code records the paste wrapped in `<pasted_content>`.
     func textForMatching(_ text: String) -> String { Self.pastedTag.replacing(in: text, with: " ") }
 
-    private static let pastedTag = NSRegularExpression.fixed(#"</?pasted_content[^>]*>"#)
+    /// A paste shows as a folded block instead of its tags.
+    func segments(of text: String) -> [MessageSegment] { MessageSegment.parse(text, pasteTag: Self.pasteTag) }
+
+    private static let pasteTag = "pasted_content"
+    private static let pastedTag = NSRegularExpression.fixed("</?\(pasteTag)[^>]*>")
 
     /// A message sent while Claude asks a question is typed into the question's free-text row,
     /// so it arrives as the question's result.
     func message(inResult result: String, of call: ToolCall) -> String? {
         call.category == .question ? result : nil
+    }
+
+    /// AskUserQuestion's result reads `…answered: "question"="answer", "question"="answer". You can now…`.
+    func answers(inResult result: String, to questions: [ToolCall.Question]) -> [ToolCall.Question] {
+        var questions = questions
+        let texts = questions.map(\.text)
+        for i in questions.indices {
+            guard let start = result.range(of: "\"\(texts[i])\"=\"") else { continue }
+            let rest = result[start.upperBound...]
+            let ends = texts.indices.filter { $0 != i }.compactMap { rest.range(of: "\", \"\(texts[$0])\"=\"")?.lowerBound }
+                + [rest.range(of: "\". You can now")?.lowerBound, rest.range(of: "\"", options: .backwards)?.lowerBound].compactMap { $0 }
+            guard let end = ends.min() else { continue }
+            let answer = String(rest[..<end]).trimmingCharacters(in: .whitespacesAndNewlines)
+            if !answer.isEmpty { questions[i].answer = answer }
+        }
+        return questions
+    }
+
+    var apiKeyNote: APIKeyNote? {
+        APIKeyNote(help: "This session bills your Anthropic API key, not your Claude plan. Restart Claude in it to use the plan.",
+                   accessibilityLabel: "Billed to an API key, not your Claude plan",
+                   detail: "This session uses ANTHROPIC_API_KEY, not your Claude plan. Restart Claude in it (claude -c picks the conversation back up) to use the plan.")
     }
 
     /// The status line's last report for this conversation, with the host's latest plan
@@ -74,7 +100,12 @@ struct ClaudeTranscripts: TranscriptSource {
         guard conversation.range(of: "^[A-Za-z0-9-]+$", options: .regularExpression) != nil else { return nil }
         let dir = "\"$HOME\"/.cache/swarm/usage/"
         let cmd = "cat \(dir)\(shellQuoted(conversation + ".json")) 2>/dev/null; echo; echo @@; cat \(dir)limits.json 2>/dev/null; echo; echo @@; \(Self.keyUsableScript)"
-        guard let out = try? await ConnectionPool.shared.run(cmd, on: host, timeout: 8) else { return nil }
+        let read = RemoteCommand(.line(cmd), timeout: 8, retry: .idempotent, parse: Self.usage(fromStatus:))
+        return try? await ConnectionPool.shared.run(read, on: host)
+    }
+
+    /// The session's status report, the host's limits and whether a key is usable, split by `@@` lines.
+    static func usage(fromStatus out: String) -> SessionUsage? {
         let parts = out.components(separatedBy: "\n@@\n")
         guard var own = parts.first.flatMap({ SessionUsage(claudeStatus: Data($0.utf8)) }) else { return nil }
         let keyUsable = parts.count > 2 ? parts[2].trimmingCharacters(in: .whitespacesAndNewlines) != "0" : true
@@ -121,14 +152,16 @@ struct ClaudeTranscripts: TranscriptSource {
         }
         """#
         let cmd = "perl -e \(shellQuoted(script)) \(shellQuoted(path)) 2>/dev/null"
-        guard let out = try? await ConnectionPool.shared.run(cmd, on: host, timeout: 20) else { return [] }
-        return out.split(separator: "\n").compactMap { line in
-            let f = line.split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
-            guard f.count >= 6, !f[0].isEmpty else { return nil }
-            return (f[0], BackgroundTask.Update(kind: BackgroundTask.kind(named: f[1]), title: f[3].isEmpty ? nil : f[3],
-                                                status: BackgroundTask.status(named: f[2]), outputFile: f[4].isEmpty ? nil : f[4],
-                                                at: HostScan.isoDate(f[5])))
+        let read = RemoteCommand(.line(cmd), retry: .idempotent) { out in
+            out.split(separator: "\n").compactMap { line -> (id: String, update: BackgroundTask.Update)? in
+                let f = line.split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
+                guard f.count >= 6, !f[0].isEmpty else { return nil }
+                return (f[0], BackgroundTask.Update(kind: BackgroundTask.kind(named: f[1]), title: f[3].isEmpty ? nil : f[3],
+                                                    status: BackgroundTask.status(named: f[2]), outputFile: f[4].isEmpty ? nil : f[4],
+                                                    at: HostScan.isoDate(f[5])))
+            }
         }
+        return (try? await ConnectionPool.shared.run(read, on: host)) ?? []
     }
 
     var modeKey: String? { "BTab" }
@@ -144,15 +177,17 @@ struct ClaudeTranscripts: TranscriptSource {
     /// module so hosts need no python or jq.
     func account(on host: Host) async -> AgentAccount? {
         let script = #"perl -MJSON::PP -0777 -e '$a = (decode_json(<>)->{oauthAccount}) // {}; print join("\n", map { $a->{$_} // "" } qw(emailAddress planDisplayName organizationName))' "$HOME/.claude.json" 2>/dev/null"#
-        guard let out = try? await ConnectionPool.shared.run(script, on: host, timeout: 8) else { return nil }
-        let f = out.components(separatedBy: "\n")
-        func at(_ i: Int) -> String? {
-            guard f.indices.contains(i) else { return nil }
-            let v = f[i].trimmingCharacters(in: .whitespacesAndNewlines)
-            return v.isEmpty ? nil : v
+        let read = RemoteCommand(.line(script), timeout: 8, retry: .idempotent) { out -> AgentAccount? in
+            let f = out.components(separatedBy: "\n")
+            func at(_ i: Int) -> String? {
+                guard f.indices.contains(i) else { return nil }
+                let v = f[i].trimmingCharacters(in: .whitespacesAndNewlines)
+                return v.isEmpty ? nil : v
+            }
+            guard let email = at(0) else { return nil }
+            return AgentAccount(email: email, plan: at(1).map { "Claude \($0)" }, organization: at(2))
         }
-        guard let email = at(0) else { return nil }
-        return AgentAccount(email: email, plan: at(1).map { "Claude \($0)" }, organization: at(2))
+        return try? await ConnectionPool.shared.run(read, on: host)
     }
 
     /// Slash commands from ~/.claude/swarm/commands.tsv, user and project commands and
@@ -183,7 +218,7 @@ struct ClaudeTranscripts: TranscriptSource {
         done
         true
         """#
-        guard let out = try? await ConnectionPool.shared.runScript(script, on: host, timeout: 10) else { return [] }
-        return SlashCommand.parse(out)
+        let read = RemoteCommand(.script(script), timeout: 10, retry: .idempotent, parse: SlashCommand.parse)
+        return (try? await ConnectionPool.shared.run(read, on: host)) ?? []
     }
 }

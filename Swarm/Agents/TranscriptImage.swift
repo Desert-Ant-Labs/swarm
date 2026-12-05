@@ -46,17 +46,68 @@ enum TranscriptImage {
         }
     }
 
+    // MARK: - Fetching
+
+    /// The stand-in replaced a base64 run between `"data":"` or `;base64,` and a closing quote.
+    /// Both openings are this long, so the bytes around a run tell whether it's still there.
+    private static let openingLength = 8
+    private static let openings: Set<String> = [#""data":""#, ";base64,"]
+    private static let base64Alphabet = Set("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=".utf8)
+
+    /// What a fetch around a stand-in's bytes reads, opening and closing quote included.
+    static func window(of ref: Ref) -> (offset: UInt64, length: Int)? {
+        guard ref.offset >= UInt64(openingLength), ref.length > 0 else { return nil }
+        return (ref.offset - UInt64(openingLength), openingLength + ref.length + 1)
+    }
+
+    /// The base64 a stand-in points at, from what `window(of:)` read, or nil when those bytes
+    /// are something else now. A transcript rewritten in place, as Claude does when it compacts
+    /// a conversation, moves every image, and the old offset then lands in other text.
+    static func payload(in read: String, length: Int) -> String? {
+        let bytes = Array(read.utf8)
+        guard bytes.count == openingLength + length + 1, bytes.last == UInt8(ascii: "\""),
+              openings.contains(String(decoding: bytes.prefix(openingLength), as: UTF8.self)) else { return nil }
+        let run = bytes.dropFirst(openingLength).dropLast()
+        guard run.allSatisfy(base64Alphabet.contains) else { return nil }
+        return String(decoding: run, as: UTF8.self)
+    }
+
+    /// A reference whose bytes no longer matched its file, found as its image was fetched.
+    struct StaleReference: Sendable, Equatable {
+        let host: String
+        let path: String
+    }
+
+    private static let staleNotice = Notification.Name("TranscriptImage.stale")
+
+    /// References found stale from now on, for the reader of that transcript to read it again.
+    static func staleReferences() -> AsyncStream<StaleReference> {
+        AsyncStream { continuation in
+            let observer = NotificationCenter.default.addObserver(forName: staleNotice, object: nil, queue: nil) { note in
+                if let stale = note.object as? StaleReference { continuation.yield(stale) }
+            }
+            continuation.onTermination = { _ in NotificationCenter.default.removeObserver(observer) }
+        }
+    }
+
     private static let cache = NSCache<NSString, NSData>()
 
-    /// Real image bytes for `data`: as they are, or fetched from the host for a stand-in.
+    /// Real image bytes for `data`: as they are, or fetched from the host for a stand-in. Nil
+    /// when the host didn't answer, or the reference went stale, which it reports so the
+    /// thread is read again with fresh ones.
     static func resolve(_ data: Data, host: Host?) async -> Data? {
         guard let ref = ref(in: data) else { return data }
         guard let path = ref.path, let host else { return nil }
-        let key = "\(host.name):\(path):\(ref.offset)" as NSString
+        let key = "\(host.name):\(path):\(ref.offset):\(ref.length)" as NSString
         if let hit = cache.object(forKey: key) { return hit as Data }
-        guard let base64 = try? await TranscriptFile.bytes(in: path, at: ref.offset, length: ref.length, on: host) else { return nil }
-        let bytes = await Task.detached { Data(base64Encoded: base64) }.value
-        if let bytes { cache.setObject(bytes as NSData, forKey: key) }
+        guard let window = window(of: ref),
+              let read = try? await TranscriptFile.bytes(in: path, at: window.offset, length: window.length, on: host) else { return nil }
+        let bytes = await Task.detached { payload(in: read, length: ref.length).flatMap { Data(base64Encoded: $0) } }.value
+        guard let bytes else {
+            NotificationCenter.default.post(name: staleNotice, object: StaleReference(host: host.name, path: path))
+            return nil
+        }
+        cache.setObject(bytes as NSData, forKey: key)
         return bytes
     }
 }

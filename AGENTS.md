@@ -16,7 +16,7 @@ Swarm is a SwiftUI app for iPhone, iPad, and Mac that shows the tmux sessions on
 One tmux server on each machine runs every agent there, so a wrong command stops every session on that machine.
 
 - Never run `tmux refresh-client`, and never kill or restart a tmux server.
-- Send every remote command through `ConnectionPool` with values quoted by `shellQuoted`, or as a script through `runScript`. Never build a shell command from unquoted input.
+- Send every remote command through `ConnectionPool` as a `RemoteCommand` that declares its timeout and retry: `.idempotent` only for reads, `.unsent` for anything that types into a pane, writes a file or changes state. Quote values with `shellQuoted`, or send a `.script`. Never build a shell command from unquoted input.
 - Read-only checks on a machine (`tmux capture-pane`, `ls`, `cat`) are fine. Anything that writes on a machine needs a reason in the change.
 
 ## The user's running app

@@ -27,11 +27,11 @@ enum Machine: String {
 
     /// Asks the host what it is: the Mac model name, or Linux's board and systemd chassis. Nil when it doesn't answer.
     static func detect(on host: Host) async -> Machine? {
-        let cmd = """
+        try? await ConnectionPool.shared.run(detection, on: host)
+    }
+
+    private static let detection = RemoteCommand(.line("""
         if [ "$(uname)" = Darwin ]; then system_profiler SPHardwareDataType 2>/dev/null | awk -F': ' '/Model Name/{print $2; exit}'; \
         else tr -d '\\0' 2>/dev/null < /proc/device-tree/model; echo; hostnamectl chassis 2>/dev/null; fi; true
-        """
-        guard let out = try? await ConnectionPool.shared.run(cmd, on: host, timeout: 15) else { return nil }
-        return Machine(describing: out)
-    }
+        """), retry: .idempotent) { Machine(describing: $0) }
 }

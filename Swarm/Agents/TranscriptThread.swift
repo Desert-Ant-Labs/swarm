@@ -186,9 +186,10 @@ struct TranscriptThread: Sendable {
     }
 
     private func attach(_ result: String, isError: Bool, to call: inout ToolCall) {
-        call.result = String(result.prefix(Limits.toolResultCharacters))
+        let kept = String(result.prefix(Limits.toolResultCharacters))
+        call.result = kept
         call.isError = isError
-        call.readAnswers()
+        if !call.questions.isEmpty { call.questions = source.answers(inResult: kept, to: call.questions) }
     }
 
     private mutating func replace(_ index: Int, with kind: ChatItem.Kind) {

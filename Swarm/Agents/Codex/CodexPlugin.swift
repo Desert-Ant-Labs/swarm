@@ -129,7 +129,12 @@ struct CodexTranscripts: TranscriptSource {
         tail -c 400000 "$f" | grep '"type":"token_count"' | tail -n 1; echo @@
         tail -c 400000 "$f" | grep '"type":"turn_context"' | tail -n 1
         """
-        guard let out = try? await ConnectionPool.shared.run(cmd, on: host, timeout: 8) else { return nil }
+        let read = RemoteCommand(.script(cmd), timeout: 8, retry: .idempotent, parse: Self.usage(fromRollout:))
+        return try? await ConnectionPool.shared.run(read, on: host)
+    }
+
+    /// The rollout's last token count and turn context, split by an `@@` line.
+    static func usage(fromRollout out: String) -> SessionUsage? {
         let parts = out.components(separatedBy: "@@")
         func json(_ i: Int) -> [String: Any]? {
             guard parts.indices.contains(i) else { return nil }

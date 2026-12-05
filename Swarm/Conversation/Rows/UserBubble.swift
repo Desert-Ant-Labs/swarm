@@ -5,6 +5,8 @@ struct UserBubble: View {
     let text: String
     var images: [Data] = []
     var host: Host? = nil
+    /// Splits the words into typed text and pasted blocks, the way the agent records pastes.
+    var segments: (String) -> [MessageSegment] = { MessageSegment.parse($0) }
 
     var body: some View {
         let paths = MediaItem.paths(in: text)
@@ -15,7 +17,7 @@ struct UserBubble: View {
                 ImageStrip(items: media, direction: .sent, host: host)
             }
             if !words.isEmpty {
-                MessageBody(text: words, host: host)
+                MessageBody(segments: segments(words))
                     .padding(.horizontal, ChatStyle.space(Space.m) + ChatStyle.space(Space.xxs))
                     .padding(.vertical, ChatStyle.space(Space.sm))
                     .background(Theme.surface, in: .rounded(ChatStyle.bubbleRadius - ChatStyle.space(Space.xs)))

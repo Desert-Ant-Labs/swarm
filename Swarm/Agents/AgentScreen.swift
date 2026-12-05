@@ -65,16 +65,12 @@ struct AgentPrompt: Hashable, Codable, Sendable {
         var key: String
         var label: String
         var detail: String?
-        /// Claude's "Type something." row: a text field, so its number only moves there.
+        /// A text field among the choices, so its number only moves there.
         var isFreeText = false
+        /// What's typed in the text field so far, when anything is, as the plugin reads it.
+        var typed: String?
         /// Ticked as the one in use, such as the model in /model's menu.
         var isCurrent = false
-        /// What's typed in it so far, when anything is, without a multi-select row's checkbox.
-        var typed: String? {
-            guard isFreeText else { return nil }
-            let text = label.replacingOccurrences(of: #"^\[.\]\s*"#, with: "", options: .regularExpression)
-            return text == "Type something." || text == "Type something" ? nil : text
-        }
     }
     var question: String
     var options: [Option]
@@ -104,12 +100,12 @@ struct AgentPrompt: Hashable, Codable, Sendable {
         options.first { $0.key == option.key && ($0.label == option.label || $0.isFreeText && option.isFreeText) }
     }
 
-    /// Claude's review before several answers go out, whose first choice submits them.
+    /// The review before several answers go out, where the plugin's submit choice sends them.
     var isReview: Bool { !answers.isEmpty }
 
     /// Checkboxes, one ticked per number key without moving the cursor, the free-text row
-    /// ticked by typing in it.
-    var isMultiSelect: Bool { options.contains { $0.label.hasPrefix("[ ]") || $0.label.hasPrefix("[✔]") } }
+    /// ticked by typing in it. Set by the plugin that reads them.
+    var isMultiSelect = false
 
     /// Whether the cursor is in the free-text row, where number keys type instead of choose.
     var cursorInField: Bool { selected.map { options.indices.contains($0) && options[$0].isFreeText } ?? false }
@@ -127,7 +123,9 @@ struct AgentPrompt: Hashable, Codable, Sendable {
 enum ScreenText {
     private static let chrome = CharacterSet(charactersIn: "─━│┃╭╮╰╯┌┐└┘├┤┬┴┼═║╔╗╚╝▔▁ \t")
 
-    /// A line that's only borders, rules or a prompt.
+    /// A line that's only borders, rules or a prompt. The footer markers stay here rather than in
+    /// a plugin: agents share them (Codex shows "? for shortcuts" too), and `lastProse`, the
+    /// reader for any agent without its own, needs them.
     static func isChrome(_ s: String) -> Bool {
         if s.isEmpty { return true }
         if s.unicodeScalars.allSatisfy({ chrome.contains($0) }) { return true }

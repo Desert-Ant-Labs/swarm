@@ -65,9 +65,13 @@ struct TmuxCommand {
         RemoteCommand(.line("\(homebrewPATH) \(tmux)rename-session -t \(shellQuoted("=" + sessionName)) \(shellQuoted(newName)) 2>&1"), retry: .unsent)
     }
 
-    /// The pane's current working directory.
-    var currentPath: String {
-        "\(homebrewPATH) \(tmux)display-message -p -t \(shellQuoted(target)) '#{pane_current_path}'"
+    /// The pane's current working directory, nil when tmux printed none.
+    var currentPath: RemoteCommand<String?> {
+        RemoteCommand(.line("\(homebrewPATH) \(tmux)display-message -p -t \(shellQuoted(target)) '#{pane_current_path}'"),
+                      retry: .idempotent) { out in
+            let path = out.trimmingCharacters(in: .whitespacesAndNewlines)
+            return path.isEmpty ? nil : path
+        }
     }
 
     /// Attaches a terminal for as long as it's open, so plain tmux, never `tmuxWithTimeout`.

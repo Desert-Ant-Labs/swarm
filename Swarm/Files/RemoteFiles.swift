@@ -184,8 +184,7 @@ enum RemoteFiles {
         #if DEBUG
         if DemoMode.isOn { return session.path }
         #endif
-        let out = (try? await ConnectionPool.shared.run(TmuxCommand(session).currentPath, on: host))?.trimmingCharacters(in: .whitespacesAndNewlines)
-        return (out?.isEmpty == false ? out : nil) ?? session.path
+        return (try? await ConnectionPool.shared.run(TmuxCommand(session).currentPath, on: host)) ?? session.path
     }
 
     /// Finds a path from an agent's message on the host: as written, else relative to
@@ -201,10 +200,13 @@ enum RemoteFiles {
                 + "-o -path \(shellQuoted("*/" + clean)) -print 2>/dev/null | head -n 1); "
                 + "[ -n \"$f\" ] && { [ -d \"$f\" ] && echo \"D $f\" || echo \"F $f\"; }"
         }
-        guard let out = try? await ConnectionPool.shared.run(script, on: host, timeout: 8) else { return nil }
-        guard let line = out.split(separator: "\n").last(where: { $0.hasPrefix("D ") || $0.hasPrefix("F ") }) else { return nil }
-        return (String(line.dropFirst(2)), line.hasPrefix("D "))
+        let find = RemoteCommand(.line(script), timeout: 8, retry: .idempotent) { out -> (path: String, isDirectory: Bool)? in
+            guard let line = out.split(separator: "\n").last(where: { $0.hasPrefix("D ") || $0.hasPrefix("F ") }) else { return nil }
+            return (String(line.dropFirst(2)), line.hasPrefix("D "))
+        }
+        return try? await ConnectionPool.shared.run(find, on: host)
     }
+
     /// Files under `folder` whose name contains `query`, ignoring case, as paths. Ripgrep lists
     /// them where the host has it, which skips what .gitignore does; otherwise find, without the usual build folders.
     static func search(_ query: String, under folder: String, on host: Host, limit: Int = 300) async throws -> [String] {
@@ -213,9 +215,11 @@ enum RemoteFiles {
             + "else find . \\( -name node_modules -o -name .git -o -name .build -o -name DerivedData -o -name Pods \\) -prune "
             + "-o -type f -print 2>/dev/null | sed 's|^\\./||'; fi; } "
             + "| awk -F/ -v q=\(shellQuoted(query.lowercased())) 'index(tolower($NF), q)' | head -n \(limit)"
-        let out = try await ConnectionPool.shared.run(script, on: host, timeout: 20)
         let base = folder.hasSuffix("/") ? folder : folder + "/"
-        return out.split(separator: "\n").map { base + $0 }
+        let find = RemoteCommand(.line(script), timeout: 20, retry: .idempotent) { out in
+            out.split(separator: "\n").map { base + $0 }
+        }
+        return try await ConnectionPool.shared.run(find, on: host)
     }
 
     /// A file whose contents match a search: the first matching line, trimmed.
@@ -233,17 +237,19 @@ enum RemoteFiles {
             + "if command -v rg >/dev/null 2>&1; then rg -i -F -m 1 -n --null --no-heading --hidden -g '!.git' --max-columns 300 -- \(q) . 2>/dev/null; "
             + "else grep -rIin -F -m 1 --null --exclude-dir=node_modules --exclude-dir=.git --exclude-dir=.build "
             + "--exclude-dir=DerivedData --exclude-dir=Pods -- \(q) . 2>/dev/null; fi | head -n \(limit)"
-        let out = try await ConnectionPool.shared.run(script, on: host, timeout: 25)
         let base = folder.hasSuffix("/") ? folder : folder + "/"
-        return out.split(separator: "\n").compactMap { row -> ContentHit? in
-            guard let nul = row.firstIndex(of: "\u{0}") else { return nil }
-            var file = String(row[..<nul])
-            if file.hasPrefix("./") { file.removeFirst(2) }
-            let rest = row[row.index(after: nul)...]
-            guard let colon = rest.firstIndex(of: ":"), let line = Int(rest[..<colon]) else { return nil }
-            let text = rest[rest.index(after: colon)...].trimmingCharacters(in: .whitespaces)
-            return ContentHit(path: base + file, line: line, text: String(text.prefix(200)))
+        let find = RemoteCommand(.line(script), timeout: 25, retry: .idempotent) { out in
+            out.split(separator: "\n").compactMap { row -> ContentHit? in
+                guard let nul = row.firstIndex(of: "\u{0}") else { return nil }
+                var file = String(row[..<nul])
+                if file.hasPrefix("./") { file.removeFirst(2) }
+                let rest = row[row.index(after: nul)...]
+                guard let colon = rest.firstIndex(of: ":"), let line = Int(rest[..<colon]) else { return nil }
+                let text = rest[rest.index(after: colon)...].trimmingCharacters(in: .whitespaces)
+                return ContentHit(path: base + file, line: line, text: String(text.prefix(200)))
+            }
         }
+        return try await ConnectionPool.shared.run(find, on: host)
     }
 
     /// Whether the folder exists on the host; nil when the host didn't answer.
@@ -252,18 +258,21 @@ enum RemoteFiles {
         if DemoMode.isOn { return true }
         #endif
         let script = "[ -d \(shellPath(path)) ] && echo @yes || echo @no"
-        guard let out = try? await ConnectionPool.shared.run(script, on: host, timeout: 8) else { return nil }
-        if out.contains("@yes") { return true }
-        return out.contains("@no") ? false : nil
+        let check = RemoteCommand(.line(script), timeout: 8, retry: .idempotent) { out -> Bool? in
+            out.contains("@yes") ? true : out.contains("@no") ? false : nil
+        }
+        return try? await ConnectionPool.shared.run(check, on: host)
     }
 
     /// The deepest existing folder along the path.
     static func nearestFolder(of path: String, on host: Host) async -> String? {
         let script = "p=\(shellPath(path)); while [ ! -d \"$p\" ] && [ \"$p\" != / ] && [ -n \"$p\" ]; do p=$(dirname \"$p\"); done; echo \"@dir:$p\""
-        guard let out = try? await ConnectionPool.shared.run(script, on: host, timeout: 8),
-              let line = out.split(separator: "\n").last(where: { $0.hasPrefix("@dir:") }) else { return nil }
-        let dir = String(line.dropFirst(5))
-        return dir.isEmpty ? nil : dir
+        let find = RemoteCommand(.line(script), timeout: 8, retry: .idempotent) { out -> String? in
+            guard let line = out.split(separator: "\n").last(where: { $0.hasPrefix("@dir:") }) else { return nil }
+            let dir = String(line.dropFirst(5))
+            return dir.isEmpty ? nil : dir
+        }
+        return try? await ConnectionPool.shared.run(find, on: host)
     }
 
     /// SFTP status codes as readable sentences.

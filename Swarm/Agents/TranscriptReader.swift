@@ -16,6 +16,8 @@ actor TranscriptReader {
         /// How long after a command a newer transcript beside the current one counts as this
         /// session's new conversation.
         static let newConversationWindow: TimeInterval = 30
+        /// The least time between two reads started by stale image references.
+        static let staleRereadInterval: TimeInterval = 30
     }
 
     private enum Limits {
@@ -53,6 +55,7 @@ actor TranscriptReader {
     /// Streams that ended or failed before bringing anything, in a row.
     private var streamFailures = 0
     private var lastStreamFailure = Date.distantPast
+    private var lastStaleReread = Date.distantPast
 
     init(host: Host, session: TmuxSession, source: any TranscriptSource) {
         self.host = host
@@ -113,6 +116,13 @@ actor TranscriptReader {
         continuation.yield(.status(status))
         if path != nil { continuation.yield(.located(conversationID: conversationID, pane: pane)) }
         if offset > 0 { send(TranscriptNews(), as: .reread) }
+        let hostName = host.name
+        let watch = Task { [weak self] in
+            for await stale in TranscriptImage.staleReferences() where stale.host == hostName {
+                await self?.reread(staleImageIn: stale.path)
+            }
+        }
+        defer { watch.cancel() }
         while !Task.isCancelled {
             // Once the transcript is found and read, one stream brings what's new; polling takes
             // over while the stream is down.
@@ -153,6 +163,7 @@ actor TranscriptReader {
     /// connection dropped, the file shrank or moved, or the view went.
     private func stream(_ path: String) async {
         var received = false
+        let started = generation
         do {
             let command = TranscriptStream.command(following: path, from: offset, screenCommand: ScreenReader.captureCommand(TmuxCommand(session, pane: pane)))
             let chunks = try await ConnectionPool.shared.follow(command, on: host)
@@ -161,6 +172,9 @@ actor TranscriptReader {
             loop: for try await chunk in chunks {
                 guard case .stdout(let bytes) = chunk else { continue }
                 frames.append(bytes.readableBytesView)
+                // Started over meanwhile, such as for a stale image: the stream follows from
+                // where reading stood before, so a poll reads the window again.
+                guard generation == started else { break }
                 while let frame = frames.next() {
                     received = true
                     streamFailures = 0
@@ -203,8 +217,8 @@ actor TranscriptReader {
 
     // MARK: - Locating
 
-    /// Finds the transcript, and a newer one a command just started. The script prints the
-    /// conversation id, the pane, the transcript, and the newer transcript if any.
+    /// Finds the transcript, and a newer one a command just started. The script only reads, so
+    /// it may run again.
     private func locate() async throws {
         defer {
             if let sent = commandSentAt, Date.now.timeIntervalSince(sent) > Timing.newConversationWindow { commandSentAt = nil }
@@ -213,24 +227,20 @@ actor TranscriptReader {
         if let sent = commandSentAt, let path, let newer = source.newerScript(than: path, since: sent) {
             script += "\n" + newer
         }
-        let out = try await ConnectionPool.shared.runScript(script, on: host)
+        let command = RemoteCommand(.script(script), retry: .idempotent, parse: TranscriptLocation.init(locateOutput:))
+        let location = try await ConnectionPool.shared.run(command, on: host)
         lastLocate = .now
-        let lines = out.split(separator: "\n", omittingEmptySubsequences: false).map {
-            $0.trimmingCharacters(in: .whitespaces)
-        }
-        guard lines.count >= 3, lines[2].hasPrefix("/") else { return }
-        let conversationID = lines[0].isEmpty ? nil : lines[0]
-        let pane = lines[1].isEmpty ? nil : lines[1]
-        let found = lines.count >= 4 && lines[3].hasPrefix("/") ? lines[3] : lines[2]
+        guard let location else { return }
+        let found = location.path
         let isNew = found != path
         if isNew, let path {
-            Logger.conversation.notice("\(self.session.id, privacy: .public): transcript \(path, privacy: .public) became \(found, privacy: .public), id \(lines[0], privacy: .public)")
+            Logger.conversation.notice("\(self.session.id, privacy: .public): transcript \(path, privacy: .public) became \(found, privacy: .public), id \(location.conversationID ?? "", privacy: .public)")
             startOver(newTranscript: true)
         }
-        if isNew || conversationID != self.conversationID || pane != self.pane {
-            self.conversationID = conversationID
-            self.pane = pane
-            output?.yield(.located(conversationID: conversationID, pane: pane))
+        if isNew || location.conversationID != conversationID || location.pane != pane {
+            conversationID = location.conversationID
+            pane = location.pane
+            output?.yield(.located(conversationID: location.conversationID, pane: location.pane))
         }
         guard isNew else { return }
         path = found
@@ -243,6 +253,16 @@ actor TranscriptReader {
         guard path == file, !found.isEmpty else { return }
         thread.merge(found)
         send(TranscriptNews(), as: .reread)
+    }
+
+    /// An image's reference no longer matched the file: it was rewritten in place without
+    /// shrinking below what was read, so nothing else noticed. Reads the window again for fresh
+    /// references. At most once a while, so a reference that can never match can't loop.
+    private func reread(staleImageIn file: String) {
+        guard file == path, Date.now.timeIntervalSince(lastStaleReread) > Timing.staleRereadInterval else { return }
+        lastStaleReread = .now
+        Logger.conversation.notice("\(self.session.id, privacy: .public): an image reference went stale, reading again")
+        startOver(newTranscript: false)
     }
 
     /// Drops what was read: the file shrank (rewritten or compacted), or a new one took its place.
@@ -305,6 +325,26 @@ actor TranscriptReader {
         guard new != status else { return }
         status = new
         output?.yield(.status(new))
+    }
+}
+
+/// Where a source's locate script found the transcript. The script prints the conversation id,
+/// the pane, the transcript, and a newer transcript a command just started, if any.
+struct TranscriptLocation: Equatable, Sendable {
+    let conversationID: String?
+    let pane: String?
+    /// The newer transcript when there is one, else the one found.
+    let path: String
+
+    /// Nil when the script found no transcript, which is a new conversation.
+    init?(locateOutput out: String) {
+        let lines = out.split(separator: "\n", omittingEmptySubsequences: false).map {
+            $0.trimmingCharacters(in: .whitespaces)
+        }
+        guard lines.count >= 3, lines[2].hasPrefix("/") else { return nil }
+        conversationID = lines[0].isEmpty ? nil : lines[0]
+        pane = lines[1].isEmpty ? nil : lines[1]
+        path = lines.count >= 4 && lines[3].hasPrefix("/") ? lines[3] : lines[2]
     }
 }
 

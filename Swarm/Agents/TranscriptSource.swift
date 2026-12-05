@@ -36,11 +36,17 @@ protocol TranscriptSource: Sendable {
     /// A sent message as the transcript may record it, without the agent's own wrapping, for
     /// telling when a message sent from the app arrived.
     func textForMatching(_ text: String) -> String
+    /// One of your messages as the transcript recorded it, split into typed words and pasted blocks.
+    func segments(of text: String) -> [MessageSegment]
     /// The message a tool's result carries when the agent records a message typed while the
     /// tool waited as the tool's result; nil when this result isn't one.
     func message(inResult result: String, of call: ToolCall) -> String?
+    /// A question tool's questions with the answers its result records filled in.
+    func answers(inResult result: String, to questions: [ToolCall.Question]) -> [ToolCall.Question]
 
     func usage(conversation: String, on host: Host) async -> SessionUsage?
+    /// What to tell the user when `usage` reports billing to an API key.
+    var apiKeyNote: APIKeyNote? { get }
     /// Every background task in the whole transcript, oldest news first, for the ones
     /// started before the part read.
     func backgroundTasks(in path: String, on host: Host) async -> [(id: String, update: BackgroundTask.Update)]
@@ -68,8 +74,11 @@ extension TranscriptSource {
     var nextModelKey: String? { nil }
     func recallQueue(length: Int) -> (keys: [String], erase: Int)? { nil }
     func textForMatching(_ text: String) -> String { text }
+    func segments(of text: String) -> [MessageSegment] { MessageSegment.parse(text) }
     func message(inResult result: String, of call: ToolCall) -> String? { nil }
+    func answers(inResult result: String, to questions: [ToolCall.Question]) -> [ToolCall.Question] { questions }
     func usage(conversation: String, on host: Host) async -> SessionUsage? { nil }
+    var apiKeyNote: APIKeyNote? { nil }
     func backgroundTasks(in path: String, on host: Host) async -> [(id: String, update: BackgroundTask.Update)] { [] }
     func account(on host: Host) async -> AgentAccount? { nil }
     func commands(project: String, on host: Host) async -> [SlashCommand] { [] }

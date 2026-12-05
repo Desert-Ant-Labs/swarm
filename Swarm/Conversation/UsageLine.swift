@@ -5,16 +5,18 @@ import SwiftUI
 struct UsageLine: View {
     let usage: SessionUsage
     var account: AgentAccount? = nil
+    /// The agent's words for billing an API key, shown while `usage` says it does.
+    var apiKeyNote: APIKeyNote? = nil
     @State private var showing = false
 
     var body: some View {
         HStack(spacing: Space.s) {
-            if usage.onAPIKey {
+            if usage.onAPIKey, let apiKeyNote {
                 Label("API key", systemImage: "exclamationmark.triangle.fill")
                     .labelStyle(.titleAndIcon)
                     .foregroundStyle(Theme.attention)
-                    .help("This session bills your Anthropic API key, not your Claude plan. Restart Claude in it to use the plan.")
-                    .accessibilityLabel("Billed to an API key, not your Claude plan")
+                    .help(apiKeyNote.help)
+                    .accessibilityLabel(apiKeyNote.accessibilityLabel)
             }
             Button { showing = true } label: {
                 UsageRing(percent: usage.tightest?.percent ?? usage.contextPercent ?? 0)
@@ -25,7 +27,7 @@ struct UsageLine: View {
             .buttonStyle(.plain)
             .accessibilityLabel("Usage")
             .popover(isPresented: $showing) {
-                UsageDetail(usage: usage, account: account)
+                UsageDetail(usage: usage, account: account, apiKeyNote: apiKeyNote)
                     .presentationCompactAdaptation(.popover)
             }
         }
@@ -54,14 +56,15 @@ struct UsageRing: View {
 private struct UsageDetail: View {
     let usage: SessionUsage
     let account: AgentAccount?
+    let apiKeyNote: APIKeyNote?
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.m) {
-            if usage.onAPIKey {
+            if usage.onAPIKey, let apiKeyNote {
                 Label {
                     VStack(alignment: .leading, spacing: Space.xxs) {
                         Text("Billed to an API key").font(.subheadline.weight(.semibold))
-                        Text("This session uses ANTHROPIC_API_KEY, not your Claude plan. Restart Claude in it (claude -c picks the conversation back up) to use the plan.")
+                        Text(apiKeyNote.detail)
                             .font(.footnote).foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }

@@ -35,7 +35,7 @@ struct ConversationComposerBar: View {
                             .fixedSize()
                     }
                     if let usage = conversation.usage {
-                        UsageLine(usage: usage, account: conversation.account)
+                        UsageLine(usage: usage, account: conversation.account, apiKeyNote: conversation.apiKeyNote)
                             .fixedSize()
                     }
                 }

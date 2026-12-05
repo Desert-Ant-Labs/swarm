@@ -15,7 +15,7 @@ struct QueuedMessageRow: View {
 
     var body: some View {
         VStack(alignment: .trailing, spacing: ChatStyle.space(Space.xs)) {
-            UserBubble(text: message.text, host: conversation.host)
+            UserBubble(text: message.text, host: conversation.host, segments: conversation.segments)
                 .environment(\.textSelectable, false)
                 .environment(\.imagesUseMessageMenu, true)
                 .opacity(waits && !conversation.sendingQueued ? 0.55 : 1)

@@ -30,8 +30,8 @@ enum TranscriptStream {
     """#
 
     /// The command that follows `path` from `offset`, running `screenCommand` for the screen.
-    static func command(following path: String, from offset: UInt64, screenCommand: String) -> String {
-        "exec perl -e \(shellQuoted(script)) \(shellQuoted(path)) \(offset) \(shellQuoted(screenCommand))"
+    static func command(following path: String, from offset: UInt64, screenCommand: String) -> RemoteStream {
+        RemoteStream(script: "exec perl -e \(shellQuoted(script)) \(shellQuoted(path)) \(offset) \(shellQuoted(screenCommand))")
     }
 
     enum Frame: Equatable {

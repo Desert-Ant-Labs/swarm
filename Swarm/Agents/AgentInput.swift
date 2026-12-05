@@ -204,7 +204,7 @@ final class AgentInput {
         for _ in 0..<8 {
             guard let prompt = shown.prompt, prompt.inForm else { return }
             if prompt.isReview {
-                if let submit = prompt.options.first(where: { $0.label == "Submit answers" }) { await choose(submit) }
+                if let submit = agent.submitChoice(inReview: prompt) { await choose(submit) }
                 return
             }
             guard await runKeys({ try await $0.press("Tab") }) else { return }

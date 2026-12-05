@@ -85,11 +85,15 @@ final class Conversation: ScreenShowing {
     var effortName: String? { usage?.effort ?? screenEffort }
     var usage: SessionUsage? { extras.usage }
     var account: AgentAccount? { extras.account }
+    var apiKeyNote: APIKeyNote? { source.apiKeyNote }
     var slashCommands: [SlashCommand] { extras.slashCommands }
     var pending: [PendingMessage] { input.pending.all }
     var tookPendingPlace: Set<String> { input.pending.tookPlace }
     var isAnswering: Bool { input.isAnswering }
     var sendingQueued: Bool { input.sendingQueued }
+
+    /// One of your messages split into typed words and pasted blocks, the way this agent records pastes.
+    func segments(of text: String) -> [MessageSegment] { source.segments(of: text) }
     var blocked: Bool { input.blocked }
     var shownFooter: [String] { agent.footer(footer, runningAgents: runningTasks.filter { $0.kind == .agent }, now: .now) }
     /// Anything running beside the conversation: background tasks or subagents.

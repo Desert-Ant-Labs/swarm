@@ -19,12 +19,13 @@ enum TranscriptFile {
     /// The byte count comes from the host; UTF-8 transfer keeps it valid.
     static func wholeLines(in path: String, from start: UInt64, limit: UInt64 = 4 << 20, on host: Host) async throws -> (size: UInt64, count: UInt64, data: Data)? {
         let script = #"my ($f, $o, $e) = @ARGV; open(my $h, "<:raw", $f) or exit 1; my $s = -s $h; $e = $s if $e < 0 || $e > $s; my $b = ""; if ($e > $o) { seek($h, $o, 0); read($h, $b, $e - $o); } my $i = rindex($b, "\n"); while ($i < 0 && $e < $s) { my $n = read($h, my $c, 1048576); last unless $n; $b .= $c; $e += $n; $i = rindex($b, "\n"); } $b = $i < 0 ? "" : substr($b, 0, $i + 1); print "$s\n", length($b), "\n", $b;"#
-        let out = try await ConnectionPool.shared.run(
-            "perl -e \(shellQuoted(script)) \(shellQuoted(path)) \(start) \(start + limit)", on: host, timeout: readTimeout)
-        let parts = out.split(separator: "\n", maxSplits: 2, omittingEmptySubsequences: false)
-        guard parts.count >= 2, let size = UInt64(parts[0]), let count = UInt64(parts[1]) else { return nil }
-        let body = parts.count == 3 ? Data(parts[2].utf8) : Data()
-        return (size, count, count == 0 ? Data() : body.prefix(Int(count)))
+        let command = read("perl -e \(shellQuoted(script)) \(shellQuoted(path)) \(start) \(start + limit)", timeout: readTimeout) { out -> (size: UInt64, count: UInt64, data: Data)? in
+            let parts = out.split(separator: "\n", maxSplits: 2, omittingEmptySubsequences: false)
+            guard parts.count >= 2, let size = UInt64(parts[0]), let count = UInt64(parts[1]) else { return nil }
+            let body = parts.count == 3 ? Data(parts[2].utf8) : Data()
+            return (size, count, count == 0 ? Data() : body.prefix(Int(count)))
+        }
+        return try await ConnectionPool.shared.run(command, on: host)
     }
 
     /// The whole lines before byte `end`: about a window's worth of text, not counting image
@@ -34,10 +35,11 @@ enum TranscriptFile {
     static func wholeLines(in path: String, before end: UInt64, window: UInt64, on host: Host) async throws -> (start: UInt64, data: Data)? {
         let script = #"my ($f, $e, $w) = @ARGV; open(my $h, "<:raw", $f) or exit 1; my $o = $e; my $b = ""; while (1) { my $n = $o > $w ? $w : $o; $o -= $n; seek($h, $o, 0); read($h, my $c, $n); $b = $c . $b; last if $o == 0; my $i = index($b, "\n"); next if $i < 0 || $i >= length($b) - 1; (my $t = substr($b, $i + 1)) =~ s{[A-Za-z0-9+/=]{2000,}}{}g; if (length($t) >= $w || length($b) >= 8 * $w) { $o += $i + 1; $b = substr($b, $i + 1); last; } } "#
             + standIns + #" print "$o\n", $b;"#
-        let out = try await ConnectionPool.shared.run(
-            "perl -e \(shellQuoted(script)) \(shellQuoted(path)) \(end) \(window)", on: host, timeout: historyTimeout)
-        guard let nl = out.firstIndex(of: "\n"), let start = UInt64(out[..<nl]) else { return nil }
-        return (start, Data(out[out.index(after: nl)...].utf8))
+        let command = read("perl -e \(shellQuoted(script)) \(shellQuoted(path)) \(end) \(window)", timeout: historyTimeout) { out -> (start: UInt64, data: Data)? in
+            guard let nl = out.firstIndex(of: "\n"), let start = UInt64(out[..<nl]) else { return nil }
+            return (start, Data(out[out.index(after: nl)...].utf8))
+        }
+        return try await ConnectionPool.shared.run(command, on: host)
     }
 
     /// The whole lines at the end: about a window's worth of text, not counting image data,
@@ -47,19 +49,26 @@ enum TranscriptFile {
     static func recentEnd(of path: String, window: UInt64, on host: Host) async throws -> (start: UInt64, count: UInt64, data: Data)? {
         let script = #"my ($f, $w) = @ARGV; open(my $h, "<:raw", $f) or exit 1; my $s = -s $h; my $o = $s; my $b = ""; while ($o > 0) { my $n = $o > $w ? $w : $o; $o -= $n; seek($h, $o, 0); read($h, my $c, $n); $b = $c . $b; last if $o == 0; my $i = index($b, "\n"); next if $i < 0; (my $t = substr($b, $i + 1)) =~ s{[A-Za-z0-9+/=]{2000,}}{}g; if (length($t) >= $w || length($b) >= 8 * $w) { $o += $i + 1; $b = substr($b, $i + 1); last; } } my $j = rindex($b, "\n"); $b = $j < 0 ? "" : substr($b, 0, $j + 1); $o = $s if $b eq ""; my $l = length($b); "#
             + standIns + #" print "$s\n$o\n$l\n", length($b), "\n", $b;"#
-        let out = try await ConnectionPool.shared.run(
-            "perl -e \(shellQuoted(script)) \(shellQuoted(path)) \(window)", on: host, timeout: readTimeout)
-        let parts = out.split(separator: "\n", maxSplits: 4, omittingEmptySubsequences: false)
-        guard parts.count >= 4, UInt64(parts[0]) != nil, let start = UInt64(parts[1]),
-              let count = UInt64(parts[2]), let sent = Int(parts[3]) else { return nil }
-        let body = parts.count == 5 ? Data(parts[4].utf8) : Data()
-        return (start, count, sent == 0 ? Data() : body.prefix(sent))
+        let command = read("perl -e \(shellQuoted(script)) \(shellQuoted(path)) \(window)", timeout: readTimeout) { out -> (start: UInt64, count: UInt64, data: Data)? in
+            let parts = out.split(separator: "\n", maxSplits: 4, omittingEmptySubsequences: false)
+            guard parts.count >= 4, UInt64(parts[0]) != nil, let start = UInt64(parts[1]),
+                  let count = UInt64(parts[2]), let sent = Int(parts[3]) else { return nil }
+            let body = parts.count == 5 ? Data(parts[4].utf8) : Data()
+            return (start, count, sent == 0 ? Data() : body.prefix(sent))
+        }
+        return try await ConnectionPool.shared.run(command, on: host)
     }
 
     /// `length` bytes from `offset`: an image's base64, left on the host by a stand-in.
     static func bytes(in path: String, at offset: UInt64, length: Int, on host: Host) async throws -> String {
         let script = #"my ($f, $o, $n) = @ARGV; open(my $h, "<:raw", $f) or exit 1; seek($h, $o, 0); read($h, my $b, $n); print $b;"#
-        return try await ConnectionPool.shared.run(
-            "perl -e \(shellQuoted(script)) \(shellQuoted(path)) \(offset) \(length)", on: host, timeout: historyTimeout)
+        let command = read("perl -e \(shellQuoted(script)) \(shellQuoted(path)) \(offset) \(length)", timeout: historyTimeout) { $0 }
+        return try await ConnectionPool.shared.run(command, on: host)
+    }
+
+    /// Every read here only reads the file, so it is safe to run again on a fresh connection.
+    private static func read<Output>(_ line: String, timeout: Double,
+                                     parse: @escaping @Sendable (String) -> Output) -> RemoteCommand<Output> {
+        RemoteCommand(.line(line), timeout: timeout, retry: .idempotent, parse: parse)
     }
 }

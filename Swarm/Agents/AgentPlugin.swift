@@ -37,6 +37,9 @@ protocol AgentPlugin: Sendable {
     func state(status: String?, screen: AgentScreen) -> AgentState
     /// The keys that pick `option` in the agent's menu.
     func keys(choosing option: AgentPrompt.Option, in prompt: AgentPrompt) -> [String]
+    /// The choice that sends a form's answers from its review. Nil leaves the form for the
+    /// user to submit.
+    func submitChoice(inReview prompt: AgentPrompt) -> AgentPrompt.Option?
     /// Lowercased text that is never news, even after the agent quits (a resume hint),
     /// matched anywhere in a line.
     var boilerplate: [String] { get }
@@ -70,6 +73,7 @@ extension AgentPlugin {
     }
     func suggestion(styled lines: [String]) -> String? { nil }
     func content(of lines: [String]) -> [String] { lines }
+    func submitChoice(inReview prompt: AgentPrompt) -> AgentPrompt.Option? { nil }
     func footer(_ lines: [String], runningAgents: [BackgroundTask], now: Date) -> [String] { lines }
     /// Most menus take the choice's number; one without numbers is walked with the arrows.
     func keys(choosing option: AgentPrompt.Option, in prompt: AgentPrompt) -> [String] {

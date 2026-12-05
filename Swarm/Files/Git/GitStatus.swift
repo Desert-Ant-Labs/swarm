@@ -104,8 +104,12 @@ enum GitStatus {
         echo "@@swarm:status"; \(git) status --porcelain=v1 --untracked-files=all --no-renames -- . 2>/dev/null
         echo "@@swarm:numstat"; \(git) diff --numstat --no-renames HEAD -- . 2>/dev/null
         """
-        guard let out = try? await ConnectionPool.shared.run(script, on: host, timeout: timeout),
-              out.contains("@@swarm:status") else { return nil }
+        return try? await ConnectionPool.shared.run(read(script, parse: folderStatus(from:)), on: host)
+    }
+
+    /// `folder`'s output as a status. Nil outside a repository, where the script prints nothing.
+    static func folderStatus(from out: String) -> GitFolderStatus? {
+        guard out.contains("@@swarm:status") else { return nil }
         let sections = Self.sections(out)
         var status = GitFolderStatus()
         status.root = sections["@root"]?.first ?? ""
@@ -135,11 +139,13 @@ enum GitStatus {
         echo "@@swarm:status"; \(git) status --porcelain=v1 --untracked-files=all --no-renames 2>/dev/null
         echo "@@swarm:numstat"; \(git) diff --numstat --no-renames HEAD 2>/dev/null
         """
-        guard let out = try? await ConnectionPool.shared.run(script, on: host, timeout: timeout) else { return [] }
-        let sections = Self.sections(out)
-        return changes(status: sections["@status"] ?? [], numstat: sections["@numstat"] ?? [])
-            .map { GitFileChange(path: $0.key, change: $0.value) }
-            .sorted { $0.path.localizedStandardCompare($1.path) == .orderedAscending }
+        let command = read(script) { out in
+            let sections = Self.sections(out)
+            return changes(status: sections["@status"] ?? [], numstat: sections["@numstat"] ?? [])
+                .map { GitFileChange(path: $0.key, change: $0.value) }
+                .sorted { $0.path.localizedStandardCompare($1.path) == .orderedAscending }
+        }
+        return (try? await ConnectionPool.shared.run(command, on: host)) ?? []
     }
 
     /// Every working tree of the repository, the main checkout first, each with whether it
@@ -156,20 +162,25 @@ enum GitStatus {
           esac
         done
         """
-        guard let out = try? await ConnectionPool.shared.run(script, on: host, timeout: timeout) else { return [] }
-        return out.split(separator: "\n").enumerated().compactMap { i, line in
-            let f = line.split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
-            guard f.count >= 3 else { return nil }
-            let ab = f.count > 4 ? (Int(f[3]) ?? 0, Int(f[4]) ?? 0) : (0, 0)
-            return GitWorktree(path: f[0], branch: f[1], isMain: i == 0, dirty: f[2] == "1", ahead: ab.0, behind: ab.1)
+        let command = read(script) { out in
+            out.split(separator: "\n").enumerated().compactMap { i, line -> GitWorktree? in
+                let f = line.split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
+                guard f.count >= 3 else { return nil }
+                let ab = f.count > 4 ? (Int(f[3]) ?? 0, Int(f[4]) ?? 0) : (0, 0)
+                return GitWorktree(path: f[0], branch: f[1], isMain: i == 0, dirty: f[2] == "1", ahead: ab.0, behind: ab.1)
+            }
         }
+        return (try? await ConnectionPool.shared.run(command, on: host)) ?? []
     }
 
     /// The branch new work starts from: local main or master, else the remote's default.
     static func baseBranch(in root: String, on host: Host) async -> String? {
         let cmd = "\(inFolder(root)) && for b in main master; do git rev-parse -q --verify \"refs/heads/$b\" >/dev/null && { echo $b; exit 0; }; done; git symbolic-ref --short -q refs/remotes/origin/HEAD"
-        let out = (try? await ConnectionPool.shared.run(cmd, on: host, timeout: timeout))?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        return out.isEmpty ? nil : out
+        let command = read(cmd) { out -> String? in
+            let branch = out.trimmingCharacters(in: .whitespacesAndNewlines)
+            return branch.isEmpty ? nil : branch
+        }
+        return try? await ConnectionPool.shared.run(command, on: host)
     }
 
     /// What the current branch, with its uncommitted work, adds to `base`: every file
@@ -183,19 +194,14 @@ enum GitStatus {
         echo "@@swarm:untracked"; \(git) ls-files --others --exclude-standard 2>/dev/null
         echo "@@swarm:numstat"; \(git) diff --numstat --no-renames "$fork" 2>/dev/null
         """
-        guard let out = try? await ConnectionPool.shared.run(script, on: host, timeout: timeout) else { return nil }
-        let sections = Self.sections(out)
-        guard let fork = sections["@fork"]?.first else { return nil }
-        let counts = numstat(sections["@numstat"] ?? [])
-        var files = (sections["@names"] ?? []).compactMap { line -> GitFileChange? in
-            let parts = line.split(separator: "\t", maxSplits: 1).map(String.init)
-            guard parts.count == 2 else { return nil }
-            let path = unquoted(parts[1])
-            let kind: GitChange.Kind = parts[0].hasPrefix("A") ? .new : parts[0].hasPrefix("D") ? .deleted : .modified
-            return GitFileChange(path: path, change: GitChange(kind: kind, added: counts[path]?.0, removed: counts[path]?.1))
+        let command = read(script) { out -> (fork: String, files: [GitFileChange])? in
+            let sections = Self.sections(out)
+            guard let fork = sections["@fork"]?.first else { return nil }
+            var files = nameStatus(sections["@names"] ?? [], numstat: sections["@numstat"] ?? [])
+            files += (sections["@untracked"] ?? []).map { GitFileChange(path: unquoted($0), change: GitChange(kind: .new)) }
+            return (fork, files.sorted { $0.path.localizedStandardCompare($1.path) == .orderedAscending })
         }
-        files += (sections["@untracked"] ?? []).map { GitFileChange(path: unquoted($0), change: GitChange(kind: .new)) }
-        return (fork, files.sorted { $0.path.localizedStandardCompare($1.path) == .orderedAscending })
+        return try? await ConnectionPool.shared.run(command, on: host)
     }
 
     /// Commits on the current branch, newest first: `count` of them after skipping `skip`,
@@ -212,25 +218,29 @@ enum GitStatus {
         }
         if let path { args += " --follow -- \(shellQuoted(path))" }
         let cmd = "\(inFolder(root)) && \(git) log \(args) 2>/dev/null"
-        guard let out = try? await ConnectionPool.shared.run(cmd, on: host, timeout: timeout) else { return [] }
-        return out.split(separator: "\n").compactMap { line in
-            let f = line.split(separator: "\u{1f}", omittingEmptySubsequences: false).map(String.init)
-            guard f.count >= 5, let t = TimeInterval(f[4]) else { return nil }
-            let parents = f.count > 5 ? f[5].split(separator: " ").map(String.init) : []
-            let refs = f.count > 6 ? f[6].components(separatedBy: ", ").filter { !$0.isEmpty } : []
-            return GitCommit(id: f[0], shortHash: f[1], subject: f[2], author: f[3], date: Date(timeIntervalSince1970: t),
-                             parents: parents, refs: refs)
+        let command = read(cmd) { out in
+            out.split(separator: "\n").compactMap { line -> GitCommit? in
+                let f = line.split(separator: "\u{1f}", omittingEmptySubsequences: false).map(String.init)
+                guard f.count >= 5, let t = TimeInterval(f[4]) else { return nil }
+                let parents = f.count > 5 ? f[5].split(separator: " ").map(String.init) : []
+                let refs = f.count > 6 ? f[6].components(separatedBy: ", ").filter { !$0.isEmpty } : []
+                return GitCommit(id: f[0], shortHash: f[1], subject: f[2], author: f[3], date: Date(timeIntervalSince1970: t),
+                                 parents: parents, refs: refs)
+            }
         }
+        return (try? await ConnectionPool.shared.run(command, on: host)) ?? []
     }
 
     /// A commit's whole message and committer.
     static func detail(of commit: String, in root: String, on host: Host) async -> GitCommitDetail? {
         let cmd = "\(inFolder(root)) && \(git) show -s --format='%ae%x1f%cn%x1f%ct%x1f%b' \(shellQuoted(commit)) 2>/dev/null"
-        guard let out = try? await ConnectionPool.shared.run(cmd, on: host, timeout: timeout) else { return nil }
-        let f = out.split(separator: "\u{1f}", maxSplits: 3, omittingEmptySubsequences: false).map(String.init)
-        guard f.count == 4 else { return nil }
-        return GitCommitDetail(body: f[3].trimmingCharacters(in: .whitespacesAndNewlines), email: f[0], committer: f[1],
-                               committed: Date(timeIntervalSince1970: TimeInterval(f[2]) ?? 0))
+        let command = read(cmd) { out -> GitCommitDetail? in
+            let f = out.split(separator: "\u{1f}", maxSplits: 3, omittingEmptySubsequences: false).map(String.init)
+            guard f.count == 4 else { return nil }
+            return GitCommitDetail(body: f[3].trimmingCharacters(in: .whitespacesAndNewlines), email: f[0], committer: f[1],
+                                   committed: Date(timeIntervalSince1970: TimeInterval(f[2]) ?? 0))
+        }
+        return try? await ConnectionPool.shared.run(command, on: host)
     }
 
     /// The patch for one source, with `context` unchanged lines around each change (nil for the whole file).
@@ -255,20 +265,20 @@ enum GitStatus {
         case .commit(let root, let hash, let file):
             cmd = "\(inFolder(root)) && \(git) show --format= -m --first-parent \(opts) \(shellQuoted(hash)) -- \(shellQuoted(file.path))"
         }
-        let out = (try? await ConnectionPool.shared.run(Self.capped(cmd), on: host, timeout: 20)) ?? ""
-        return GitPatch.parse(out)
+        return await patch(cmd, on: host)
     }
 
     /// Every file's changes in a commit, against its first parent.
     static func patch(of commit: String, in root: String, on host: Host) async -> GitPatch {
         let cmd = "\(inFolder(root)) && \(git) show --format= -m --first-parent --no-color --no-ext-diff --histogram --find-renames -U3 \(shellQuoted(commit))"
-        let out = (try? await ConnectionPool.shared.run(Self.capped(cmd), on: host, timeout: 20)) ?? ""
-        return GitPatch.parse(out)
+        return await patch(cmd, on: host)
     }
 
-    /// Runs the command with its output cut at 4 MB, so a huge diff can't stall the connection.
-    private static func capped(_ cmd: String) -> String {
-        "{ \(cmd); } 2>/dev/null | head -c 4194304"
+    /// Runs a diff with its output cut at 4 MB, so a huge diff can't stall the connection. A big
+    /// diff takes longer than the other reads. Empty when the host didn't answer.
+    private static func patch(_ cmd: String, on host: Host) async -> GitPatch {
+        let command = read("{ \(cmd)\n} 2>/dev/null | head -c 4194304", timeout: 20, parse: GitPatch.parse)
+        return (try? await ConnectionPool.shared.run(command, on: host)) ?? GitPatch(files: [])
     }
 
     /// The files a commit changed.
@@ -279,22 +289,24 @@ enum GitStatus {
         echo "@@swarm:names"; \(git) show --format= --no-renames --name-status \(rev) 2>/dev/null
         echo "@@swarm:numstat"; \(git) show --format= --no-renames --numstat \(rev) 2>/dev/null
         """
-        guard let out = try? await ConnectionPool.shared.run(script, on: host, timeout: timeout) else { return [] }
-        let sections = Self.sections(out)
-        let counts = numstat(sections["@numstat"] ?? [])
-        return (sections["@names"] ?? []).compactMap { line -> GitFileChange? in
-            let parts = line.split(separator: "\t", maxSplits: 1).map(String.init)
-            guard parts.count == 2 else { return nil }
-            let path = unquoted(parts[1])
-            let kind: GitChange.Kind = parts[0].hasPrefix("A") ? .new : parts[0].hasPrefix("D") ? .deleted : .modified
-            return GitFileChange(path: path, change: GitChange(kind: kind, added: counts[path]?.0, removed: counts[path]?.1))
+        let command = read(script) { out in
+            let sections = Self.sections(out)
+            return nameStatus(sections["@names"] ?? [], numstat: sections["@numstat"] ?? [])
         }
+        return (try? await ConnectionPool.shared.run(command, on: host)) ?? []
     }
 
     /// A file's text at a revision, by its path from the root; empty when it isn't there.
     static func file(_ path: String, at revision: String, in root: String, on host: Host) async -> String {
         let cmd = "\(inFolder(root)) && \(git) show \(shellQuoted(revision + ":" + path)) 2>/dev/null"
-        return (try? await ConnectionPool.shared.run(cmd, on: host, timeout: timeout)) ?? ""
+        return (try? await ConnectionPool.shared.run(read(cmd) { $0 }, on: host)) ?? ""
+    }
+
+    /// Nothing here writes, so every command may run again on a fresh connection. Sent as a
+    /// script, so the multi-line ones run under `sh` whatever the login shell.
+    private static func read<Output>(_ script: String, timeout: Double = timeout,
+                                     parse: @escaping @Sendable (String) -> Output) -> RemoteCommand<Output> {
+        RemoteCommand(.script(script), timeout: timeout, retry: .idempotent, parse: parse)
     }
 
     // MARK: - Parsing
@@ -322,6 +334,18 @@ enum GitStatus {
             result[path] = GitChange(kind: kind, added: counts[path]?.0, removed: counts[path]?.1)
         }
         return result
+    }
+
+    /// `--name-status` lines and numstat lines, as changes in their order.
+    private static func nameStatus(_ lines: [String], numstat numstatLines: [String]) -> [GitFileChange] {
+        let counts = numstat(numstatLines)
+        return lines.compactMap { line -> GitFileChange? in
+            let parts = line.split(separator: "\t", maxSplits: 1).map(String.init)
+            guard parts.count == 2 else { return nil }
+            let path = unquoted(parts[1])
+            let kind: GitChange.Kind = parts[0].hasPrefix("A") ? .new : parts[0].hasPrefix("D") ? .deleted : .modified
+            return GitFileChange(path: path, change: GitChange(kind: kind, added: counts[path]?.0, removed: counts[path]?.1))
+        }
     }
 
     private static func numstat(_ lines: [String]) -> [String: (Int?, Int?)] {

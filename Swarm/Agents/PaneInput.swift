@@ -18,7 +18,7 @@ struct PaneInput {
         } else {
             cmd = TmuxCommand.script(tmux.paste(text), TmuxCommand.sleep(0.15), tmux.sendKeys(["Enter"]))
         }
-        _ = try await ConnectionPool.shared.run(cmd, on: host)
+        try await run(cmd)
     }
 
     /// Types the message in 200-char pieces with a pause between, and the newline key (C-j for Claude)
@@ -47,7 +47,7 @@ struct PaneInput {
     /// Enters a sign-in code into the agent's waiting field.
     func enterCode(_ code: String) async throws {
         let cmd = TmuxCommand.script(tmux.sendLiteral(code), TmuxCommand.sleep(0.2), tmux.sendKeys(["Enter"]))
-        _ = try await ConnectionPool.shared.run(cmd, on: host)
+        try await run(cmd)
     }
 
     /// Moves to a free-text answer with `keys`, clears what's typed there, types the text and
@@ -58,16 +58,16 @@ struct PaneInput {
         // Ctrl-E, then Ctrl-U clears the whole field. End would jump the menu to its last row.
         steps += [tmux.sendKeys(["C-e", "C-u"], pause: 0.1), TmuxCommand.sleep(0.15)]
         steps += [tmux.sendLiteral(text), TmuxCommand.sleep(0.2), tmux.sendKeys(submit, pause: 0.25)]
-        _ = try await ConnectionPool.shared.run(TmuxCommand.script(steps.joined(separator: " && ")), on: host)
+        try await run(TmuxCommand.script(steps.joined(separator: " && ")))
     }
 
     /// Presses keys in a row with a pause between each.
     func press(_ keys: [String], pause: Double) async throws {
-        _ = try await ConnectionPool.shared.run(TmuxCommand.script(tmux.sendKeys(keys, pause: pause)), on: host)
+        try await run(TmuxCommand.script(tmux.sendKeys(keys, pause: pause)))
     }
 
     func press(_ key: String) async throws {
-        _ = try await ConnectionPool.shared.run(TmuxCommand.script(tmux.sendKeys([key])), on: host)
+        try await run(TmuxCommand.script(tmux.sendKeys([key])))
     }
 
     /// Takes queued messages back and erases `length` characters. False when the agent
@@ -75,7 +75,13 @@ struct PaneInput {
     func recallQueue(length: Int) async throws -> Bool {
         guard let recall = source.recallQueue(length: length) else { return false }
         let cmd = TmuxCommand.script(tmux.sendKeys(recall.keys, pause: 0.4), tmux.sendKey("BSpace", times: recall.erase))
-        _ = try await ConnectionPool.shared.run(cmd, on: host)
+        try await run(cmd)
         return true
+    }
+
+    /// Keys sent twice would type twice, so a run goes again only when it never reached the host.
+    /// `typing` keeps a message well inside the standard timeout.
+    private func run(_ keys: String) async throws {
+        try await ConnectionPool.shared.run(RemoteCommand<Void>(.line(keys), timeout: RemoteTimeout.standard, retry: .unsent), on: host)
     }
 }

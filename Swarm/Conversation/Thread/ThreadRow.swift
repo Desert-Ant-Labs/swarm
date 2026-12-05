@@ -11,7 +11,7 @@ struct ThreadRow: View {
     var body: some View {
         switch block.content {
         case .user(let text, let images):
-            UserBubble(text: text, images: images, host: conversation.host)
+            UserBubble(text: text, images: images, host: conversation.host, segments: conversation.segments)
                 .menu { MessageCopy.items(text) + [pinAction(text)] }
         case .assistant(let text):
             AssistantText(text: text, conversation: conversation)

@@ -137,6 +137,11 @@ struct ClaudePlugin: AgentPlugin {
         return shown
     }
 
+    /// The review's "Submit answers" row; the other row goes back to edit them.
+    func submitChoice(inReview prompt: AgentPrompt) -> AgentPrompt.Option? {
+        prompt.options.first { $0.label == "Submit answers" }
+    }
+
     /// The resume hint Claude Code prints as it quits.
     let boilerplate = ["claude --resume"]
 
