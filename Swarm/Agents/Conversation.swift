@@ -89,6 +89,7 @@ final class Conversation: ScreenShowing {
     var pending: [PendingMessage] { input.pending.all }
     var tookPendingPlace: Set<String> { input.pending.tookPlace }
     var isAnswering: Bool { input.isAnswering }
+    var sendingQueued: Bool { input.sendingQueued }
     var blocked: Bool { input.blocked }
     var shownFooter: [String] { agent.footer(footer, runningAgents: runningTasks.filter { $0.kind == .agent }, now: .now) }
     /// Anything running beside the conversation: background tasks or subagents.

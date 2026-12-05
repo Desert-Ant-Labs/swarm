@@ -18,8 +18,17 @@ struct QueuedMessageRow: View {
             UserBubble(text: message.text, host: conversation.host)
                 .environment(\.textSelectable, false)
                 .environment(\.imagesUseMessageMenu, true)
-                .opacity(waits ? 0.55 : 1)
-            if waits {
+                .opacity(waits && !conversation.sendingQueued ? 0.55 : 1)
+                .animation(Motion.quick, value: conversation.sendingQueued)
+            if waits, conversation.sendingQueued {
+                HStack(spacing: ChatStyle.space(Space.xs)) {
+                    Loading(size: .small)
+                    Text("Sending")
+                }
+                .font(ChatStyle.font(.caption, weight: .medium))
+                .foregroundStyle(.secondary)
+                .transition(.opacity)
+            } else if waits {
                 let armed = sendNow == message
                 Label(armed ? "Tap again to send now" : "Queued",
                       systemImage: armed ? "arrow.up.circle" : "clock")

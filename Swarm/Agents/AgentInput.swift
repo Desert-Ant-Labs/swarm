@@ -19,7 +19,10 @@ protocol ScreenShowing: AnyObject {
 final class AgentInput {
     private enum Timing {
         static let afterCode: Duration = .milliseconds(500)
-        static let afterInterrupt: Duration = .milliseconds(700)
+        /// Between the interrupt and Enter, on the host: the agent needs a moment to put the queue back.
+        static let interruptToEnter: Double = 0.7
+        /// The longest the queue shows as sending when the agent doesn't take it up.
+        static let sendingQueued: Duration = .seconds(10)
         static let afterChoice: Duration = .milliseconds(400)
         static let afterKey: Duration = .milliseconds(300)
         static let afterStep: Duration = .milliseconds(350)
@@ -30,6 +33,8 @@ final class AgentInput {
     private(set) var pending: PendingMessages
     /// An answer to the question card is on its way.
     private(set) var isAnswering = false
+    /// Send Now is on its way: the queued messages show as sending until the agent takes them.
+    private(set) var sendingQueued = false
     /// A message didn't get through: the send failed, or the agent idles with it unread because
     /// a terminal menu took the keys. Shown as a dot on the terminal button.
     private(set) var blocked = false
@@ -130,10 +135,19 @@ final class AgentInput {
 
     /// Interrupts the agent so it takes up the queue, then Enter in case it put the queue back
     /// in its input box.
+    /// Both keys go in one command, the pause on the host: two round trips and a wait here
+    /// made it feel stuck over a phone link.
     func sendQueuedNow() async {
-        await press(source.interruptKey)
-        try? await Task.sleep(for: Timing.afterInterrupt)
-        await press("Enter")
+        guard !sendingQueued else { return }
+        sendingQueued = true
+        guard await runKeys({ try await $0.press([source.interruptKey, "Enter"], pause: Timing.interruptToEnter) }) else {
+            sendingQueued = false
+            return
+        }
+        screen?.assume { $0.prompt = nil }
+        await readScreen()
+        try? await Task.sleep(for: Timing.sendingQueued)
+        sendingQueued = false
     }
 
     /// Takes queued messages back: one, or all of them. The agent keeps one queue, so taking one
