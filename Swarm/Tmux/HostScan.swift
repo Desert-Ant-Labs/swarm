@@ -7,9 +7,12 @@ enum HostScan {
     /// `@P` pane lines and `@A` agent-run lines, fields split by `~|~`.
     /// The separator is printable because tmux escapes control characters when a
     /// non-interactive ssh session has no UTF-8 locale. It ends in `true` so a missing
-    /// state log doesn't give the scan a nonzero exit status, which would fail it.
+    /// state log doesn't give the scan a nonzero exit status, which would fail it. Its stderr
+    /// goes nowhere, since any of it fails the whole scan: one grep the host's version refused
+    /// once emptied every machine's sessions.
     static func script(sockets: [String]) -> String {
         let script = #"""
+        exec 2>/dev/null
         PATH=/opt/homebrew/bin:/usr/local/bin:$PATH
         L=$(locale -a 2>/dev/null | grep -iE '^(en_US|C)\.utf-?8$' | head -n 1)
         [ -n "$L" ] && export LC_ALL="$L" LANG="$L"
