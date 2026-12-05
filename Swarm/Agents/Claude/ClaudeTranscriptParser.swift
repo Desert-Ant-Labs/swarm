@@ -2,7 +2,6 @@ import Foundation
 
 /// Parses Claude Code's JSONL transcript: user and assistant messages with content
 /// blocks, plus titles, queued messages and compact summaries.
-@MainActor
 final class ClaudeTranscriptParser: TranscriptParser {
     /// Tool calls sent to the background, by tool use id, until their result names the task.
     private var startingTasks: [String: BackgroundTask.Update] = [:]
@@ -136,13 +135,12 @@ final class ClaudeTranscriptParser: TranscriptParser {
     private static func imageData(_ block: [String: Any]) -> Data? {
         guard let source = block["source"] as? [String: Any], source["type"] as? String == "base64",
               let base64 = source["data"] as? String else { return nil }
-        return Data(base64Encoded: base64)
+        return TranscriptImage.data(base64: base64)
     }
 
     /// Drops the `[Image #3]` placeholders Claude Code types where an image was pasted.
     private static func removingImageMarkers(_ s: String) -> String {
-        s.replacingOccurrences(of: #"\[Image #\d+\]"#, with: "", options: .regularExpression)
-            .replacingOccurrences(of: #"\n{3,}"#, with: "\n\n", options: .regularExpression)
+        blankLines.replacing(in: imageMarker.replacing(in: s), with: "\n\n")
     }
 
     // MARK: - Background tasks
@@ -181,12 +179,13 @@ final class ClaudeTranscriptParser: TranscriptParser {
 
     private static func taskStatus(_ status: String?) -> BackgroundTask.Status? { status.flatMap(BackgroundTask.status(named:)) }
 
-    private static func firstMatch(_ pattern: String, in text: String) -> String? {
-        guard let re = try? NSRegularExpression(pattern: pattern),
-              let m = re.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)), m.numberOfRanges > 1,
-              let r = Range(m.range(at: 1), in: text) else { return nil }
-        return String(text[r])
-    }
+    /// Patterns compiled once, since each line of a transcript runs some of them.
+    private static let imageMarker = NSRegularExpression.fixed(#"\[Image #\d+\]"#)
+    private static let blankLines = NSRegularExpression.fixed(#"\n{3,}"#)
+    private static let taskID = NSRegularExpression.fixed(#"(?:background with ID|agentId|task_id|taskId|ID)[:=]\s*([A-Za-z0-9_-]+)"#)
+    private static let outputFile = NSRegularExpression.fixed(#"written to:\s*(\S+?)\.?(?:\s|$)"#)
+    private static let reminder = NSRegularExpression.fixed(#"<system-reminder[^>]*>[\s\S]*?(</system-reminder[^>]*>|\z)"#)
+    private static let agentMessage = NSRegularExpression.fixed(#"<agent-message[^>]*>([\s\S]*?)(</agent-message>|\z)"#)
 
     /// A user message, or something Claude Code records as one: a skill, a task report,
     /// a slash command, an interruption. Drops image size notes and local command output.
@@ -242,8 +241,8 @@ final class ClaudeTranscriptParser: TranscriptParser {
             text = parts.compactMap { $0["text"] as? String }.joined(separator: "\n")
         }
         if var start = startingTasks.removeValue(forKey: toolID),
-           let taskID = Self.firstMatch(#"(?:background with ID|agentId|task_id|taskId|ID)[:=]\s*([A-Za-z0-9_-]+)"#, in: text) {
-            start.outputFile = Self.firstMatch(#"written to:\s*(\S+?)\.?(?:\s|$)"#, in: text)
+           let taskID = Self.taskID.firstGroup(in: text) {
+            start.outputFile = Self.outputFile.firstGroup(in: text)
             c.backgroundTask(taskID, start)
         }
         c.toolResult(of: toolID, text: text, isError: block["is_error"] as? Bool ?? false)
@@ -320,7 +319,7 @@ final class ClaudeTranscriptParser: TranscriptParser {
 
     /// Removes the <system-reminder> blocks Claude Code adds to user messages.
     private static func removingReminders(_ text: String) -> String {
-        text.replacingOccurrences(of: #"<system-reminder[^>]*>[\s\S]*?(</system-reminder[^>]*>|\z)"#, with: "", options: .regularExpression)
+        text.contains("<system-reminder") ? reminder.replacing(in: text) : text
     }
 
     private static func firstLine(_ s: String) -> String {
@@ -336,8 +335,7 @@ final class ClaudeTranscriptParser: TranscriptParser {
     /// removed so the markdown reads as written.
     static func agentReports(in text: String) -> [String] {
         guard text.contains("<agent-message") else { return [] }
-        let pattern = try! NSRegularExpression(pattern: #"<agent-message[^>]*>([\s\S]*?)(</agent-message>|\z)"#)
-        return pattern.matches(in: text, range: NSRange(text.startIndex..., in: text)).compactMap { match in
+        return agentMessage.matches(in: text, range: NSRange(text.startIndex..., in: text)).compactMap { match in
             Range(match.range(at: 1), in: text).flatMap { cleanReport(text[$0]) }
         }
     }
@@ -357,7 +355,7 @@ final class ClaudeTranscriptParser: TranscriptParser {
     /// The message without its subagent reports and the harness lines about them.
     private static func removingAgentMessages(_ text: String) -> String {
         guard text.contains("<agent-message") else { return text }
-        var out = text.replacingOccurrences(of: #"<agent-message[^>]*>[\s\S]*?(</agent-message>|\z)"#, with: "", options: .regularExpression)
+        var out = agentMessage.replacing(in: text)
         for marker in ["Another Claude session sent a message while you were working:", "Another Claude session sent a message:"] {
             out = out.replacingOccurrences(of: marker, with: "")
         }

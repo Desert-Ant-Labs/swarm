@@ -156,7 +156,11 @@ struct ImageStrip: View {
     private func withData(_ item: MediaItem, _ use: @escaping (Data, String) -> Void) {
         switch item.source {
         case .inline(let data):
-            use(data, item.fileExtension)
+            guard TranscriptImage.ref(in: data) != nil else { use(data, item.fileExtension); return }
+            Task {
+                guard let bytes = await TranscriptImage.resolve(data, host: host) else { return }
+                use(bytes, MediaItem(id: item.id, direction: item.direction, source: .inline(bytes)).fileExtension)
+            }
         case .file(let path):
             guard let host else { return }
             Task {
@@ -166,7 +170,9 @@ struct ImageStrip: View {
         case .original(let path, let copy):
             Task {
                 if let host, let data = try? await RemoteFiles.readData(path, on: host) { use(data, item.fileExtension) }
-                else { use(copy, MediaItem(id: item.id, direction: item.direction, source: .inline(copy)).fileExtension) }
+                else if let copy = await TranscriptImage.resolve(copy, host: host) {
+                    use(copy, MediaItem(id: item.id, direction: item.direction, source: .inline(copy)).fileExtension)
+                }
             }
         }
     }

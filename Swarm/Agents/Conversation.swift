@@ -1,4 +1,6 @@
+import Citadel
 import Foundation
+import NIOCore
 import Observation
 import os
 import SwiftUI
@@ -7,9 +9,11 @@ import SwiftUI
 /// Follows the file, pages back through history, and sends through the pane.
 @MainActor
 @Observable
-final class Conversation: TranscriptBuilder {
+final class Conversation {
     private enum Timing {
         static let pollInterval: Duration = .milliseconds(1500)
+        /// How long polling stands in after the stream kept failing.
+        static let streamRetry: TimeInterval = 60
         static let relocateInterval: TimeInterval = 8
         static let usageInterval: TimeInterval = 10
         static let accountInterval: TimeInterval = 600
@@ -33,6 +37,8 @@ final class Conversation: TranscriptBuilder {
         static let initialWindowBytes: UInt64 = 256 * 1024
         /// Text read each time earlier messages load.
         static let historyWindowBytes: UInt64 = 768 * 1024
+        /// Streams in a row that may fail before polling takes over for good.
+        static let streamAttempts = 3
     }
 
     /// The agent's working directory from its transcript, often deeper than the
@@ -73,6 +79,18 @@ final class Conversation: TranscriptBuilder {
     private let source: any TranscriptSource
 
     private(set) var items: [ChatItem] = []
+    /// The items grouped into rows, kept here and regrouped from the first changed item, since
+    /// the view grouped every item dozens of times per redraw.
+    private(set) var blocks: [ChatBlock] = []
+    /// Bumped whenever the blocks change, for views that act on a change.
+    private(set) var blocksVersion = 0
+    /// The index of each block's first item.
+    @ObservationIgnored private var blockStarts: [Int] = []
+    /// The first item changed since the blocks were last grouped.
+    @ObservationIgnored private var dirtyFrom: Int?
+    /// Image paths in the messages you sent, so a tool reading one doesn't show it again.
+    @ObservationIgnored private(set) var sentImagePaths: Set<String> = []
+    @ObservationIgnored private var unreadCache: (readTo: Double, version: Int, value: (id: String, count: Int)?)?
     private(set) var title: String?
     private(set) var loading = true
     private(set) var error: String?
@@ -126,12 +144,22 @@ final class Conversation: TranscriptBuilder {
     private(set) var account: AgentAccount?
     private(set) var todos: [Todo] = []
     /// What the agent runs in the background, by task id.
-    private(set) var tasks: [String: BackgroundTask] = [:]
+    private(set) var tasks: [String: BackgroundTask] = [:] {
+        didSet { sortTasks() }
+    }
 
-    /// Running tasks, oldest first; ones started over a day ago are taken as gone.
-    var runningTasks: [BackgroundTask] {
-        tasks.values.filter { $0.isRunning && ($0.startedAt.map { Date.now.timeIntervalSince($0) < 86_400 } ?? true) }
+    /// Running tasks, oldest first; ones started over a day ago are taken as gone. Sorted when
+    /// the tasks change, not on every read: the footer and the background button read it often.
+    private(set) var runningTasks: [BackgroundTask] = []
+    /// The latest finished tasks, newest first.
+    private(set) var finishedTasks: [BackgroundTask] = []
+
+    private func sortTasks() {
+        runningTasks = tasks.values.filter { $0.isRunning && ($0.startedAt.map { Date.now.timeIntervalSince($0) < 86_400 } ?? true) }
             .sorted { ($0.startedAt ?? .distantPast) < ($1.startedAt ?? .distantPast) }
+        finishedTasks = Array(tasks.values.filter { !$0.isRunning }
+            .sorted { ($0.finishedAt ?? $0.startedAt ?? .distantPast) > ($1.finishedAt ?? $1.startedAt ?? .distantPast) }
+            .prefix(5))
     }
 
     /// The footer as shown: Claude's terminal cuts each running agent's line to its pane's
@@ -158,19 +186,23 @@ final class Conversation: TranscriptBuilder {
     /// its subagents, or the app's count when that is larger.
     var backgroundWorkCount: Int { max(runningTasks.count + activeAgents.count, backgroundCount) }
 
-    /// The latest finished tasks, newest first.
-    var finishedTasks: [BackgroundTask] {
-        Array(tasks.values.filter { !$0.isRunning }
-            .sorted { ($0.finishedAt ?? $0.startedAt ?? .distantPast) > ($1.finishedAt ?? $1.startedAt ?? .distantPast) }
-            .prefix(5))
-    }
     private(set) var slashCommands: [SlashCommand] = []
 
     @ObservationIgnored private var path: String?
     @ObservationIgnored private var pane: String?
-    @ObservationIgnored private var parser: any TranscriptParser
+    @ObservationIgnored private var reader: TranscriptReader
+    /// Bumped when the transcript starts over, so a parse begun before it is dropped.
+    @ObservationIgnored private var generation = 0
     @ObservationIgnored private var offset: UInt64 = 0
     @ObservationIgnored private var toolIndex: [String: Int] = [:]
+    /// Results whose call isn't read yet: the first window can start between a call and its
+    /// result, and the call comes in later with earlier history.
+    @ObservationIgnored private var unmatchedResults: [String: UnmatchedResult] = [:]
+    private struct UnmatchedResult {
+        var text: String?
+        var isError = false
+        var images: [Data] = []
+    }
     @ObservationIgnored private var pollTask: Task<Void, Never>?
     /// The latest send; each send waits for the one before, so messages go out in order.
     @ObservationIgnored private var lastSend: Task<Void, Never>?
@@ -204,7 +236,7 @@ final class Conversation: TranscriptBuilder {
         self.session = session
         self.agent = agent
         self.source = source
-        parser = source.makeParser()
+        reader = TranscriptReader(source: source)
         Logger.conversation.notice("made for \(session.id, privacy: .public)")
     }
 
@@ -228,10 +260,166 @@ final class Conversation: TranscriptBuilder {
         pollTask = Task { [weak self] in
             while !Task.isCancelled {
                 guard let self else { return }
+                // Once the transcript is found and read, one stream brings what's new; polling
+                // takes over while the stream is down, and for good if it keeps failing.
+                if self.mayStream, let path = self.path, self.offset > 0 {
+                    await self.stream(path)
+                    if Task.isCancelled { return }
+                }
                 await self.poll()
                 try? await Task.sleep(for: Timing.pollInterval)
             }
         }
+    }
+
+    // MARK: - Streaming
+
+    /// Streams that ended or failed before bringing anything, in a row.
+    @ObservationIgnored private var streamFailures = 0
+    @ObservationIgnored private var lastStreamFailure = Date.distantPast
+
+    /// Streams fail in a row while the connection is down, as in the background, so polling
+    /// takes over only for a while and the stream is tried again after.
+    private var mayStream: Bool {
+        streamFailures < Limits.streamAttempts || Date.now.timeIntervalSince(lastStreamFailure) > Timing.streamRetry
+    }
+
+    /// On the host: follows the transcript from an offset and the pane's screen, checking once
+    /// a second. Prints `T offset count size` and the new whole lines, `P length` and the screen
+    /// when it changed, `S size` when the file shrank, `G` when it's gone, and `H` every few quiet
+    /// seconds. A write fails once the app is gone, and that ends it.
+    private static let followScript = #"""
+    $SIG{PIPE} = "IGNORE"; $| = 1;
+    my ($f, $o, $cmd) = @ARGV; my $last = ""; my $quiet = 0;
+    sub out { print @_ or exit 0; }
+    while (1) {
+      my $s = -s $f;
+      if (!defined $s) { out("G\n"); exit 0; }
+      if ($s < $o) { out("S $s\n"); exit 0; }
+      if ($s > $o && open(my $h, "<:raw", $f)) {
+        seek($h, $o, 0); my $n = $s - $o; $n = 4194304 if $n > 4194304; read($h, my $b, $n);
+        my $i = rindex($b, "\n");
+        while ($i < 0 && $o + length($b) < $s) { my $m = read($h, my $c, 1048576); last unless $m; $b .= $c; $i = rindex($b, "\n"); }
+        close($h);
+        if ($i >= 0) { $b = substr($b, 0, $i + 1); out("T $o " . length($b) . " $s\n", $b); $o += length($b); $quiet = 0; }
+      }
+      my $p = $last;
+      eval { local $SIG{ALRM} = sub { die "slow\n" }; alarm 5; $p = qx{$cmd}; alarm 0; };
+      if ($p ne $last) { $last = $p; out("P " . length($p) . "\n", $p); $quiet = 0; }
+      if (++$quiet >= 5) { out("H\n"); $quiet = 0; }
+      select(undef, undef, undef, 1);
+    }
+    """#
+
+    private enum Frame {
+        case transcript(offset: UInt64, data: Data)
+        case screen(String)
+        case shrank
+        case gone
+        case heartbeat
+    }
+
+    /// Follows the transcript and screen over one long-lived command until it ends: the
+    /// connection dropped, the file shrank or moved, or the view went.
+    private func stream(_ path: String) async {
+        var received = false
+        do {
+            let command = "exec perl -e \(shellQuoted(Self.followScript)) \(shellQuoted(path)) \(offset) "
+                + shellQuoted(tmux.capturePane(styled: true, last: Limits.screenLinesRead))
+            let output = try await ConnectionPool.shared.follow(command, on: host)
+            Logger.conversation.notice("\(self.session.id, privacy: .public): streaming from \(self.offset)")
+            var buffer: [UInt8] = []
+            loop: for try await chunk in output {
+                guard case .stdout(let bytes) = chunk else { continue }
+                buffer += bytes.readableBytesView
+                while let frame = Self.nextFrame(in: &buffer) {
+                    received = true
+                    streamFailures = 0
+                    switch frame {
+                    case .transcript(let at, let data):
+                        // Lines from where the reading stands, or the stream is behind: start over.
+                        guard at == offset, self.path == path else { break loop }
+                        offset += UInt64(data.count)
+                        await arrive(data)
+                        update(\.loading, to: false)
+                        update(\.error, to: nil)
+                        updateBlocked()
+                    case .screen(let text):
+                        await show(screen: text)
+                        updateBlocked()
+                    case .shrank:
+                        Logger.conversation.notice("\(self.session.id, privacy: .public): transcript shrank while streaming")
+                        reset()
+                        break loop
+                    case .gone:
+                        lastLocate = .distantPast
+                        break loop
+                    case .heartbeat:
+                        break
+                    }
+                }
+                guard await keepUp(with: path) else { break }
+            }
+        } catch is CancellationError {
+        } catch {
+            Logger.conversation.notice("\(self.session.id, privacy: .public): stream ended: \(error.localizedDescription, privacy: .public)")
+        }
+        if !received {
+            streamFailures += 1
+            lastStreamFailure = .now
+        }
+    }
+
+    /// What the poll did besides reading, done while streaming: finding the transcript again,
+    /// since `/clear` starts a new file, and the extras. False when the transcript moved.
+    private func keepUp(with path: String) async -> Bool {
+        if Date.now.timeIntervalSince(lastLocate) > Timing.relocateInterval {
+            try? await locate()
+            guard self.path == path else { return false }
+        }
+        if Date.now.timeIntervalSince(lastUsageRead) > Timing.usageInterval {
+            lastUsageRead = .now
+            Task { await readUsage() }
+        }
+        if Date.now.timeIntervalSince(lastAccountRead) > Timing.accountInterval {
+            lastAccountRead = .now
+            Task { await readAccount() }
+        }
+        return true
+    }
+
+    /// The next whole frame at the front of `buffer`, taken off it; nil until one has fully come.
+    private static func nextFrame(in buffer: inout [UInt8]) -> Frame? {
+        guard let nl = buffer.firstIndex(of: 0x0A) else { return nil }
+        let header = String(decoding: buffer[..<nl], as: UTF8.self).split(separator: " ")
+        let bodyStart = nl + 1
+        func body(_ length: Int) -> Data? {
+            guard buffer.count - bodyStart >= length else { return nil }
+            let data = Data(buffer[bodyStart..<(bodyStart + length)])
+            buffer.removeSubrange(..<(bodyStart + length))
+            return data
+        }
+        switch header.first {
+        case "T":
+            guard header.count >= 3, let at = UInt64(header[1]), let count = Int(header[2]) else { break }
+            guard let data = body(count) else { return nil }
+            return .transcript(offset: at, data: data)
+        case "P":
+            guard header.count >= 2, let count = Int(header[1]) else { break }
+            guard let data = body(count) else { return nil }
+            return .screen(String(decoding: data, as: UTF8.self))
+        case "S":
+            buffer.removeSubrange(...nl)
+            return .shrank
+        case "G":
+            buffer.removeSubrange(...nl)
+            return .gone
+        default:
+            break
+        }
+        // A heartbeat, or a line it doesn't know: skipped.
+        buffer.removeSubrange(...nl)
+        return .heartbeat
     }
 
     /// A view showing the conversation went: polling stops with the last one.
@@ -322,9 +510,11 @@ final class Conversation: TranscriptBuilder {
     }
 
     private func reset() {
-        offset = 0; items = []; toolIndex = [:]; tookPendingPlace = []
+        offset = 0; items = []; toolIndex = [:]; tookPendingPlace = []; unmatchedResults = [:]
+        blocks = []; blockStarts = []; dirtyFrom = nil; sentImagePaths = []; blocksVersion += 1
         historyStart = 0; hasEarlier = false
-        parser = source.makeParser()
+        reader = TranscriptReader(source: source)
+        generation += 1
     }
 
     /// Reads the whole lines the transcript gained since last time; starts over when the
@@ -341,7 +531,7 @@ final class Conversation: TranscriptBuilder {
             return
         }
         offset += count
-        arrive(lines)
+        await arrive(lines)
     }
 
     /// The first read: the transcript's recent end in one round trip.
@@ -351,12 +541,14 @@ final class Conversation: TranscriptBuilder {
         historyStart = start
         offset = start + count
         hasEarlier = historyStart > 0
-        ingest(data)
+        guard let events = await parse(data) else { return }
+        apply(events)
     }
 
     #if DEBUG
     fileprivate func loadDemoContent(_ data: Data, screen lines: [String]) {
-        ingest(data)
+        // At once, on the main actor, so the demo opens with its conversation in place.
+        apply(TranscriptRecorder.events(of: data, with: source.makeParser()))
         let read = agent.read(screen: lines)
         working = read.working
         prompt = read.prompt
@@ -371,12 +563,88 @@ final class Conversation: TranscriptBuilder {
 
     /// Lines that came in while the conversation shows, in one animation: the thread is pinned to
     /// its end, and outside one the rows above jumped up at once instead of moving.
-    private func arrive(_ data: Data) {
-        withAnimation(Motion.quick) { ingest(data) }
+    private func arrive(_ data: Data) async {
+        guard let events = await parse(data) else { return }
+        withAnimation(Motion.quick) { apply(events) }
     }
 
-    private func ingest(_ data: Data) {
-        for line in data.split(separator: 0x0A) { parser.ingest(Data(line), into: self) }
+    /// Parses new lines off the main actor with the live parser. Nil when the transcript
+    /// started over meanwhile, so lines of the old one don't land in the new.
+    private func parse(_ data: Data) async -> [TranscriptEvent]? {
+        let started = generation
+        let events = await reader.parse(data)
+        return started == generation ? events : nil
+    }
+
+    private func apply(_ events: [TranscriptEvent]) {
+        replay(events)
+        regroup()
+    }
+
+    /// Images with their stand-ins pointed at this transcript, where their bytes stay.
+    private func located(_ images: [Data]) -> [Data] {
+        guard let path, !images.isEmpty else { return images }
+        return TranscriptImage.located(images, in: path)
+    }
+
+    /// Plays what the parser read into the conversation, in order.
+    private func replay(_ events: [TranscriptEvent]) {
+        for event in events {
+            switch event {
+            case .lineDate(let date): lineDate(date)
+            case .title(let t): title(t)
+            case .user(let text, let images, let id): user(text, images: located(images), id: id)
+            case .imageSource(let path): imageSource(path)
+            case .assistant(let text, let id): assistant(text, id: id)
+            case .tool(let call, let id): tool(call, id: id)
+            case .toolResult(let toolID, let text, let isError): toolResult(of: toolID, text: text, isError: isError)
+            case .toolImages(let toolID, let images): toolImages(of: toolID, located(images))
+            case .event(let text, let id): self.event(text, id: id)
+            case .summary(let text, let id): summary(text, id: id)
+            case .skill(let name, let body, let id): skill(name, body, id: id)
+            case .report(let text, let id): report(text, id: id)
+            case .plan(let todos): plan(todos)
+            case .workingDirectory(let path): workingDirectory(path)
+            case .backgroundTask(let id, let update): backgroundTask(id, update)
+            case .settings(let model, let effort, let permissions): settings(model: model, effort: effort, permissions: permissions)
+            }
+        }
+    }
+
+    // MARK: - Blocks
+
+    private func markChanged(_ index: Int) {
+        dirtyFrom = min(dirtyFrom ?? index, index)
+    }
+
+    /// Regroups the items from the block holding the first changed one: an arrival usually
+    /// touches only the last block, a tool result the block of its call.
+    private func regroup() {
+        guard let from = dirtyFrom else { return }
+        dirtyFrom = nil
+        let k = blockStarts.lastIndex { $0 <= from } ?? 0
+        let start = k < blockStarts.count ? blockStarts[k] : 0
+        let grouped = ChatBlock.group(items[min(start, items.count)...])
+        blocks.replaceSubrange(min(k, blocks.count)..., with: grouped.map(\.block))
+        blockStarts.replaceSubrange(min(k, blockStarts.count)..., with: grouped.map(\.start))
+        for (block, _) in grouped {
+            if case .user(let text, _) = block.content { sentImagePaths.formUnion(MediaItem.paths(in: text)) }
+        }
+        blocksVersion += 1
+    }
+
+    /// The first block that arrived after `readTo`, and how many messages came from there on.
+    /// Kept until the blocks or the read mark change, since the view asks for it for every row.
+    func unread(after readTo: Double) -> (id: String, count: Int)? {
+        let blocks = self.blocks
+        if let cached = unreadCache, cached.readTo == readTo, cached.version == blocksVersion { return cached.value }
+        var value: (id: String, count: Int)?
+        // A second's grace: tmux keeps activity in whole seconds.
+        if let first = blocks.firstIndex(where: { ($0.date?.timeIntervalSince1970 ?? 0) > readTo + 1 }) {
+            value = (blocks[first].id, max(blocks[first...].filter(\.isMessage).count, 1))
+        }
+        unreadCache = (readTo, blocksVersion, value)
+        return value
     }
 
     /// Parses the history just above what's shown with its own parser and puts it in
@@ -398,31 +666,42 @@ final class Conversation: TranscriptBuilder {
             return
         }
         Logger.conversation.debug("\(self.session.id, privacy: .public): earlier history \(newStart)..<\(end), \(data.count) bytes")
+        let started = generation
+        let events = await reader.parseHistory(data)
+        guard started == generation, historyStart == end, self.path == path else { return }
         let recent = items, keptTitle = title
         items = []; toolIndex = [:]
         readingHistory = true
-        let history = source.makeParser()
-        for line in data.split(separator: 0x0A) { history.ingest(Data(line), into: self) }
+        replay(events)
         readingHistory = false
         items += recent
         if let keptTitle { title = keptTitle }
         toolIndex = Dictionary(items.enumerated().compactMap { i, item in
             if case .tool(let t) = item.kind { (t.id, i) } else { nil }
         }, uniquingKeysWith: { _, b in b })
+        blocks = []; blockStarts = []
+        markChanged(0)
+        regroup()
         historyStart = newStart
         hasEarlier = newStart > 0
     }
 
-    // MARK: - TranscriptBuilder
+    // MARK: - What the transcript holds
 
     func title(_ title: String) { self.title = title }
 
     func lineDate(_ date: Date?) { readingDate = date }
 
+    private func append(_ kind: ChatItem.Kind, id: String) {
+        markChanged(items.count)
+        items.append(ChatItem(id: id, kind: kind, date: readingDate))
+    }
+
     func user(_ text: String, images: [Data], id: String) {
-        let arrival = !readingHistory && (!text.isEmpty || !images.isEmpty)
+        // With nothing pending there's nothing to settle, and normalizing the text costs two regexes.
+        let arrival = !readingHistory && (!text.isEmpty || !images.isEmpty) && !pending.isEmpty
         if arrival, settles(text, images: images.count) { tookPendingPlace.insert(id) }
-        items.append(ChatItem(id: id, kind: .user(text, images: images), date: readingDate))
+        append(.user(text, images: images), id: id)
         if arrival { settlePending(with: text, images: images.count) }
     }
 
@@ -431,34 +710,55 @@ final class Conversation: TranscriptBuilder {
         pending.removeAll { $0.text.contains(path) }
     }
 
-    func assistant(_ text: String, id: String) { items.append(ChatItem(id: id, kind: .assistant(text), date: readingDate)) }
+    func assistant(_ text: String, id: String) { append(.assistant(text), id: id) }
 
+    /// A call, with its result when that was read first.
     func tool(_ call: ToolCall, id: String) {
+        var call = call
+        if let early = unmatchedResults.removeValue(forKey: call.id) {
+            if let text = early.text { attach(text, isError: early.isError, to: &call) }
+            if !early.images.isEmpty { call.images = Array(early.images.prefix(Limits.imagesPerStep)) }
+        }
         toolIndex[call.id] = items.count
-        items.append(ChatItem(id: id, kind: .tool(call), date: readingDate))
+        append(.tool(call), id: id)
     }
 
-    /// Joins a result to its call. A message sent while the agent asked a question
-    /// arrives as that question's result, so it settles the pending copy.
-    func toolResult(of toolID: String, text: String, isError: Bool) {
-        guard let index = toolIndex[toolID], index < items.count, case .tool(var call) = items[index].kind else { return }
-        call.result = String(text.prefix(Limits.toolResultCharacters))
+    private func attach(_ result: String, isError: Bool, to call: inout ToolCall) {
+        call.result = String(result.prefix(Limits.toolResultCharacters))
         call.isError = isError
         call.readAnswers()
+    }
+
+    /// Joins a result to its call, or keeps it for the call when that isn't read yet. A message
+    /// sent while the agent asked a question arrives as that question's result, so it settles
+    /// the pending copy.
+    func toolResult(of toolID: String, text: String, isError: Bool) {
+        guard let index = toolIndex[toolID], index < items.count, case .tool(var call) = items[index].kind else {
+            unmatchedResults[toolID, default: UnmatchedResult()].text = text
+            unmatchedResults[toolID]?.isError = isError
+            return
+        }
+        attach(text, isError: isError, to: &call)
+        markChanged(index)
         items[index].kind = .tool(call)
         if !readingHistory, !text.isEmpty, call.category == .question { settlePending(with: text, images: 0) }
     }
 
     func toolImages(of toolID: String, _ images: [Data]) {
-        guard !images.isEmpty, let index = toolIndex[toolID], index < items.count, case .tool(var call) = items[index].kind else { return }
+        guard !images.isEmpty else { return }
+        guard let index = toolIndex[toolID], index < items.count, case .tool(var call) = items[index].kind else {
+            unmatchedResults[toolID, default: UnmatchedResult()].images = images
+            return
+        }
         call.images = Array(images.prefix(Limits.imagesPerStep))
+        markChanged(index)
         items[index].kind = .tool(call)
     }
 
-    func event(_ text: String, id: String) { items.append(ChatItem(id: id, kind: .event(text), date: readingDate)) }
-    func summary(_ text: String, id: String) { items.append(ChatItem(id: id, kind: .summary(text), date: readingDate)) }
-    func skill(_ name: String, _ body: String, id: String) { items.append(ChatItem(id: id, kind: .skill(name, body), date: readingDate)) }
-    func report(_ text: String, id: String) { items.append(ChatItem(id: id, kind: .report(text), date: readingDate)) }
+    func event(_ text: String, id: String) { append(.event(text), id: id) }
+    func summary(_ text: String, id: String) { append(.summary(text), id: id) }
+    func skill(_ name: String, _ body: String, id: String) { append(.skill(name, body), id: id) }
+    func report(_ text: String, id: String) { append(.report(text), id: id) }
 
 
     func plan(_ todos: [Todo]) {
@@ -493,9 +793,11 @@ final class Conversation: TranscriptBuilder {
     /// Text for matching sent against arrived, ignoring case, spacing, the agent's
     /// `<pasted_content>` wrapping and the paths of images uploaded with the message,
     /// which arrive as images instead.
+    private static let pastedTag = NSRegularExpression.fixed(#"</?pasted_content[^>]*>"#)
+    private static let uploadedImage = NSRegularExpression.fixed(#"\S*/\.cache/swarm/image-\S+"#)
+
     private static func normalized(_ s: String) -> String {
-        s.replacingOccurrences(of: #"</?pasted_content[^>]*>"#, with: " ", options: .regularExpression)
-            .replacingOccurrences(of: #"\S*/\.cache/swarm/image-\S+"#, with: " ", options: .regularExpression)
+        uploadedImage.replacing(in: pastedTag.replacing(in: s, with: " "), with: " ")
             .lowercased().components(separatedBy: .whitespacesAndNewlines).filter { !$0.isEmpty }.joined(separator: " ")
     }
 
@@ -547,11 +849,22 @@ final class Conversation: TranscriptBuilder {
     /// agent's input box.
     private func readScreen() async {
         guard let out = try? await ConnectionPool.shared.run(tmux.capturePane(styled: true, last: Limits.screenLinesRead), on: host) else { return }
-        let styled = out.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
-        let lines = styled.map(ScreenText.plain)
-        let newSuggestion = agent.suggestion(styled: styled)
+        await show(screen: out)
+    }
+
+    /// Takes in a capture of the screen, from a read or the stream.
+    private func show(screen out: String) async {
+        // Read off the main actor: dozens of lines through the plugin's patterns on every poll.
+        let agent = self.agent
+        let (newSuggestion, screen, tail) = await Task.detached(priority: .userInitiated) {
+            let styled = out.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+            let lines = styled.map(ScreenText.plain)
+            let tail = Array(lines.map { $0.trimmingCharacters(in: .whitespaces) }
+                .filter { !$0.isEmpty && !$0.unicodeScalars.allSatisfy { "─━│┃╭╮╰╯ ".unicodeScalars.contains($0) } }
+                .suffix(Limits.screenTailLines))
+            return (agent.suggestion(styled: styled), agent.read(screen: lines), tail)
+        }.value
         if newSuggestion != suggestion { suggestion = newSuggestion }
-        let screen = agent.read(screen: lines)
         if screen.working != working { working = screen.working }
         if screen.activeAgents != activeAgents { activeAgents = screen.activeAgents }
         if screen.backgroundCount != backgroundCount { backgroundCount = screen.backgroundCount }
@@ -563,9 +876,6 @@ final class Conversation: TranscriptBuilder {
         }
         if let m = screen.model, m != screenModel { screenModel = m }
         if let e = screen.effort, e != screenEffort { screenEffort = e }
-        let tail = Array(lines.map { $0.trimmingCharacters(in: .whitespaces) }
-            .filter { !$0.isEmpty && !$0.unicodeScalars.allSatisfy { "─━│┃╭╮╰╯ ".unicodeScalars.contains($0) } }
-            .suffix(Limits.screenTailLines))
         if tail != screenTail { screenTail = tail }
         if screen.prompt != prompt { prompt = screen.prompt }
         if screen.signIn != signIn { signIn = screen.signIn }
@@ -781,7 +1091,7 @@ extension Conversation {
     /// message pending, then the transcript bringing it, a tool and its result, and the reply.
     func demoSend(_ text: String) async {
         func line(_ json: [String: Any]) {
-            if let data = try? JSONSerialization.data(withJSONObject: json) { arrive(data) }
+            if let data = try? JSONSerialization.data(withJSONObject: json) { Task { await arrive(data) } }
         }
         let n = items.count
         withAnimation(Motion.quick) { pending.append(PendingMessage(text: text, queued: working)) }

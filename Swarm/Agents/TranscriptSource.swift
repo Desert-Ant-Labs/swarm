@@ -9,7 +9,7 @@ protocol TranscriptSource: Sendable {
     /// A script printing a newer transcript written since `since`, as a command like
     /// /clear may start a new file.
     func newerScript(than path: String, since: Date) -> String?
-    @MainActor func makeParser() -> any TranscriptParser
+    func makeParser() -> any TranscriptParser
 
     /// Sent as a typed command rather than pasted as a message.
     func isCommand(_ text: String) -> Bool
@@ -67,19 +67,14 @@ extension TranscriptSource {
     func commands(project: String, on host: Host) async -> [SlashCommand] { [] }
 }
 
-/// Reads one transcript line by line into a conversation, keeping whatever state the
-/// format needs between lines.
-@MainActor
+/// Reads one transcript line by line into a builder, keeping whatever state the format
+/// needs between lines. Used by one reader at a time, off the main actor.
 protocol TranscriptParser: AnyObject {
     func ingest(_ line: Data, into conversation: TranscriptBuilder)
 }
 
-/// The conversation a transcript parser writes into, item by item.
-@MainActor
+/// What a transcript parser writes into, item by item.
 protocol TranscriptBuilder: AnyObject {
-    /// Reading older history, which must not settle a pending message or replace a
-    /// newer plan.
-    var readingHistory: Bool { get }
     /// When the line being read was recorded: the items it makes take this time.
     func lineDate(_ date: Date?)
     func title(_ title: String)
@@ -111,4 +106,77 @@ extension TranscriptBuilder {
     func workingDirectory(_ path: String) {}
     func backgroundTask(_ id: String, _ update: BackgroundTask.Update) {}
     func settings(model: String?, effort: String?, permissions: String?) {}
+}
+
+/// One call a parser made, recorded off the main actor and played into the conversation on it.
+enum TranscriptEvent: @unchecked Sendable {
+    case lineDate(Date?)
+    case title(String)
+    case user(String, images: [Data], id: String)
+    case imageSource(String)
+    case assistant(String, id: String)
+    case tool(ToolCall, id: String)
+    case toolResult(String, text: String, isError: Bool)
+    case toolImages(String, [Data])
+    case event(String, id: String)
+    case summary(String, id: String)
+    case skill(String, String, id: String)
+    case report(String, id: String)
+    case plan([Todo])
+    case workingDirectory(String)
+    case backgroundTask(String, BackgroundTask.Update)
+    case settings(model: String?, effort: String?, permissions: String?)
+}
+
+/// A builder that only records, so parsing, JSON decoding and image base64 run off the main actor.
+final class TranscriptRecorder: TranscriptBuilder {
+    private(set) var events: [TranscriptEvent] = []
+
+    /// The events `parser` makes of the whole lines in `data`.
+    static func events(of data: Data, with parser: any TranscriptParser) -> [TranscriptEvent] {
+        let recorder = TranscriptRecorder()
+        for line in data.split(separator: 0x0A) { parser.ingest(Data(line), into: recorder) }
+        return recorder.events
+    }
+
+    func lineDate(_ date: Date?) { events.append(.lineDate(date)) }
+    func title(_ title: String) { events.append(.title(title)) }
+    func user(_ text: String, images: [Data], id: String) { events.append(.user(text, images: images, id: id)) }
+    func imageSource(_ path: String) { events.append(.imageSource(path)) }
+    func assistant(_ text: String, id: String) { events.append(.assistant(text, id: id)) }
+    func tool(_ call: ToolCall, id: String) { events.append(.tool(call, id: id)) }
+    func toolResult(of toolID: String, text: String, isError: Bool) { events.append(.toolResult(toolID, text: text, isError: isError)) }
+    func toolImages(of toolID: String, _ images: [Data]) { events.append(.toolImages(toolID, images)) }
+    func event(_ text: String, id: String) { events.append(.event(text, id: id)) }
+    func summary(_ text: String, id: String) { events.append(.summary(text, id: id)) }
+    func skill(_ name: String, _ body: String, id: String) { events.append(.skill(name, body, id: id)) }
+    func report(_ text: String, id: String) { events.append(.report(text, id: id)) }
+    func plan(_ todos: [Todo]) { events.append(.plan(todos)) }
+    func workingDirectory(_ path: String) { events.append(.workingDirectory(path)) }
+    func backgroundTask(_ id: String, _ update: BackgroundTask.Update) { events.append(.backgroundTask(id, update)) }
+    func settings(model: String?, effort: String?, permissions: String?) {
+        events.append(.settings(model: model, effort: effort, permissions: permissions))
+    }
+}
+
+/// Parses a conversation's transcript off the main actor. Owns the live parser, whose state
+/// carries from one read to the next; earlier history gets a parser of its own.
+actor TranscriptReader {
+    private let source: any TranscriptSource
+    private let parser: any TranscriptParser
+
+    init(source: any TranscriptSource) {
+        self.source = source
+        parser = source.makeParser()
+    }
+
+    /// The new whole lines, read with the live parser.
+    func parse(_ data: Data) -> [TranscriptEvent] {
+        TranscriptRecorder.events(of: data, with: parser)
+    }
+
+    /// Lines from before what was read, with a fresh parser.
+    func parseHistory(_ data: Data) -> [TranscriptEvent] {
+        TranscriptRecorder.events(of: data, with: source.makeParser())
+    }
 }

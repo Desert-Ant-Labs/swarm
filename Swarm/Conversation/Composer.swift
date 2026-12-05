@@ -22,6 +22,8 @@ struct Composer: View {
     /// Personal data in the draft, from the last scan, and the text that scan read.
     @State private var personalData: Redaction?
     @State private var scannedText = ""
+    /// The scanned text without its trailing space, kept so a keystroke trims only the draft.
+    @State private var scannedBody = ""
     /// The draft before its personal data was replaced, to put back while it's unchanged.
     @State private var replaced: (original: String, redacted: String, found: Redaction)?
     /// The draft a send was held back for, for a red find, so sending it again goes through.
@@ -70,8 +72,25 @@ struct Composer: View {
             : "Reply to \(conversation.agent.shortName)"
     }
     private var canSend: Bool { !uploading && (!isEmpty || !uploadedPaths.isEmpty || suggestion != nil) }
-    /// The slash commands that match what's typed.
-    private var commandMatches: [SlashCommand] { SlashCommand.matches(draft, in: conversation.slashCommands) }
+    /// The slash commands that match what's typed, found once per change of the draft or the
+    /// commands: the body read them five times a keystroke.
+    @State private var commandMatches: [SlashCommand] = []
+
+    private func matchCommands() {
+        let found = SlashCommand.matches(draft, in: conversation.slashCommands)
+        guard found != commandMatches else { return }
+        if found.map(\.name) != commandMatches.map(\.name) { commandIndex = 0 }
+        commandMatches = found
+    }
+
+    /// Set once the saved draft is read back, so the empty field before that doesn't erase it.
+    @State private var draftRestored = false
+
+    private func saveDraft() {
+        guard draftRestored else { return }
+        if draft.isEmpty { UserDefaults.standard.removeObject(forKey: draftKey) }
+        else { UserDefaults.standard.set(draft, forKey: draftKey) }
+    }
 
     private func complete(_ command: SlashCommand) {
         draft = "/\(command.name) "
@@ -253,7 +272,7 @@ struct Composer: View {
         .task(id: checksPersonalData ? draft : "") {
             if let replaced, replaced.redacted != draft { self.replaced = nil }
             guard checksPersonalData, !isEmpty else { personalData = nil; return }
-            guard !isReplaced, PersonalData.body(of: draft) != PersonalData.body(of: scannedText) else { return }
+            guard !isReplaced, PersonalData.body(of: draft) != scannedBody else { return }
             try? await Task.sleep(for: .milliseconds(300))
             guard !Task.isCancelled else { return }
             let text = draft
@@ -261,11 +280,13 @@ struct Composer: View {
             guard !Task.isCancelled else { return }
             personalData = found
             scannedText = text
+            scannedBody = PersonalData.body(of: text)
         }
         .animation(Motion.quick, value: commandMatches)
-        .onChange(of: commandMatches.map(\.name)) { commandIndex = 0 }
+        .onChange(of: conversation.slashCommands) { matchCommands() }
         .onAppear {
             if draft.isEmpty, let saved = UserDefaults.standard.string(forKey: draftKey) { draft = saved }
+            draftRestored = true
             #if DEBUG
             if var text = DebugFlag.draft.value {
                 let expand = text.hasPrefix("expand:")
@@ -290,10 +311,19 @@ struct Composer: View {
             conversation.replyWith = nil
             take(material)
         }
-        .onChange(of: draft) { _, text in
-            if text.isEmpty { UserDefaults.standard.removeObject(forKey: draftKey) }
-            else { UserDefaults.standard.set(text, forKey: draftKey); heldSuggestion = nil }
+        .onChange(of: draft, initial: true) { _, text in
+            if !text.isEmpty { heldSuggestion = nil }
+            matchCommands()
         }
+        // Saved once typing pauses, not on every key; at once when the field empties or goes.
+        .task(id: draft) {
+            if !draft.isEmpty {
+                try? await Task.sleep(for: .milliseconds(600))
+                guard !Task.isCancelled else { return }
+            }
+            saveDraft()
+        }
+        .onDisappear { saveDraft() }
         .onChange(of: conversation.suggestion, initial: true) { _, new in
             if let new { heldSuggestion = new }
         }
@@ -564,7 +594,7 @@ struct Composer: View {
         checkingSend = true
         defer { checkingSend = false }
         let text = draft
-        if PersonalData.body(of: text) != PersonalData.body(of: scannedText) {
+        if PersonalData.body(of: text) != scannedBody {
             guard let found = await PersonalData.scan(text, within: .seconds(1)) else {
                 if draft == text { sendNow() }
                 return
@@ -572,6 +602,7 @@ struct Composer: View {
             guard draft == text else { return }
             personalData = found
             scannedText = text
+            scannedBody = PersonalData.body(of: text)
         }
         if let personalData, PersonalData.ranges(personalData, scanned: scannedText, in: text)
             .contains(where: { PersonalData.sensitive.contains($0.item.label) }) {

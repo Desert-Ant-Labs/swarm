@@ -90,7 +90,7 @@ struct ClaudePlugin: AgentPlugin {
         func isMessage(_ line: String) -> Bool {
             guard line.hasPrefix("⏺ ") else { return false }
             let body = line.dropFirst(2)
-            if body.range(of: #"^[A-Z][A-Za-z]*(\(|$)"#, options: .regularExpression) != nil { return false }
+            if Self.toolLine.matches(String(body)) { return false }
             let lower = body.lowercased()
             let notes = ["background", "running ", "ran ", "remote control", "automatic replies",
                          "interrupted", "compact", "task ", "agent "]
@@ -113,6 +113,9 @@ struct ClaudePlugin: AgentPlugin {
         }
         return screen
     }
+
+    /// A tool call's line, "Bash(…)" or a bare tool name, compiled once since every poll reads it.
+    private static let toolLine = NSRegularExpression.fixed(#"^[A-Z][A-Za-z]*(\(|$)"#)
 
     func suggestion(styled lines: [String]) -> String? { ClaudeScreen.suggestion(in: lines) }
 

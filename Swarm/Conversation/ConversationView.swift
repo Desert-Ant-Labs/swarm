@@ -31,10 +31,8 @@ struct ConversationView: View {
     @State private var atBottom = true
     /// Off for the first load, so history appears at once instead of fading in.
     @State private var animateArrivals = false
-    /// Find in the conversation: shown, what's typed, which match is current, and reading further back.
-    @State private var finding = false
-    @State private var findQuery = ""
-    @State private var findIndex = 0
+    /// Find in the conversation, and whether it's reading further back.
+    @State private var find = ThreadFind()
     @State private var searchingEarlier = false
     /// Whether the unread line is on screen, and whether it has been, which retires its jump button.
     @State private var unreadVisible = false
@@ -44,7 +42,7 @@ struct ConversationView: View {
     init(conversation: Conversation) {
         self.conversation = conversation
         _media = State(initialValue: ThreadMediaSource {
-            ThreadMedia.items(in: ChatBlock.group(conversation.items), sent: Self.sentImagePaths(in: conversation))
+            ThreadMedia.items(in: conversation.blocks, sent: Self.sentImagePaths(in: conversation))
         })
     }
 
@@ -66,7 +64,7 @@ struct ConversationView: View {
     var body: some View {
         messages
             .overlay(alignment: .top) {
-                if let unread, !unreadVisible, !unreadSeen, !finding {
+                if let unread, !unreadVisible, !unreadSeen, !find.shown {
                     UnreadJump(count: unread.count) {
                         unreadSeen = true
                         jump(to: unread.id, anchor: UnitPoint(x: 0.5, y: 0.15))
@@ -78,12 +76,11 @@ struct ConversationView: View {
             .animation(Motion.gentle, value: unread == nil || unreadVisible || unreadSeen)
             .onChange(of: unread?.id) { unreadSeen = false }
             .overlay(alignment: .top) {
-                if finding {
-                    let matches = self.matches
-                    FindBar(query: $findQuery, count: matches.count, current: min(findIndex, max(matches.count - 1, 0)),
-                            canSearchEarlier: conversation.hasEarlier, searchingEarlier: searchingEarlier,
-                            onStep: { step($0) }, onSearchEarlier: { searchEarlier() },
-                            onClose: { withAnimation(Motion.quick) { finding = false; findQuery = "" } })
+                if find.shown {
+                    FindOverlay(find: find, conversation: conversation, searchingEarlier: searchingEarlier,
+                                onSearched: { if let id = find.matches.last { jump(to: id) } },
+                                onStep: { step($0) }, onSearchEarlier: { searchEarlier() },
+                                onClose: { withAnimation(Motion.quick) { find.close() } })
                         .padding(.top, Space.s)
                         .transition(.move(edge: .top).combined(with: .opacity))
                 }
@@ -99,11 +96,8 @@ struct ConversationView: View {
                 .leadingSheet()
             }
             #endif
-            .onChange(of: model.findInConversation) { if paneIsFocused { withAnimation(Motion.quick) { finding = true } } }
-            .onChange(of: findQuery) {
-                findIndex = max(matches.count - 1, 0)
-                if let id = matches.last { jump(to: id) }
-            }
+            .onChange(of: model.findInConversation) { if paneIsFocused { withAnimation(Motion.quick) { find.shown = true } } }
+            .onChange(of: conversation.blocksVersion) { if find.shown { find.refresh(in: conversation.blocks) } }
             .environment(\.openURL, OpenURLAction { url in
                 guard let path = FileLinks.path(of: url) else { return url.isSafeToOpenExternally ? .systemAction : .discarded }
                 let folders = [conversation.agentFolder, conversation.session.path].compactMap { $0 }
@@ -126,7 +120,9 @@ struct ConversationView: View {
     private var messages: some View {
         let blocks = self.blocks
         let sent = Self.sentImagePaths(in: conversation)
-        let found = matches
+        let current = find.current
+        let found = find.matchSet
+        let unreadID = unread?.id
         return ScrollView {
             VStack(alignment: .leading, spacing: ChatStyle.space(Space.xl)) {
                 if hasEarlier(blocks) {
@@ -140,7 +136,7 @@ struct ConversationView: View {
                         .padding(.bottom, ChatStyle.space(Space.s))
                 }
                 ForEach(blocks.suffix(shownBlocks)) { block in
-                    if block.id == unread?.id {
+                    if block.id == unreadID {
                         UnreadLine()
                             .onScrollVisibilityChange(threshold: 0.5) { visible in
                                 unreadVisible = visible
@@ -149,9 +145,8 @@ struct ConversationView: View {
                     }
                     row(block, sent: sent)
                         .environment(\.threadMedia, media)
-                        .environment(\.findWord, found.indices.contains(findIndex) && found[findIndex] == block.id
-                                     ? findQuery.trimmingCharacters(in: .whitespaces) : nil)
-                        .background { findHighlight(block.id, in: found) }
+                        .environment(\.findWord, current == block.id ? find.word : nil)
+                        .background { findHighlight(block.id, in: found, current: current) }
                         // A sent message arriving replaces its pending copy in the same spot: an
                         // entrance there drew both at once, and the thread jumped a message's height.
                         .transition(conversation.tookPendingPlace.contains(block.id) ? .identity : Self.arrival)
@@ -181,7 +176,7 @@ struct ConversationView: View {
                 // Always laid out, shown or not: coming and going, it moved the whole thread a line,
                 // and faded out over the reply that took its place. It leaves at once for that reason.
                 let active = state == .working || state == .needsYou
-                StatusBadge(state: state == .needsYou ? .needsYou : .working)
+                StatusBadge(state: state == .needsYou ? .needsYou : .working, running: active)
                     .opacity(active ? 1 : 0)
                     .animation(active ? Motion.quick : nil, value: active)
                     .padding(.top, ChatStyle.space(Space.xxs))
@@ -351,11 +346,9 @@ struct ConversationView: View {
 
     /// Images you sent, by path: an agent reading one doesn't show it a second time.
     private static func sentImagePaths(in conversation: Conversation) -> Set<String> {
-        var paths = Set(conversation.pending.flatMap { MediaItem.paths(in: $0.text) })
-        for item in conversation.items {
-            if case .user(let text, _) = item.kind { paths.formUnion(MediaItem.paths(in: text)) }
-        }
-        return paths
+        let sent = conversation.sentImagePaths
+        guard !conversation.pending.isEmpty else { return sent }
+        return sent.union(conversation.pending.flatMap { MediaItem.paths(in: $0.text) })
     }
 
     #if os(macOS)
@@ -421,28 +414,19 @@ struct ConversationView: View {
 
     // MARK: - Find
 
-    /// The blocks that contain what's typed, oldest first.
-    private var matches: [String] {
-        let q = findQuery.trimmingCharacters(in: .whitespaces)
-        guard finding, !q.isEmpty else { return [] }
-        return blocks.filter { $0.searchText.localizedCaseInsensitiveContains(q) }.map(\.id)
-    }
-
-    @ViewBuilder private func findHighlight(_ id: String, in matches: [String]) -> some View {
-        if !matches.isEmpty {
-            if let i = matches.firstIndex(of: id) {
-                RoundedRectangle.rounded(Radius.s)
-                    .fill(Theme.attention.opacity(i == findIndex ? 0.16 : 0.06))
-                    .padding(-Space.s)
-            }
+    @ViewBuilder private func findHighlight(_ id: String, in matches: Set<String>, current: String?) -> some View {
+        if matches.contains(id) {
+            RoundedRectangle.rounded(Radius.s)
+                .fill(Theme.attention.opacity(id == current ? 0.16 : 0.06))
+                .padding(-Space.s)
         }
     }
 
     private func step(_ by: Int) {
-        let matches = self.matches
+        let matches = find.matches
         guard !matches.isEmpty else { return }
-        findIndex = (findIndex + by + matches.count) % matches.count
-        jump(to: matches[findIndex])
+        find.index = (find.index + by + matches.count) % matches.count
+        jump(to: matches[find.index])
     }
 
     /// Lays the block out if it's above what's shown, then scrolls it to the middle.
@@ -461,16 +445,17 @@ struct ConversationView: View {
         guard !searchingEarlier else { return }
         searchingEarlier = true
         Task {
-            let before = matches.count
+            let before = find.matches.count
             for _ in 0..<12 {
                 guard conversation.hasEarlier else { break }
                 await conversation.loadEarlier()
-                if matches.count > before { break }
+                find.refresh(in: conversation.blocks)
+                if find.matches.count > before { break }
             }
-            let found = matches.count - before
+            let found = find.matches.count - before
             if found > 0 {
-                findIndex = found - 1
-                jump(to: matches[findIndex])
+                find.index = found - 1
+                jump(to: find.matches[find.index])
             }
             searchingEarlier = false
         }
@@ -486,8 +471,9 @@ struct ConversationView: View {
         Group {
             #if os(iOS)
             let reveal = loadingMore ? 1 : min(pulled / Self.pullDistance, 1)
-            Loading(size: .small)
-                .opacity(hasEarlier(blocks) || loadingMore ? reveal : 0)
+            let shown = (hasEarlier(blocks) || loadingMore) && reveal > 0
+            Loading(size: .small, running: shown)
+                .opacity(shown ? reveal : 0)
                 .scaleEffect(0.6 + 0.4 * reveal)
                 // In the space the pull opens above the thread, then in line while it loads.
                 .frame(height: loadingMore ? ChatStyle.space(Space.xl) : 1, alignment: .bottom)
@@ -548,7 +534,7 @@ struct ConversationView: View {
         #endif
     }
 
-    private var blocks: [ChatBlock] { ChatBlock.group(conversation.items) }
+    private var blocks: [ChatBlock] { conversation.blocks }
 
     /// How far to pull down past the top to load earlier messages.
     private static let pullDistance: CGFloat = 70
@@ -557,13 +543,81 @@ struct ConversationView: View {
     /// and how many messages came from there on.
     private var unread: (id: String, count: Int)? {
         guard let readTo = model.sessions.marks.readUpTo[conversation.session.id] else { return nil }
-        let blocks = self.blocks
-        // A second's grace: tmux keeps activity in whole seconds.
-        guard let first = blocks.firstIndex(where: { ($0.date?.timeIntervalSince1970 ?? 0) > readTo + 1 }) else { return nil }
-        let count = blocks[first...].filter {
-            switch $0.content { case .user, .assistant: true; default: false }
-        }.count
-        return (blocks[first].id, max(count, 1))
+        return conversation.unread(after: readTo)
+    }
+}
+
+/// Find's state, apart from the view: a keystroke changes only the query, which only the find
+/// bar reads, and the matches change once the typing pauses.
+@MainActor
+@Observable
+final class ThreadFind {
+    var shown = false
+    var query = ""
+    /// The text the matches are for, as typed.
+    private(set) var word: String?
+    /// The blocks that contain it, oldest first.
+    private(set) var matches: [String] = [] { didSet { matchSet = Set(matches) } }
+    private(set) var matchSet: Set<String> = []
+    var index = 0
+
+    var current: String? { matches.indices.contains(index) ? matches[index] : nil }
+
+    /// Matches for the query, the newest one current.
+    func search(in blocks: [ChatBlock]) {
+        let q = query.trimmingCharacters(in: .whitespaces)
+        word = q.isEmpty ? nil : q
+        matches = Self.matches(of: q, in: blocks)
+        index = max(matches.count - 1, 0)
+    }
+
+    /// Matches again after the blocks changed, keeping the current one.
+    func refresh(in blocks: [ChatBlock]) {
+        guard let word else { return }
+        let was = current
+        let found = Self.matches(of: word, in: blocks)
+        guard found != matches else { return }
+        matches = found
+        index = was.flatMap { found.firstIndex(of: $0) } ?? min(index, max(found.count - 1, 0))
+    }
+
+    func close() {
+        shown = false
+        query = ""
+        word = nil
+        matches = []
+        index = 0
+    }
+
+    private static func matches(of q: String, in blocks: [ChatBlock]) -> [String] {
+        guard !q.isEmpty else { return [] }
+        let lower = q.lowercased()
+        return blocks.filter { $0.searchText.contains(lower) }.map(\.id)
+    }
+}
+
+/// The find bar, a view of its own so typing in it redraws only it.
+private struct FindOverlay: View {
+    @Bindable var find: ThreadFind
+    let conversation: Conversation
+    let searchingEarlier: Bool
+    let onSearched: () -> Void
+    let onStep: (Int) -> Void
+    let onSearchEarlier: () -> Void
+    let onClose: () -> Void
+
+    var body: some View {
+        FindBar(query: $find.query, count: find.matches.count, current: min(find.index, max(find.matches.count - 1, 0)),
+                canSearchEarlier: conversation.hasEarlier, searchingEarlier: searchingEarlier,
+                onStep: onStep, onSearchEarlier: onSearchEarlier, onClose: onClose)
+            // Searched once typing pauses, not on every key.
+            .task(id: find.query) {
+                guard find.query.trimmingCharacters(in: .whitespaces) != (find.word ?? "") else { return }
+                try? await Task.sleep(for: .milliseconds(150))
+                guard !Task.isCancelled else { return }
+                find.search(in: conversation.blocks)
+                onSearched()
+            }
     }
 }
 

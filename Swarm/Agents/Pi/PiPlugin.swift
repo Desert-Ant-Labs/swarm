@@ -108,11 +108,10 @@ struct PiTranscripts: TranscriptSource {
         """
     }
 
-    @MainActor func makeParser() -> any TranscriptParser { PiTranscriptParser() }
+    func makeParser() -> any TranscriptParser { PiTranscriptParser() }
 }
 
 /// Parses Pi's session file: `message` records with a role and content blocks.
-@MainActor
 final class PiTranscriptParser: TranscriptParser {
     func ingest(_ line: Data, into c: TranscriptBuilder) {
         guard let d = try? JSONSerialization.jsonObject(with: line) as? [String: Any] else { return }
@@ -169,7 +168,7 @@ final class PiTranscriptParser: TranscriptParser {
     /// An image block's bytes: `{type: image, data, mimeType}`.
     private static func image(_ block: [String: Any]) -> Data? {
         guard block["type"] as? String == "image", let base64 = block["data"] as? String else { return nil }
-        return Data(base64Encoded: base64)
+        return TranscriptImage.data(base64: base64)
     }
 
     private static func call(_ block: [String: Any]) -> ToolCall {

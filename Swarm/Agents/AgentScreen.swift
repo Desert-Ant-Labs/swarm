@@ -232,7 +232,39 @@ enum ScreenText {
 
     /// The text without styling codes or link markers (OSC 8, which wraps a link's label).
     static func plain(_ s: String) -> String {
-        s.replacingOccurrences(of: #"\x1B\[[0-9;:]*[A-Za-z]"#, with: "", options: .regularExpression)
-            .replacingOccurrences(of: #"\x1B\][^\x07\x1B]*(\x07|\x1B\\)"#, with: "", options: .regularExpression)
+        guard s.contains("\u{1B}") else { return s }
+        return link.replacing(in: style.replacing(in: s))
+    }
+
+    private static let style = NSRegularExpression.fixed(#"\x1B\[[0-9;:]*[A-Za-z]"#)
+    private static let link = NSRegularExpression.fixed(#"\x1B\][^\x07\x1B]*(\x07|\x1B\\)"#)
+}
+
+/// Patterns compiled once, for text read on every poll: a pattern given as a string is
+/// compiled again on each call.
+extension NSRegularExpression {
+    /// A pattern written in the code, so it always compiles.
+    static func fixed(_ pattern: String) -> NSRegularExpression {
+        try! NSRegularExpression(pattern: pattern)
+    }
+
+    func replacing(in s: String, with template: String = "") -> String {
+        stringByReplacingMatches(in: s, range: NSRange(s.startIndex..., in: s), withTemplate: template)
+    }
+
+    func matches(_ s: String) -> Bool {
+        firstMatch(in: s, range: NSRange(s.startIndex..., in: s)) != nil
+    }
+
+    /// The first match's range in `s`.
+    func range(in s: String) -> Range<String.Index>? {
+        firstMatch(in: s, range: NSRange(s.startIndex..., in: s)).flatMap { Range($0.range, in: s) }
+    }
+
+    /// The first match's first group.
+    func firstGroup(in s: String) -> String? {
+        guard let m = firstMatch(in: s, range: NSRange(s.startIndex..., in: s)), m.numberOfRanges > 1,
+              let r = Range(m.range(at: 1), in: s) else { return nil }
+        return String(s[r])
     }
 }

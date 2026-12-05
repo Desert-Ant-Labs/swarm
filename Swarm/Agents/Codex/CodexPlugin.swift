@@ -111,7 +111,7 @@ struct CodexTranscripts: TranscriptSource {
         """
     }
 
-    @MainActor func makeParser() -> any TranscriptParser { CodexTranscriptParser() }
+    func makeParser() -> any TranscriptParser { CodexTranscriptParser() }
 
     /// A turn's reasoning effort: under its collaboration mode in newer rollouts, on the turn in older ones.
     static func effort(in turn: [String: Any]) -> String? {
@@ -156,7 +156,6 @@ struct CodexTranscripts: TranscriptSource {
 
 /// Parses Codex's rollout, where `response_item` records carry the conversation.
 /// Items without an id get a UUID, since a counter would repeat across parsers.
-@MainActor
 final class CodexTranscriptParser: TranscriptParser {
     func ingest(_ line: Data, into c: TranscriptBuilder) {
         guard let d = try? JSONSerialization.jsonObject(with: line) as? [String: Any] else { return }
@@ -274,7 +273,7 @@ final class CodexTranscriptParser: TranscriptParser {
     private static func image(_ part: [String: Any]) -> Data? {
         guard part["type"] as? String == "input_image", let url = part["image_url"] as? String,
               let comma = url.firstIndex(of: ","), url.hasPrefix("data:") else { return nil }
-        return Data(base64Encoded: String(url[url.index(after: comma)...]))
+        return TranscriptImage.data(base64: String(url[url.index(after: comma)...]))
     }
 
     /// Codex runs commands through `exec` (or calls other tools from an `exec` script)

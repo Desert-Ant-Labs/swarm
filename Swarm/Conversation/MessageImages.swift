@@ -117,14 +117,19 @@ struct MediaViewer: View {
 
 extension RemoteImageLoader {
     /// A message's image: decoded when it came inline, else fetched from the host.
+    /// An image left on the host in earlier history is fetched here, when its row shows.
     static func image(for item: MediaItem, host: Host?) async -> PlatformImage? {
         switch item.source {
         case .inline(let data):
+            if let hit = cached(item, host: host) { return hit }
+            guard let data = await TranscriptImage.resolve(data, host: host) else { return nil }
             return inlineImage(data, key: item.id)
         case .file(let path):
             guard let host else { return nil }
             return await image(at: path, on: host)
         case .original(let path, let copy):
+            if let hit = cached(item, host: host) { return hit }
+            guard let copy = await TranscriptImage.resolve(copy, host: host) else { return nil }
             guard let host else { return inlineImage(copy, key: item.id) }
             return await original(at: path, copy: copy, key: item.id, on: host)
         }

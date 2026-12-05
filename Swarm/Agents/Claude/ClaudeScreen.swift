@@ -10,10 +10,16 @@ enum ClaudeScreen {
         let rest = String(line[mark.upperBound...])
         let text = ScreenText.plain(rest).trimmingCharacters(in: .whitespaces)
         guard !text.isEmpty, rest.contains("\u{1B}[2m") else { return nil }
-        let undimmed = rest.replacingOccurrences(of: #"\x1B\[2m[^\x1B]*"#, with: "", options: .regularExpression)
+        let undimmed = dim.replacing(in: rest)
         guard ScreenText.plain(undimmed).trimmingCharacters(in: .whitespaces).isEmpty else { return nil }
         return text
     }
+
+    /// Patterns for what's read on every poll, compiled once.
+    private static let dim = NSRegularExpression.fixed(#"\x1B\[2m[^\x1B]*"#)
+    private static let backgroundTasks = NSRegularExpression.fixed(#"(\d+) background tasks?"#)
+    private static let tokens = NSRegularExpression.fixed(#"\s*·\s*[↓↑]\s*[\d.]+k? tokens"#)
+    private static let wideGap = NSRegularExpression.fixed(#"\s{3,}"#)
 
     /// The /login flow, or an expired login reported on an ⎿ error line. Words in
     /// messages don't count, since a conversation can be about logins.
@@ -325,7 +331,7 @@ enum ClaudeScreen {
     /// "3 background tasks" in the footer.
     static func backgroundCount(in lines: [String]) -> Int {
         for line in lines.reversed() {
-            guard let r = line.range(of: #"(\d+) background tasks?"#, options: .regularExpression) else { continue }
+            guard line.contains("background task"), let r = backgroundTasks.range(in: line) else { continue }
             return Int(line[r].prefix { $0.isNumber }) ?? 0
         }
         return 0
@@ -338,8 +344,7 @@ enum ClaudeScreen {
         guard let border = lines.lastIndex(where: { !$0.isEmpty && $0.allSatisfy { $0 == "─" || $0 == "━" } }) else { return [] }
         var result = lines[(border + 1)...].compactMap { line -> String? in
             if line.isEmpty || line.hasPrefix("⏵⏵") || line.hasPrefix("⏸") || line.contains("for shortcuts") || line == "⏺ main" { return nil }
-            var tidy = line.replacingOccurrences(of: #"\s*·\s*[↓↑]\s*[\d.]+k? tokens"#, with: "", options: .regularExpression)
-            tidy = tidy.replacingOccurrences(of: #"\s{3,}"#, with: "  ", options: .regularExpression)
+            let tidy = wideGap.replacing(in: tokens.replacing(in: line), with: "  ")
             return tidy.isEmpty ? nil : tidy
         }
         if backgroundCount > 0 { result.append(backgroundCount == 1 ? "1 background task" : "\(backgroundCount) background tasks") }

@@ -8,8 +8,18 @@ struct ChatBlock: Identifiable {
     /// When its first item was recorded.
     var date: Date? = nil
 
-    /// The words a search looks through: messages, replies and each step's summary and detail.
-    var searchText: String {
+    /// The words a search looks through, lowercased: messages, replies and each step's summary and detail.
+    /// Built once with the block, since Find ran it for every block on every keystroke.
+    let searchText: String
+
+    init(id: String, content: Content, date: Date? = nil) {
+        self.id = id
+        self.content = content
+        self.date = date
+        searchText = Self.searchText(of: content).lowercased()
+    }
+
+    private static func searchText(of content: Content) -> String {
         switch content {
         case .user(let t, _), .assistant(let t), .event(let t), .summary(let t), .report(let t): t
         case .skill(let name, let t): name + "\n" + t
@@ -18,32 +28,44 @@ struct ChatBlock: Identifiable {
         }
     }
 
+    /// A message or reply, the kinds the unread count counts.
+    var isMessage: Bool {
+        switch content { case .user, .assistant: true; default: false }
+    }
+
     /// The conversation's items grouped, a run of tool calls becoming one block.
-    static func group(_ items: [ChatItem]) -> [ChatBlock] {
-        var out: [ChatBlock] = []
+    static func group(_ items: [ChatItem]) -> [ChatBlock] { group(items[...]).map(\.block) }
+
+    /// Items grouped from where a block starts, each block with the index of its first item.
+    /// Starting at a block's first item gives the same blocks as grouping from the top, which
+    /// lets the conversation regroup only its end as items arrive.
+    static func group(_ items: ArraySlice<ChatItem>) -> [(block: ChatBlock, start: Int)] {
+        var out: [(block: ChatBlock, start: Int)] = []
         var run: [ToolCall] = []
         var runID = ""
         var runDate: Date?
+        var runStart = 0
         func flush() {
-            if !run.isEmpty { out.append(ChatBlock(id: runID, content: .tools(run), date: runDate)) }
+            if !run.isEmpty { out.append((ChatBlock(id: runID, content: .tools(run), date: runDate), runStart)) }
             run = []
         }
-        for item in items {
+        for (index, item) in zip(items.indices, items) {
             let date = item.date
+            func add(_ content: Content) { flush(); out.append((ChatBlock(id: item.id, content: content, date: date), index)) }
             switch item.kind {
             case .tool(let call) where !call.questions.isEmpty:
                 // Answered questions read as their own row; open ones show as the question card.
                 flush()
-                if call.result != nil { out.append(ChatBlock(id: item.id, content: .answers(call), date: date)) }
+                if call.result != nil { out.append((ChatBlock(id: item.id, content: .answers(call), date: date), index)) }
             case .tool(let call):
-                if run.isEmpty { runID = item.id; runDate = date }
+                if run.isEmpty { runID = item.id; runDate = date; runStart = index }
                 run.append(call)
-            case .user(let t, let images): flush(); out.append(ChatBlock(id: item.id, content: .user(t, images), date: date))
-            case .assistant(let t): flush(); out.append(ChatBlock(id: item.id, content: .assistant(t), date: date))
-            case .event(let t): flush(); out.append(ChatBlock(id: item.id, content: .event(t), date: date))
-            case .summary(let t): flush(); out.append(ChatBlock(id: item.id, content: .summary(t), date: date))
-            case .skill(let name, let t): flush(); out.append(ChatBlock(id: item.id, content: .skill(name, t), date: date))
-            case .report(let t): flush(); out.append(ChatBlock(id: item.id, content: .report(t), date: date))
+            case .user(let t, let images): add(.user(t, images))
+            case .assistant(let t): add(.assistant(t))
+            case .event(let t): add(.event(t))
+            case .summary(let t): add(.summary(t))
+            case .skill(let name, let t): add(.skill(name, t))
+            case .report(let t): add(.report(t))
             }
         }
         flush()
