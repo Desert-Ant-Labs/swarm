@@ -9,8 +9,8 @@ final class HostProvisioner {
     private let pool = ConnectionPool.shared
     /// Hosts given the `swarm` command and skill this launch.
     @ObservationIgnored private var kitted: Set<String> = []
-    /// The push script last written to each host, so it's only sent again when it changes.
-    @ObservationIgnored private var pushWritten: [String: String] = [:]
+    /// The push file last written to each host, so it's only sent again when it changes.
+    @ObservationIgnored private var pushWritten: [String: RemoteCommand<Void>.Body] = [:]
     @ObservationIgnored private var detecting: Set<String> = []
 
     /// What kind of machine each host is, detected once and remembered.
@@ -25,15 +25,15 @@ final class HostProvisioner {
     func prepare(_ host: Host) {
         let name = host.name
         if machines[name] == nil { detectMachine(host) }
-        if kitted.insert(name).inserted, let script = HostKit.installScript() {
-            Task { _ = try? await pool.runScript(script, on: host, timeout: 20) }
+        if kitted.insert(name).inserted, let kit = HostKit.install() {
+            Task { try? await pool.run(kit, on: host) }
         }
         #if os(iOS)
         // This phone's push token and settings, written again whenever either changes.
-        if let script = Push.shared.hostScript(host: name), pushWritten[name] != script {
-            pushWritten[name] = script
+        if let push = Push.shared.hostCommand(host: name), pushWritten[name] != push.body {
+            pushWritten[name] = push.body
             Task {
-                do { _ = try await pool.runScript(script, on: host, timeout: 20) } catch { pushWritten[name] = nil }
+                do { try await pool.run(push, on: host) } catch { pushWritten[name] = nil }
             }
         }
         #endif

@@ -54,8 +54,8 @@ final class Push {
 
     /// What one host keeps for this phone: its token file, with this phone's settings and its
     /// rules for that host's sessions, or no file when notifications are off. Nil before Apple
-    /// has given a token.
-    func hostScript(host: String) -> String? {
+    /// has given a token. The file is replaced whole, so a retry is safe.
+    func hostCommand(host: String) -> RemoteCommand<Void>? {
         guard let token, token.allSatisfy(\.isHexDigit) else { return nil }
         let settings = NotifySettings.shared
         let dir = "\"$HOME/.cache/swarm/push\""
@@ -64,7 +64,7 @@ final class Push {
         var lines = ["umask 077", "mkdir -p \(dir)"]
         lines += olds.map { "rm -f \(dir)/\($0)" }
         guard settings.enabled else {
-            return (lines + ["rm -f \(dir)/\(token)"]).joined(separator: "\n")
+            return RemoteCommand(.script((lines + ["rm -f \(dir)/\(token)"]).joined(separator: "\n")), retry: .idempotent)
         }
         func bit(_ on: Bool) -> String { on ? "1" : "0" }
         let fields = [
@@ -78,7 +78,7 @@ final class Push {
         ] + settings.rules(onHost: host).map { "S\t\($0.rule.rawValue)\t\($0.key)" }
         lines.append("printf '%s\\n' \(fields.map(shellQuoted).joined(separator: " ")) > \(dir)/\(token).new")
         lines.append("mv \(dir)/\(token).new \(dir)/\(token)")
-        return lines.joined(separator: "\n")
+        return RemoteCommand(.script(lines.joined(separator: "\n")), retry: .idempotent)
     }
 
     /// Which of Apple's two push services the token belongs to. A build from Xcode is signed

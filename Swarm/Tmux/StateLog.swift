@@ -4,7 +4,7 @@ import Foundation
 /// (~/.cache/swarm/state.log). Appending means concurrent writers can't clobber each other.
 @MainActor
 final class StateLog {
-    struct SharedState {
+    struct SharedState: Sendable {
         var seen: [String: Double] = [:]
         var screens: [String: String] = [:]
         var hidden: [String: (Bool, Double)] = [:]
@@ -300,9 +300,8 @@ final class StateLog {
             self.flushing = nil
             for (name, lines) in batch {
                 guard let host = self.hosts.host(named: name) else { continue }
-                let cmd = "umask 077; mkdir -p ~/.cache/swarm && chmod 700 ~/.cache/swarm && printf '%s\\n' \(lines.map(shellQuoted).joined(separator: " ")) >> ~/.cache/swarm/state.log"
                 do {
-                    _ = try await self.pool.run(cmd, on: host, timeout: 10)
+                    try await self.pool.run(Self.append(lines), on: host)
                 } catch {
                     self.outbox[name, default: []].insert(contentsOf: lines, at: 0)
                 }
@@ -314,10 +313,25 @@ final class StateLog {
     /// appended since they were read.
     private func rewrite(_ name: String, _ lines: [String], replacing count: Int) {
         guard let host = hosts.host(named: name) else { return }
-        let body = lines.joined(separator: "\n") + "\n"
-        let b64 = Data(body.utf8).base64EncodedString()
-        let log = "~/.cache/swarm/state.log"
-        let cmd = "mkdir -p ~/.cache/swarm && { echo \(b64) | base64 -d; tail -n +\(count + 1) \(log); } > \(log).new && mv \(log).new \(log)"
-        Task { _ = try? await pool.run(cmd, on: host, timeout: 10) }
+        let command = Self.rewrite(lines, replacing: count)
+        Task { try? await pool.run(command, on: host) }
     }
+
+    /// Appends lines to the host's log. Not retried once sent: a line written twice would count
+    /// twice toward folding.
+    nonisolated static func append(_ lines: [String]) -> RemoteCommand<Void> {
+        let quoted = lines.map(shellQuoted).joined(separator: " ")
+        return RemoteCommand(.line("umask 077; mkdir -p ~/.cache/swarm && chmod 700 ~/.cache/swarm && printf '%s\\n' \(quoted) >> \(path)"),
+                             timeout: RemoteTimeout.short, retry: .unsent)
+    }
+
+    /// Writes the folded lines in place of the first `count`. Not retried: a second run would
+    /// replace lines it never read.
+    nonisolated static func rewrite(_ lines: [String], replacing count: Int) -> RemoteCommand<Void> {
+        let b64 = Data((lines.joined(separator: "\n") + "\n").utf8).base64EncodedString()
+        return RemoteCommand(.line("mkdir -p ~/.cache/swarm && { echo \(b64) | base64 -d; tail -n +\(count + 1) \(path); } > \(path).new && mv \(path).new \(path)"),
+                             timeout: RemoteTimeout.short, retry: .unsent)
+    }
+
+    nonisolated private static let path = "~/.cache/swarm/state.log"
 }

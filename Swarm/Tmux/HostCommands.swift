@@ -21,7 +21,11 @@ enum HostCommands {
     /// Follows the file from its last lines, so a reconnect finds what came while it was away.
     /// An empty line every 30 seconds checks the connection is still there: `tail` writes only
     /// when a command comes, so after a dropped connection it waited on, one more each time.
-    static let script = #"""
+    /// The watch fails when no line, the script's empty ones included, came for two and a half of
+    /// its 30 second beats: the connection is checked and the watch starts over.
+    static let stream = RemoteStream(script: script, silence: 75)
+
+    private static let script = #"""
     f="$HOME/.cache/swarm/commands"
     umask 077; mkdir -p "$HOME/.cache/swarm" && touch "$f" || exit 1
     trap '' PIPE
@@ -37,13 +41,9 @@ enum HostCommands {
         return Command(id: "\(host)/\(f[1])", verb: f[2], argument: f[3...].joined(separator: "~|~"), at: t, line: String(line))
     }
 
-    /// How long the watch waits for any line, the script's empty ones included, before it checks
-    /// the connection and starts over: two and a half of the script's 30 second beats.
-    static let silence: Double = 75
-
     /// Follows the host's commands until the connection ends, handing each line to `received`.
     static func watch(_ host: Host, received: @MainActor (Command) -> Void) async throws {
-        let output = try await ConnectionPool.shared.follow(script, on: host, silence: silence)
+        let output = try await ConnectionPool.shared.follow(stream, on: host)
         var pending = ""
         for try await chunk in output {
             guard case .stdout(let buffer) = chunk else { continue }

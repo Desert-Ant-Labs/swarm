@@ -139,28 +139,29 @@ enum AccessLine {
 
     private static let file = "$HOME/.ssh/authorized_keys"
 
-    /// Adds the key, replacing its line when the key is there with other options.
-    static func addScript(_ publicLine: String) -> String {
+    /// Adds the key, replacing its line when the key is there with other options. Running it
+    /// twice leaves one line, so a retry is safe.
+    static func add(_ publicLine: String) -> RemoteCommand<Void> {
         let blob = publicLine.split(separator: " ").dropFirst().first.map(String.init) ?? ""
         let line = options + " " + publicLine
-        return """
+        return RemoteCommand(.script("""
         umask 077; mkdir -p "$HOME/.ssh"; f=\(file); touch "$f"
         grep -qxF \(shellQuoted(line)) "$f" && exit 0
         grep -vF \(shellQuoted(blob)) "$f" > "$f.swarm-new"; printf '%s\\n' \(shellQuoted(line)) >> "$f.swarm-new"
         cat "$f.swarm-new" > "$f"; rm -f "$f.swarm-new"
-        """
+        """), retry: .idempotent)
     }
 
     /// Removes every line holding the key, keeping the file itself (and its link, if it is one).
-    static func removeScript(blob: String) -> String {
-        """
+    static func remove(blob: String) -> RemoteCommand<Void> {
+        RemoteCommand(.script("""
         f=\(file); [ -f "$f" ] || exit 0
         grep -vF \(shellQuoted(blob)) "$f" > "$f.swarm-new"; cat "$f.swarm-new" > "$f"; rm -f "$f.swarm-new"
-        """
+        """), retry: .idempotent)
     }
 
-    /// Every key's line, for `parse`.
-    static let listScript = "cat \(file) 2>/dev/null"
+    /// Every key on the host.
+    static let list = RemoteCommand(.script("cat \(file) 2>/dev/null"), retry: .idempotent, parse: parse)
 
     struct Entry: Hashable, Sendable {
         var type: String

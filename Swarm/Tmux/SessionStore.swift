@@ -10,7 +10,6 @@ final class SessionStore {
     private enum Timing {
         static let supervisorInterval: Duration = .seconds(2)
         static let fallbackScanInterval: Double = 6
-        static let scanTimeout: Double = 40
         /// How long a failing host keeps its rows.
         static let staleHostRemoval: TimeInterval = 600
         static let publishDelay: Duration = .milliseconds(400)
@@ -240,13 +239,8 @@ final class SessionStore {
         guard let host = hosts.host(named: name) else { return }
         if hostState[name] == nil { hostState[name] = .scanning }
         do {
-            let script = HostScan.script(sockets: host.sockets, log: log.cursor(for: name))
-            let out = try await pool.runScript(script, on: host, timeout: Timing.scanTimeout)
-            // Both parses, and the screen hashes, off the main actor: the output holds every
-            // session's screen and, on a first scan, the host's whole state log.
-            let (found, chunk) = await Task.detached(priority: .utility) {
-                (HostScan.parse(out, host: name), StateLog.parse(out, host: name))
-            }.value
+            let snapshot = try await pool.run(HostScan.command(host: name, sockets: host.sockets, log: log.cursor(for: name)), on: host)
+            let found = snapshot.sessions, chunk = snapshot.log
             if let shared = log.absorb(chunk, host: name) { log.merge(shared, host: name) }
             // A session an agent just started goes under the agent's session.
             let known = Set(marks.order)
@@ -408,7 +402,7 @@ final class SessionStore {
     func kill(_ s: TmuxSession) async throws {
         guard let host = hosts.host(named: s.host) else { return }
         sessions.removeAll { $0.id == s.id }
-        _ = try await pool.run(TmuxCommand(s).kill, on: host)
+        try await pool.run(TmuxCommand(s).kill, on: host)
         await refresh()
     }
 
@@ -416,7 +410,7 @@ final class SessionStore {
         guard let host = hosts.host(named: s.host) else { return }
         let clean = Self.sanitize(newName)
         guard !clean.isEmpty, clean != s.name else { return }
-        _ = try await pool.run(TmuxCommand(s).rename(to: clean), on: host)
+        try await pool.run(TmuxCommand(s).rename(to: clean), on: host)
         marks.migrate(s.id, to: TmuxSession.id(host: s.host, socket: s.socket, name: clean), host: s.host)
         await refresh()
     }

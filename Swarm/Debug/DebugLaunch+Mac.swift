@@ -9,7 +9,7 @@ enum DebugLaunch {
     static var keepSelected = true
     static func apply(to model: AppModel) {
         if DebugFlag.printScan.isSet {
-            print(ConnectionPool.command(running: HostScan.script(sockets: [])))
+            print(HostScan.command(host: "", sockets: [], log: nil).shellLine)
             exit(0)
         }
         if DebugFlag.offscreen.isSet {

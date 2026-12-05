@@ -1,0 +1,141 @@
+import Foundation
+import Testing
+@testable import Swarm
+
+/// The scan's output, read back into sessions, agent runs and the state log's lines.
+struct HostScanTests {
+    private static let s = "~|~"
+
+    private static func b64(_ text: String) -> String { Data(text.utf8).base64EncodedString() }
+
+    /// A session line as the scan prints it: socket, the list-sessions fields less the pane pid,
+    /// busy, the screen's tail in base64, and the branch.
+    private static func sessionLine(socket: String = "", name: String, command: String = "zsh", path: String = "/Users/me/web",
+                                    busy: Bool = false, tail: [String] = ["$ "], branch: String = "") -> String {
+        [socket, name, "1", "0", "1700000100", "1700000000", command, path, busy ? "1" : "0",
+         b64(tail.joined(separator: "\n")), branch].joined(separator: s)
+    }
+
+    private static func paneLine(socket: String = "", pane: String, session: String, pid: Int, active: Bool = true) -> String {
+        ["@P", socket, pane, session, String(pid), active ? "11" : "10"].joined(separator: s)
+    }
+
+    private static func agentLine(pid: Int, ppid: Int, status: String = "busy", conversation: String = "c-1",
+                                  tmux: String, name: String = "", title: String = "", last: String = "", reply: String = "") -> String {
+        ["@A", "claude", String(pid), String(ppid), status, conversation, tmux, name, title, last, reply].joined(separator: s)
+    }
+
+    @Test func readsSessionFields() {
+        let out = Self.sessionLine(name: "web", command: "vim", busy: true, tail: ["one", "two"], branch: "main")
+        let sessions = HostScan.parse(out, host: "mini")
+        #expect(sessions.count == 1)
+        let web = sessions[0]
+        #expect(web.id == "mini//web")
+        #expect(web.socket == nil)
+        #expect(web.windows == 1)
+        #expect(web.attached == false)
+        #expect(web.activity == Date(timeIntervalSince1970: 1_700_000_100))
+        #expect(web.created == Date(timeIntervalSince1970: 1_700_000_000))
+        #expect(web.command == "vim")
+        #expect(web.path == "/Users/me/web")
+        #expect(web.busy == true)
+        #expect(web.tail == ["one", "two"])
+        #expect(web.branch == "main")
+        #expect(web.screenDigest == HostScan.screenHash(web))
+    }
+
+    @Test func keepsTheSocketAndDropsAnEmptyBranch() {
+        let sessions = HostScan.parse(Self.sessionLine(socket: "work", name: "api"), host: "mini")
+        #expect(sessions.first?.socket == "work")
+        #expect(sessions.first?.id == "mini/work/api")
+        #expect(sessions.first?.branch == nil)
+    }
+
+    @Test func skipsMalformedLines() {
+        let out = ["garbage", "a~|~b", Self.sessionLine(name: ""), "@P~|~short", "@A~|~claude~|~notapid"].joined(separator: "\n")
+        #expect(HostScan.parse(out, host: "mini").isEmpty)
+    }
+
+    @Test func joinsAnAgentRunToThePaneWhoseShellIsItsParent() {
+        let title = Self.b64(#""Fix the login bug""#)
+        let reply = Self.b64(#""**Done.** The tests pass now\nand more"#)
+        let out = [
+            Self.sessionLine(name: "web", command: "claude"),
+            Self.sessionLine(name: "api"),
+            Self.paneLine(pane: "%1", session: "web", pid: 500),
+            Self.paneLine(pane: "%2", session: "api", pid: 600),
+            Self.agentLine(pid: 501, ppid: 500, tmux: "web:@1.%1", name: "fixer", title: title,
+                           last: "2026-12-01T10:00:00.000Z", reply: reply),
+        ].joined(separator: "\n")
+        let sessions = HostScan.parse(out, host: "mini")
+        let web = sessions.first { $0.name == "web" }
+        let run = web?.run
+        #expect(run?.kind == AgentKind("claude"))
+        #expect(run?.pid == 501)
+        #expect(run?.status == "busy")
+        #expect(run?.conversation == "c-1")
+        #expect(run?.pane == "%1")
+        #expect(run?.name == "fixer")
+        #expect(run?.title == "Fix the login bug")
+        #expect(run?.lastMessage == HostScan.isoDate("2026-12-01T10:00:00.000Z"))
+        #expect(run?.lastReply == "Done. The tests pass now")
+        #expect(sessions.first { $0.name == "api" }?.run == nil)
+    }
+
+    /// Pane ids repeat across tmux servers: the run goes to the pane in the session its registry names.
+    @Test func picksThePaneByRegistrySessionAcrossServers() {
+        let out = [
+            Self.sessionLine(name: "web"),
+            Self.sessionLine(socket: "other", name: "notes"),
+            Self.paneLine(pane: "%1", session: "web", pid: 500),
+            Self.paneLine(socket: "other", pane: "%1", session: "notes", pid: 700),
+            Self.agentLine(pid: 901, ppid: 1, tmux: "notes:@3.%1"),
+        ].joined(separator: "\n")
+        let sessions = HostScan.parse(out, host: "mini")
+        #expect(sessions.first { $0.name == "notes" }?.run?.pid == 901)
+        #expect(sessions.first { $0.name == "web" }?.run == nil)
+    }
+
+    @Test func ignoresARunWhosePaneIsntKnown() {
+        let out = [Self.sessionLine(name: "web"), Self.agentLine(pid: 1, ppid: 1, tmux: "web:@1.%9")].joined(separator: "\n")
+        #expect(HostScan.parse(out, host: "mini").first?.run == nil)
+    }
+
+    @Test func decodesTitlesAndReplies() {
+        #expect(HostScan.decodeTitle(Self.b64(#"  "  A title  ""#)) == "A title")
+        #expect(HostScan.decodeTitle(Self.b64("\"\"")) == nil)
+        #expect(HostScan.decodeTitle("not base64!") == nil)
+        // Cut inside an escape: what's left of it goes.
+        #expect(HostScan.decodeReply(Self.b64(###""## Heading \u00"###)) == "Heading")
+        #expect(HostScan.decodeReply(Self.b64(#""- `code` item""#)) == "code item")
+        #expect(HostScan.decodeReply(Self.b64(#""\n\n  ""#)) == nil)
+    }
+
+    @Test func screenHashIsStable() {
+        let a = HostScan.parse(Self.sessionLine(name: "web", tail: ["same"]), host: "mini")[0]
+        let b = HostScan.parse(Self.sessionLine(name: "web", tail: ["same"]), host: "other")[0]
+        let c = HostScan.parse(Self.sessionLine(name: "web", tail: ["different"]), host: "mini")[0]
+        #expect(HostScan.screenHash(a) == HostScan.screenHash(b))
+        #expect(HostScan.screenHash(a) != HostScan.screenHash(c))
+    }
+
+    /// The scan's parse leaves state log lines to `StateLog.parse`, which reads the `@L` line too.
+    @Test func stateLogLinesArentSessions() {
+        let out = [
+            Self.sessionLine(name: "web"),
+            "@L~|~1234~|~80~|~0",
+            "@S~|~seen~|~/web~|~100~|~abc",
+        ].joined(separator: "\n")
+        #expect(HostScan.parse(out, host: "mini").count == 1)
+        let log = StateLog.parse(out, host: "mini")
+        #expect(log.read?.cursor == StateLog.Cursor(inode: "1234", end: 80))
+        #expect(log.read?.from == 0)
+        #expect(log.lines == 1)
+    }
+
+    @Test func scriptKeepsItsStderrShut() {
+        let script = HostScan.script(sockets: ["work"])
+        #expect(script.hasPrefix("exec 2>/dev/null"))
+        #expect(script.contains("'work'"))
+    }
+}

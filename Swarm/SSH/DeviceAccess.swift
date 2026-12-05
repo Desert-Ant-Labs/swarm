@@ -102,15 +102,14 @@ final class DeviceAccess {
         await withTaskGroup(of: (String, [AccessLine.Entry])?.self) { group in
             for host in all {
                 group.addTask {
-                    let text: String
-                    do { text = try await ConnectionPool.shared.runScript(AccessLine.listScript, on: host) } catch {
+                    var entries: [AccessLine.Entry]
+                    do { entries = try await ConnectionPool.shared.run(AccessLine.list, on: host) } catch {
                         Logger.ssh.error("access \(host.name, privacy: .public): \(String(describing: error), privacy: .public)")
                         return nil
                     }
-                    var entries = AccessLine.parse(text)
                     if migrate, let own, let line, !entries.contains(where: { $0.blob == own }) {
                         do {
-                            _ = try await ConnectionPool.shared.runScript(AccessLine.addScript(line), on: host)
+                            try await ConnectionPool.shared.run(AccessLine.add(line), on: host)
                             entries += AccessLine.parse(line)
                             Logger.ssh.notice("access \(host.name, privacy: .public): added this device")
                         } catch {
@@ -152,7 +151,7 @@ final class DeviceAccess {
 
     /// Adds the device's key to every host that answers.
     func allow(_ request: Request) async throws {
-        try await everyHost(AccessLine.addScript(request.line))
+        try await everyHost(AccessLine.add(request.line))
         await CloudDevices.unrevoke(request.blob)
         await refresh()
     }
@@ -160,7 +159,7 @@ final class DeviceAccess {
     /// Removes the device's key from every host that answers and marks the key revoked in iCloud.
     func revoke(_ device: Device) async throws {
         await CloudDevices.revoke(device.blob)
-        try await everyHost(AccessLine.removeScript(blob: device.blob))
+        try await everyHost(AccessLine.remove(blob: device.blob))
         await refresh()
     }
 
@@ -173,20 +172,20 @@ final class DeviceAccess {
     func removeOldKey() async throws {
         if let key = try? keys.credential()?.privateKey(),
            let blob = String(openSSHPublicKey: key.publicKey).split(separator: " ").dropFirst().first {
-            try await everyHost(AccessLine.removeScript(blob: String(blob)))
+            try await everyHost(AccessLine.remove(blob: String(blob)))
         }
         keys.removeKey()
         await ConnectionPool.shared.dropAll()
         await refresh()
     }
 
-    /// Runs the script on each host, failing when none took it.
-    private func everyHost(_ script: String) async throws {
+    /// Runs the command on each host, failing when none took it.
+    private func everyHost(_ command: RemoteCommand<Void>) async throws {
         var done = 0
         var lastError: Error?
         for host in hosts.hosts {
             do {
-                _ = try await ConnectionPool.shared.runScript(script, on: host)
+                try await ConnectionPool.shared.run(command, on: host)
                 done += 1
             } catch {
                 lastError = error

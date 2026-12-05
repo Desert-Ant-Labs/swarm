@@ -55,12 +55,14 @@ struct TmuxCommand {
             + (last.map { " | tail -n \($0)" } ?? "")
     }
 
-    var kill: String {
-        "\(homebrewPATH) \(tmux)kill-session -t \(shellQuoted("=" + sessionName))"
+    /// Ends the session. Run twice, the second finds no session and fails, so it isn't retried.
+    var kill: RemoteCommand<Void> {
+        RemoteCommand(.line("\(homebrewPATH) \(tmux)kill-session -t \(shellQuoted("=" + sessionName))"), retry: .unsent)
     }
 
-    func rename(to newName: String) -> String {
-        "\(homebrewPATH) \(tmux)rename-session -t \(shellQuoted("=" + sessionName)) \(shellQuoted(newName)) 2>&1"
+    /// Renames the session. Not retried: a second run would find the old name gone.
+    func rename(to newName: String) -> RemoteCommand<Void> {
+        RemoteCommand(.line("\(homebrewPATH) \(tmux)rename-session -t \(shellQuoted("=" + sessionName)) \(shellQuoted(newName)) 2>&1"), retry: .unsent)
     }
 
     /// The pane's current working directory.

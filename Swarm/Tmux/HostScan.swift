@@ -95,6 +95,24 @@ enum HostScan {
         """#
     }
 
+    /// What one scan read: the host's sessions, and the state log lines it read.
+    struct Snapshot: Sendable {
+        var sessions: [TmuxSession]
+        var log: StateLog.SharedState
+    }
+
+    /// The scan as a command. A read, so it may run again when the connection drops under it.
+    /// Both parses, and the screen hashes, run off the main actor: the output holds every
+    /// session's screen and, on a first scan, the host's whole state log.
+    static func command(host: String, sockets: [String], log: StateLog.Cursor?) -> RemoteCommand<Snapshot> {
+        RemoteCommand(.script(script(sockets: sockets, log: log)), timeout: timeout, retry: .idempotent) { out in
+            Snapshot(sessions: parse(out, host: host), log: StateLog.parse(out, host: host))
+        }
+    }
+
+    /// A scan reads every pane's screen and may wait on a busy tmux server, so it gets longer than most commands.
+    static let timeout: Double = 40
+
     static func isoDate(_ s: String) -> Date? {
         guard !s.isEmpty else { return nil }
         return (try? Date(s, strategy: .iso8601.year().month().day().time(includingFractionalSeconds: true)))

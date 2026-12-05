@@ -12,7 +12,6 @@ actor ConnectionPool {
 
     enum Timeouts {
         static let connect: Double = 12
-        static let command: Double = 20
     }
 
     private var connections: [String: HostConnection] = [:]
@@ -42,58 +41,77 @@ actor ConnectionPool {
         return await c.status
     }
 
-    /// Runs a command and returns stdout. Retries once on a fresh connection only when the
-    /// command never reached the host, so a message can't be typed twice. A timeout closes only
-    /// the command's own channel: dropping the connection for one slow command used to end the
-    /// host's scans, terminals, files and chat with it.
-    func run(_ command: String, on host: Host, timeout: Double = Timeouts.command) async throws -> String {
+    /// Runs a command under its own policy and returns its parsed output. A failure maps to a
+    /// `SwarmError`. A timeout closes only the command's own channel: dropping the connection for
+    /// one slow command used to end the host's scans, terminals, files and chat with it.
+    /// Nonisolated, so the parse runs on neither the pool nor the caller's actor.
+    nonisolated func run<Output>(_ command: RemoteCommand<Output>, on host: Host) async throws -> Output {
+        let out = try await output(of: command.shellLine, on: host, timeout: command.timeout, retry: command.retry)
+        return command.parse(out)
+    }
+
+    /// A shell line, for call sites not yet on `RemoteCommand`: a write's policy, retried only if unsent.
+    func run(_ line: String, on host: Host, timeout: Double = RemoteTimeout.standard) async throws -> String {
+        try await output(of: line, on: host, timeout: timeout, retry: .unsent)
+    }
+
+    /// A script, for call sites not yet on `RemoteCommand`, with the same policy as `run`.
+    func runScript(_ script: String, on host: Host, timeout: Double = RemoteTimeout.standard) async throws -> String {
+        try await output(of: RemoteBody.script(script).shellLine, on: host, timeout: timeout, retry: .unsent)
+    }
+
+    /// Runs a line, and once more on a fresh connection when the policy allows: always when it
+    /// never reached the host, and for a read also when the connection died under it.
+    private func output(of line: String, on host: Host, timeout: Double, retry: RemoteRetry) async throws -> String {
         do {
-            return try await runOnce(command, on: host, timeout: timeout)
-        } catch let error as SSHClient.CommandFailed {
-            throw SwarmError.commandFailed(code: error.exitCode)
-        } catch let error where Self.neverStarted(error) {
+            return try await runOnce(line, on: host, timeout: timeout)
+        } catch let error where Self.neverStarted(error) || (retry == .idempotent && error is SSHClient.ChannelClosed) {
             // A host out of sessions refused the channel on a connection that's fine, so the
-            // retry waits a moment. A channel that never opened may mean a dead connection: a
-            // check drops it only if so, since dropping outright also closed the fresh connection
-            // another failed command had just retried on.
+            // retry waits a moment. Otherwise the connection may be dead: a check drops it only
+            // if so, since dropping outright also closed the fresh connection another failed
+            // command had just retried on.
             if Self.refused(error) {
                 try await Task.sleep(for: .milliseconds(500))
             } else if !(error is NotStarted) {
                 await connection(for: host).verify()
             }
             do {
-                return try await runOnce(command, on: host, timeout: timeout)
-            } catch let again as SSHClient.CommandFailed {
-                throw SwarmError.commandFailed(code: again.exitCode)
-            } catch let again as NotStarted {
-                throw SwarmError.from(again.underlying, host: host)
-            } catch is TimeoutError {
-                checkSoon(host)
-                throw SwarmError.unreachable(host.name)
+                return try await runOnce(line, on: host, timeout: timeout)
             } catch {
-                throw SwarmError.from(error, host: host)
+                throw mapped(error, host: host)
             }
-        } catch is TimeoutError {
-            // Slow, or the connection is gone: a check tells which, and drops it only if it's gone.
-            checkSoon(host)
-            throw SwarmError.unreachable(host.name)
+        } catch {
+            throw mapped(error, host: host)
         }
     }
 
-    /// Starts a script that keeps printing, such as `tail -F`, and returns its output as it comes.
-    /// Stopping the read closes the channel. With `silence`, the stream fails once nothing has come
-    /// for that many seconds, after a check that drops the connection if it no longer answers.
-    func follow(_ script: String, on host: Host, silence: Double? = nil) async throws -> AsyncThrowingStream<ExecCommandOutput, Error> {
+    /// A failure as the app shows it. A timeout means slow or gone: a check tells which, and
+    /// drops the connection only if it's gone.
+    private func mapped(_ error: Error, host: Host) -> SwarmError {
+        switch error {
+        case let failed as SSHClient.CommandFailed: return .commandFailed(code: failed.exitCode)
+        case is TimeoutError:
+            checkSoon(host)
+            return .unreachable(host.name)
+        default: return SwarmError.from(error, host: host)
+        }
+    }
+
+    /// Starts a script that keeps printing and returns its output as it comes. Stopping the
+    /// read closes the channel. With a `silence`, the stream fails once nothing has come for
+    /// that long, after a check that drops the connection if it no longer answers.
+    func follow(_ stream: RemoteStream, on host: Host) async throws -> AsyncThrowingStream<ExecCommandOutput, Error> {
         let connection = connection(for: host)
         let client = try await client(for: host)
         let hold = ChannelHold(connection.budget)
         let output: AsyncThrowingStream<ExecCommandOutput, Error>
         do {
-            output = try await client.executeFollowingCommand(Self.command(running: script))
+            output = try await client.executeFollowingCommand(RemoteBody.script(stream.script).shellLine)
         } catch {
             hold.release()
-            throw error
+            throw SwarmError.from(error, host: host)
         }
+        let silence = stream.silence
         return AsyncThrowingStream { continuation in
             let heard = LastHeard()
             let relay = Task {
@@ -127,19 +145,15 @@ actor ConnectionPool {
         }
     }
 
+    /// A script followed with no silence limit, for call sites not yet on `RemoteStream`.
+    func follow(_ script: String, on host: Host) async throws -> AsyncThrowingStream<ExecCommandOutput, Error> {
+        try await follow(RemoteStream(script: script), on: host)
+    }
+
     /// A slot in the host's channel budget for a long-lived channel opened on its client, such as
     /// a terminal or a forwarded port. Release it when the channel closes.
     func holdChannel(on host: Host) -> ChannelHold {
         ChannelHold(connection(for: host).budget)
-    }
-
-    /// Runs a script base64-encoded through sh, so it behaves the same under any login shell with no quoting issues.
-    func runScript(_ script: String, on host: Host, timeout: Double = Timeouts.command) async throws -> String {
-        try await run(Self.command(running: script), on: host, timeout: timeout)
-    }
-
-    nonisolated static func command(running script: String) -> String {
-        "echo \(Data(script.utf8).base64EncodedString()) | base64 -d | sh"
     }
 
     /// Waiting for a channel slot counts toward the command's timeout, so a caller waits no
@@ -272,6 +286,8 @@ enum SwarmError: LocalizedError {
         if let e = error as? NotStarted { return from(e.underlying, host: host) }
         if error is TimeoutError || error is SSHClient.ChannelClosed { return .unreachable(host.name) }
         if error is InvalidHostKey || error is HostKeyMismatch { return .hostKeyChanged(host.name) }
+        // Citadel fails a command that printed anything on stderr, whatever its exit status.
+        if error is TTYSTDError { return .other("The command printed an error.") }
         if isAuthFailure(error) { return .authFailed(host.name) }
         if let e = error as? KeyStore.KeyError { return .other(e.localizedDescription) }
         let text = String(describing: error)
