@@ -162,6 +162,10 @@ struct PendingMessage: Identifiable, Equatable {
     let id = UUID()
     let text: String
     let sentAt = Date.now
+    /// Sent while the agent was working, so it waits its turn. One sent to an idle agent never
+    /// shows as queued: the agent starts on it before the transcript has it, and the label came
+    /// and went under the message in that second.
+    var queued = false
 }
 
 /// Material taken from an agent's message into a reply: a quote, or an image to

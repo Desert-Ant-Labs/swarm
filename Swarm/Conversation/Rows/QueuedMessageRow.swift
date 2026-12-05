@@ -6,8 +6,10 @@ import SwiftUI
 struct QueuedMessageRow: View {
     let message: PendingMessage
     let conversation: Conversation
-    /// Whether the agent is working, so the message waits its turn.
+    /// Whether the agent is working.
     let working: Bool
+    /// Waiting its turn: sent while the agent was working, and it still is.
+    private var waits: Bool { working && message.queued }
     /// The message tapped once; a second tap sends it now.
     @Binding var sendNow: PendingMessage?
 
@@ -16,8 +18,8 @@ struct QueuedMessageRow: View {
             UserBubble(text: message.text, host: conversation.host)
                 .environment(\.textSelectable, false)
                 .environment(\.imagesUseMessageMenu, true)
-                .opacity(working ? 0.55 : 1)
-            if working {
+                .opacity(waits ? 0.55 : 1)
+            if waits {
                 let armed = sendNow == message
                 Label(armed ? "Tap again to send now" : "Queued",
                       systemImage: armed ? "arrow.up.circle" : "clock")
@@ -31,7 +33,7 @@ struct QueuedMessageRow: View {
         .contentShape(Rectangle())
         .menu {
             var items = MessageCopy.items(message.text)
-            if working {
+            if waits {
                 items.append(MenuAction("Send Now", symbol: "arrow.up.circle") {
                     Task { await conversation.sendQueuedNow() }
                 })
@@ -48,7 +50,7 @@ struct QueuedMessageRow: View {
         .swipeToDelete(action: delete)
         #endif
         .onTapGesture {
-            guard working else { return }
+            guard waits else { return }
             if sendNow == message {
                 sendNow = nil
                 Task { await conversation.sendQueuedNow() }

@@ -160,13 +160,6 @@ struct ConversationView: View {
                                      working: state == .working, sendNow: $sendNow)
                         .transition(.asymmetric(insertion: Self.arrival, removal: .identity))
                 }
-                if !conversation.pending.isEmpty, state == .working {
-                    Button("Send Now") { Task { await conversation.sendQueuedNow() } }
-                        .keyboardShortcut(.return, modifiers: [.command, .shift])
-                        .opacity(0)
-                        .frame(width: 0, height: 0)
-                        .accessibilityHidden(true)
-                }
                 if let signIn = conversation.signIn {
                     SignInCard(signIn: signIn,
                                enterCode: { code in Task { await conversation.enterCode(code) } },
@@ -195,6 +188,16 @@ struct ConversationView: View {
             }
             .animation(animateArrivals && !prepending ? Motion.quick : nil, value: conversation.items.count)
             .animation(Motion.quick, value: state)
+            // Behind the thread, not in it: a hidden view in the stack still took a gap of spacing,
+            // and the thread moved a line when it came with the agent starting, and again when it went.
+            .background {
+                if state == .working, conversation.pending.contains(where: \.queued) {
+                    Button("Send Now") { Task { await conversation.sendQueuedNow() } }
+                        .keyboardShortcut(.return, modifiers: [.command, .shift])
+                        .opacity(0)
+                        .accessibilityHidden(true)
+                }
+            }
             .frame(maxWidth: ChatStyle.space(Space.readable), alignment: .leading)
             .environment(\.chatOverhang, overhang)
             .padding(.horizontal, ChatStyle.space(Space.gutter))

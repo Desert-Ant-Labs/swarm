@@ -569,7 +569,7 @@ final class Conversation: TranscriptBuilder {
             // Still open and not answered, another answer going out: the message goes back in the field.
             if prompt != nil { throw CancellationError() }
         }
-        let echo = PendingMessage(text: trimmed)
+        let echo = PendingMessage(text: trimmed, queued: working)
         if !isCommand { withAnimation(Motion.quick) { pending.append(echo) } }
         let previous = lastSend
         let (done, finish) = AsyncStream<Void>.makeStream()
@@ -767,10 +767,12 @@ extension Conversation {
             if let data = try? JSONSerialization.data(withJSONObject: json) { arrive(data) }
         }
         let n = items.count
-        withAnimation(Motion.quick) { pending.append(PendingMessage(text: text)) }
-        try? await Task.sleep(for: .seconds(1.2))
-        line(["type": "user", "uuid": "send-\(n)-u", "message": ["role": "user", "content": text]])
+        withAnimation(Motion.quick) { pending.append(PendingMessage(text: text, queued: working)) }
+        // The agent starts on it before the transcript has it, as Claude does.
+        try? await Task.sleep(for: .seconds(0.5))
         working = true
+        try? await Task.sleep(for: .seconds(0.7))
+        line(["type": "user", "uuid": "send-\(n)-u", "message": ["role": "user", "content": text]])
         try? await Task.sleep(for: .seconds(1.5))
         line(["type": "assistant", "uuid": "send-\(n)-a1", "message": ["role": "assistant", "id": "send-\(n)-m1",
               "content": [["type": "text", "text": "Checking the settings tests first."]]]])
