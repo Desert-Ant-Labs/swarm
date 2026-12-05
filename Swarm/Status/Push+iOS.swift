@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import UIKit
+import UserNotifications
 import os
 
 /// Push notifications from your machines. The phone registers with Apple, then leaves its
@@ -15,6 +16,19 @@ final class Push {
     }
 
     private(set) var status: Status = .starting
+    /// Whether iOS lets Swarm show notifications at all. Apple delivers pushes either way, but
+    /// with notifications off the phone shows none, so Settings says so.
+    private(set) var permission: UNAuthorizationStatus = .notDetermined
+
+    func checkPermission() async {
+        permission = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
+    }
+
+    /// Asks iOS once; after that only its Settings can change the answer.
+    func askPermission() async {
+        _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])
+        await checkPermission()
+    }
     private(set) var token: String? = UserDefaults.standard.string(forKey: DefaultsKey.pushToken)
 
     func register() {
@@ -58,7 +72,7 @@ final class Push {
             "TOPIC=\(Bundle.main.bundleIdentifier ?? "")",
             "HOST=\(host)",
             "NEEDS=\(bit(settings.needsYou))",
-            "DONE=\(bit(settings.finished))",
+            "DONE=\(settings.finished.rawValue)",
             "SOUND=\(bit(settings.sound))",
             "QUIET=\(bit(settings.quietWhileTyping))",
         ] + settings.rules(onHost: host).map { "S\t\($0.rule.rawValue)\t\($0.key)" }

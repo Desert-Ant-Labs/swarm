@@ -1,6 +1,6 @@
 ---
 name: swarm
-description: Start, group and close tmux sessions the way the Swarm app shows them, and show a file in the app. Use when you start a session of your own (a test run, a server, a second agent), when the user asks you to look at, type into, group or close another session, or to open or show a file in Swarm's Files tab.
+description: Start, group and close tmux sessions the way the Swarm app shows them, show a file in the app, and push a notification to the user's phone. Use when you start a session of your own (a test run, a server, a second agent), when the user asks you to look at, type into, group or close another session, to open or show a file in Swarm's Files tab, or to notify, ping or tell them on their phone when something happens.
 ---
 
 # Swarm sessions
@@ -15,11 +15,14 @@ The user watches this machine's tmux sessions in the Swarm app: each session is 
 ~/.cache/swarm/bin/swarm read <name> [lines]
 ~/.cache/swarm/bin/swarm send <name> <text>
 ~/.cache/swarm/bin/swarm open <path>
+~/.cache/swarm/bin/swarm notify <text>
 ```
 
 `new` puts the session right under yours, in your group. Give `-g` for another group, such as `-g Tests` for test runs. Give the session a short name that says what it is (`test-codex`, `api-server`).
 
 `open` shows a file or folder in your own session's Files panel in the app, such as a file you changed or a report you wrote, when the user asks to see it or it's the thing to look at. Relative paths start from your working folder.
+
+`notify` pushes a short message to the user's phone, titled with your session's name. Use it only when the user asks to be told, such as "let me know when the training run finishes" or "ping me if the tests fail". Write the text as the news itself, in one sentence: "Training finished: loss 0.21 after 40 epochs", not "Notification: done". Claude Code already pushes when you need the user or finish, so don't notify for that.
 
 ## Rules
 

@@ -6,6 +6,7 @@
 #
 #   swarm-push            the hook: reads Claude Code's event on stdin
 #   swarm-push --test     sends a test push to every phone, and says how it went
+#   swarm-push --message <text>   sends text from this session, for `swarm notify`
 #   swarm-push --deliver  for a relay: sends the pushes another machine hands it on stdin
 #
 # The Swarm app installs this as ~/.cache/swarm/bin/swarm-push. Edits here are overwritten.
@@ -16,38 +17,50 @@ use MIME::Base64 qw(encode_base64 decode_base64);
 use File::Temp qw(tempdir);
 use IPC::Open2;
 use POSIX qw(setsid);
+use Time::HiRes ();
 
 my $home = $ENV{HOME};
 my $tokens = "$home/.cache/swarm/push";
 my $apns = "$home/.config/swarm/apns";
 my $log = "$home/.cache/swarm/push.log";
 my $jwt_cache = "$home/.cache/swarm/apns.jwt";
+my $state = "$home/.cache/swarm/push-state";
+# A finished session waits this long before its push, which is dropped if the session moves on.
+my $settle = $ENV{SWARM_PUSH_SETTLE} // 30;
+# One push a minute makes a sound; the rest in that minute arrive silently.
+my $sound_gap = 60;
 my %config = read_pairs("$apns/config");
 my $json = JSON::PP->new->utf8->canonical;
 
 my $mode = shift @ARGV // '';
 if ($mode eq '--deliver') { relayed(); exit 0 }
 if ($mode eq '--test') { exit test() }
+if ($mode eq '--message') { exit message(join ' ', @ARGV) }
 hook();
 exit 0;
 
 # The hook: a push for the event, sent in the background so Claude Code never waits on it.
+# Every event marks the session as having moved on, which cancels a finished push still waiting.
 sub hook {
     my $event = eval { decode_json(do { local $/; <STDIN> } // '') } or return;
     my @phones = phones() or return;
     my $tmux = tmux_session() or return;    # Swarm shows tmux sessions; others have no row to open
     my $name = $event->{hook_event_name} // '';
+    my $mark = mark($tmux);
+    return if $name eq 'UserPromptSubmit';    # only the mark: someone sent the session a prompt
     my ($kind, $title, $body);
     if ($name eq 'Notification') {
         $kind = 'needs';
         # Claude Code's reminder after a minute idle repeats the Stop push before it.
         return if ($event->{notification_type} // '') eq 'idle_prompt';
         return if ($event->{message} // '') =~ /waiting for your input/i;
-        ($title, $body) = ("$tmux->{name} needs you", $event->{message} || 'Claude is waiting for your answer.');
+        # Like a message from the session: its name, then what it asks.
+        ($title, $body) = ($tmux->{name}, $event->{message} || 'Claude is waiting for your answer.');
     } elsif ($name eq 'Stop') {
         return if $event->{stop_hook_active};
         $kind = 'done';
-        ($title, $body) = ("$tmux->{name} is done", last_reply($event->{transcript_path}) || 'Claude finished.');
+        # Its name, then the start of Claude's reply.
+        ($title, $body) = ($tmux->{name}, last_reply($event->{transcript_path}) || 'Claude replied.');
     } else {
         return;
     }
@@ -60,8 +73,44 @@ sub hook {
     open STDIN, '<', '/dev/null';
     open STDOUT, '>>', $log;
     open STDERR, '>&', \*STDOUT;
-    send_all([map { push_for($_, $tmux, $title, $body) } @phones]);
+    if ($kind eq 'done') {
+        sleep $settle;
+        exit 0 unless current($tmux, $mark);
+    }
+    my $sound = sound_turn();
+    send_all([map { push_for($_, $tmux, $kind, $title, $body, $sound) } @phones]);
     exit 0;
+}
+
+# The session's latest event, in a file of its own: a finished push still waiting checks it
+# is still the latest before it goes.
+sub mark {
+    my $tmux = shift;
+    mkdir $state, 0700;
+    my $mark = sprintf '%.6f %d', Time::HiRes::time(), $$;
+    write_file(mark_path($tmux), $mark);
+    return $mark;
+}
+
+sub current {
+    my ($tmux, $mark) = @_;
+    open(my $in, '<', mark_path($tmux)) or return 0;
+    my $now = <$in> // '';
+    close $in;
+    return $now eq $mark;
+}
+
+# Named by the session's key in hex, since a session name can hold anything.
+sub mark_path { "$state/" . unpack('H*', $_[0]->{key}) }
+
+# Whether this push may make a sound: the first in a minute does.
+sub sound_turn {
+    mkdir $state, 0700;
+    my $path = "$state/sound";
+    my $last = (stat $path)[9] // 0;
+    return 0 if time - $last < $sound_gap;
+    write_file($path, '');
+    return 1;
 }
 
 sub wants {
@@ -71,14 +120,42 @@ sub wants {
     return 0 if $tmux->{typing} && ($phone->{QUIET} // '1') eq '1';    # someone is at that session
     return 1 if $rule eq 'everything';
     return $kind eq 'needs' if $rule eq 'needsYou';
-    return ($phone->{$kind eq 'needs' ? 'NEEDS' : 'DONE'} // '1') eq '1';
+    return ($phone->{NEEDS} // '1') eq '1' if $kind eq 'needs';
+    return finished_style($phone) ne 'off';
+}
+
+# How a phone takes finished sessions: off, quiet (into Notification Center, no banner or
+# sound) or banner.
+sub finished_style {
+    my $done = shift->{DONE} // '';
+    return $done =~ /^(quiet|banner)$/ ? $done : 'off';
+}
+
+# A push an agent sends because you asked for one: it goes whatever the settings say about
+# needing you or finishing, but not to a phone with notifications off, nor for a session set
+# to Off.
+sub message {
+    my $text = shift // '';
+    $text =~ s/\s+/ /g;
+    $text =~ s/^ | $//g;
+    unless (length $text) { print "Usage: swarm notify <text>\n"; return 2 }
+    $text = substr($text, 0, 499) . '…' if length $text > 500;
+    my @phones = phones();
+    unless (@phones) { print "No phones: open Swarm on your phone while it can reach this machine.\n"; return 1 }
+    my $tmux = tmux_session() // { name => short_host(), key => '', session => sub { '' } };
+    @phones = grep { ($_->{rules}{$tmux->{key}} // '') ne 'off' } @phones;
+    unless (@phones) { print "Not sent: notifications are off for this session.\n"; return 1 }
+    my %result = send_all([map { push_for($_, $tmux, 'needs', $tmux->{name}, $text, 1) } @phones]);
+    my $sent = grep { $_ eq 'ok' } values %result;
+    print $sent ? "Sent to $sent phone" . ($sent == 1 ? '' : 's') . ".\n" : "Not sent: " . join(', ', sort values %result) . "\n";
+    return $sent ? 0 : 1;
 }
 
 sub test {
     my @phones = phones();
     unless (@phones) { print "No phones yet: open Swarm on your phone while it can reach this machine.\n"; return 1 }
     my $tmux = { name => 'Swarm', key => '', session => sub { '' } };
-    my %result = send_all([map { push_for($_, $tmux, 'Swarm can reach this phone', 'Pushes from ' . short_host() . ' work.') } @phones]);
+    my %result = send_all([map { push_for($_, $tmux, 'needs', 'Swarm', 'Pushes from ' . short_host() . ' reach this phone.', 1) } @phones]);
     my $failed = 0;
     for my $phone (@phones) {
         my $status = $result{$phone->{token}} // 'not sent';
@@ -152,11 +229,18 @@ sub last_reply {
 
 # One push: the alert, and the session it opens. Its id is the one the app gives its own
 # notification for the session, so one replaces the other.
+#
+# A session needing you comes as a banner, with sound unless another push just made one. A
+# finished one comes quietly unless the phone asks for a banner (a session's own Everything
+# rule with finished off also comes quietly). Needing you sorts above finished in the stack.
 sub push_for {
-    my ($phone, $tmux, $title, $body) = @_;
+    my ($phone, $tmux, $kind, $title, $body, $sound) = @_;
     my $session = $tmux->{session}->($phone->{HOST});
-    my %payload = (aps => { alert => { title => $title, body => $body } });
-    $payload{aps}{sound} = 'default' unless ($phone->{SOUND} // '1') eq '0';
+    my $quiet = $kind eq 'done' && finished_style($phone) ne 'banner';
+    my %payload = (aps => { alert => { title => $title, body => $body },
+                            'interruption-level' => $quiet ? 'passive' : 'active',
+                            'relevance-score' => $kind eq 'needs' ? 1 : 0.4 });
+    $payload{aps}{sound} = 'default' if $sound && !$quiet && ($phone->{SOUND} // '1') ne '0';
     if (length $session) {
         $payload{aps}{'thread-id'} = $session;
         $payload{session} = $session;

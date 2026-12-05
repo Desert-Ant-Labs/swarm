@@ -1,18 +1,35 @@
 import ActivityKit
 import Foundation
+import Observation
 import UIKit
 import os
 
 /// Runs the Live Activity: started when a session is working or waiting, updated after
 /// each scan, ended when everything is quiet.
-@MainActor
+@MainActor @Observable
 final class LiveStatus {
     static let shared = LiveStatus()
     private var activity: Activity<SwarmActivity>?
-    private var last: SwarmActivity.ContentState?
-    /// Swiped away by the user; stays away until everything is quiet again.
+    @ObservationIgnored private var last: SwarmActivity.ContentState?
+    /// Swiped away by the user; stays away until everything is quiet again, or `show()`.
     private var dismissed = false
-    private var watcher: Task<Void, Never>?
+    /// Whether the last scan had a session working, waiting or new to show.
+    private(set) var hasContent = false
+    @ObservationIgnored private var watcher: Task<Void, Never>?
+    /// The last scan, so `show()` can start the activity without waiting for the next.
+    @ObservationIgnored private var lastScan: (sessions: [TmuxSession], hidden: Set<String>, unread: Set<String>)?
+
+    /// Whether Settings offers to show it: there's something to show, and it isn't showing.
+    var canShow: Bool { hasContent && activity == nil && NotifySettings.shared.live != .off }
+
+    /// Brings the activity back after it was swiped away or closed. Needs the app in the
+    /// foreground, as Settings is when it asks.
+    func show() {
+        dismissed = false
+        last = nil
+        guard let scan = lastScan else { return }
+        update(scan.sessions, hidden: scan.hidden, unread: scan.unread)
+    }
     /// The activity this build started, kept so a relaunch can adopt it.
     private static let savedKey = DefaultsKey.liveActivity
     /// Bumped when ContentState changes shape, so an older activity is replaced, not read.
@@ -22,6 +39,7 @@ final class LiveStatus {
     /// new one only in the foreground, since iOS refuses to start one in the background.
     func update(_ sessions: [TmuxSession], hidden: Set<String>, unread: Set<String>) {
         let log = Logger.live
+        lastScan = (sessions, hidden, unread)
         guard ActivityAuthorizationInfo().areActivitiesEnabled else { log.error("live activities off"); return }
         let mode = NotifySettings.shared.live
         guard mode != .off else { dismissed = false; end(); return }
@@ -30,7 +48,9 @@ final class LiveStatus {
         let working = mode == .all ? shown.filter { $0.state == .working } : []
         let fresh = mode == .all ? shown.filter { $0.state != .needsYou && $0.state != .working && unread.contains($0.id) } : []
         log.info("scan: \(waiting.count) waiting, \(working.count) working, \(fresh.count) new")
-        if waiting.isEmpty && working.isEmpty && fresh.isEmpty {
+        let anything = !(waiting.isEmpty && working.isEmpty && fresh.isEmpty)
+        if hasContent != anything { hasContent = anything }
+        if !anything {
             dismissed = false
             end()
             return

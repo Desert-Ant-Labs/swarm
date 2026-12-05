@@ -1,5 +1,8 @@
 import SwiftUI
 import UniformTypeIdentifiers
+#if os(iOS)
+import ActivityKit
+#endif
 
 enum SettingsFooter {
     static let devices = "Each device has its own key, usable only from your tailnet."
@@ -55,11 +58,13 @@ struct NotificationRows: View {
     @Bindable private var settings = NotifySettings.shared
 
     var body: some View {
-        Toggle("Notifications", isOn: $settings.enabled)
+        Toggle(Self.mainSwitch, isOn: $settings.enabled)
         Group {
             Toggle("When a Session Needs You", isOn: $settings.needsYou)
             #if os(iOS)
-            Toggle("When a Session Finishes", isOn: $settings.finished)
+            Picker("When a Session Finishes", selection: $settings.finished) {
+                ForEach(NotifySettings.FinishedMode.allCases) { Text($0.title).tag($0) }
+            }
             Toggle("Not While You're Typing", isOn: $settings.quietWhileTyping)
                 .help("No push for a session someone typed in during the last 45 seconds.")
             #endif
@@ -70,20 +75,77 @@ struct NotificationRows: View {
         Picker("Live Activity", selection: $settings.live) {
             ForEach(NotifySettings.LiveMode.allCases) { Text($0.title).tag($0) }
         }
-        LabeledContent("Push", value: pushStatus)
+        LiveActivityRow()
+        PushStatusRow()
         #endif
     }
+}
 
-    #if os(iOS)
-    private var pushStatus: String {
-        switch Push.shared.status {
+extension NotificationRows {
+    /// The switch for everything on this device, named after it so it's clear what it covers.
+    static var mainSwitch: String {
+        #if os(macOS)
+        "Notify on This Mac"
+        #else
+        UIDevice.current.userInterfaceIdiom == .pad ? "Notify on This iPad" : "Notify on This iPhone"
+        #endif
+    }
+}
+
+#if os(iOS)
+/// Brings back a Live Activity you swiped away or closed, or says why there can't be one.
+private struct LiveActivityRow: View {
+    @Environment(\.scenePhase) private var phase
+    @State private var allowed = ActivityAuthorizationInfo().areActivitiesEnabled
+    private let live = LiveStatus.shared
+
+    var body: some View {
+        Group {
+            if !allowed {
+                Button("Live Activities Are Off in iOS Settings") {
+                    if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+                }
+            } else if live.canShow {
+                Button("Show Live Activity", systemImage: "rectangle.badge.plus") { live.show() }
+            }
+        }
+        .onChange(of: phase) { allowed = ActivityAuthorizationInfo().areActivitiesEnabled }
+    }
+}
+
+/// Whether pushes reach this device: iOS's permission first, since Apple delivers pushes to a
+/// phone that has notifications off and the phone just shows none, then the registration.
+private struct PushStatusRow: View {
+    @Environment(\.scenePhase) private var phase
+    private let push = Push.shared
+
+    var body: some View {
+        Group {
+            switch push.permission {
+            case .denied:
+                LabeledContent("Push", value: "Off in iOS Settings")
+                Button("Open iOS Settings") {
+                    if let url = URL(string: UIApplication.openNotificationSettingsURLString) { UIApplication.shared.open(url) }
+                }
+            case .notDetermined:
+                LabeledContent("Push", value: "Not allowed yet")
+                Button("Allow Notifications") { Task { await push.askPermission() } }
+            default:
+                LabeledContent("Push", value: registration)
+            }
+        }
+        .task(id: phase) { await push.checkPermission() }
+    }
+
+    private var registration: String {
+        switch push.status {
         case .starting: "Registering…"
         case .ready: "Ready"
         case .failed(let reason): reason
         }
     }
-    #endif
 }
+#endif
 
 enum NotificationFooter {
     #if os(iOS)

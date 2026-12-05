@@ -1,7 +1,7 @@
 #!/bin/bash
 # Sets a machine up for Swarm: installs the status line hook that gives Swarm
-# Claude Code's usage, wires it into ~/.claude/settings.json with the Notification and
-# Stop hooks that push to your phone, then checks the host.
+# Claude Code's usage, wires it into ~/.claude/settings.json with the hooks that push
+# to your phone, then checks the host.
 # Safe to run again.
 # Usage: scripts/install-host.sh <user@host>
 set -eu
@@ -36,8 +36,9 @@ echo "  ok    ~/.cache/swarm"
 EOF
 
 # Claude Code's statusLine runs the hook: on its own, or wrapped around the status
-# line you already have. The Notification and Stop hooks run swarm-push, which the app
-# installs; until it has, they do nothing. JSON::PP ships with perl on macOS and most Linux.
+# line you already have. The Notification, Stop and UserPromptSubmit hooks run swarm-push,
+# which the app installs; until it has, they do nothing. A prompt cancels a finished push
+# still waiting to go. JSON::PP ships with perl on macOS and most Linux.
 ssh -T ${ssh_key[@]+"${ssh_key[@]}"} "$target" perl - <<'PERL'
 use strict;
 use warnings;
@@ -75,7 +76,7 @@ if ($command =~ m{^(~|\$HOME|\Q$home\E)/\.claude/swarm-status(\s|$)}) {
 }
 
 my $push = 'test -x ~/.cache/swarm/bin/swarm-push && ~/.cache/swarm/bin/swarm-push; true';
-for my $event (qw(Notification Stop)) {
+for my $event (qw(Notification Stop UserPromptSubmit)) {
     my $hooks = $settings->{hooks} //= {};
     die "  FAIL  hooks in $file isn't an object, left as is\n" unless ref $hooks eq 'HASH';
     my $list = $hooks->{$event} //= [];

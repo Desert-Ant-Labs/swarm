@@ -14,6 +14,7 @@ swarm list               sessions with their command, folder and group
 swarm read <name> [lines]    the session's screen, the last 60 lines by default
 swarm send <name> <text>     type text into the session and press Enter
 swarm open <path>        show a file or folder in this session's Files panel
+swarm notify <text>      push text to the user's phone, from this session
 EOF
 }
 
@@ -105,6 +106,11 @@ case $cmd in
     [ -e "$path" ] || { echo "swarm: no file or folder at $path" >&2; exit 1; }
     name=$(tmux display-message -p -t "$TMUX_PANE" '#{session_name}') || exit 1
     tell_app "$(socket)/$name" open "$path"
+    ;;
+  notify)
+    [ $# -gt 0 ] || { usage; exit 2; }
+    [ -x "$HOME/.cache/swarm/bin/swarm-push" ] || { echo "swarm: push isn't set up on this machine" >&2; exit 1; }
+    exec "$HOME/.cache/swarm/bin/swarm-push" --message "$*"
     ;;
   *) usage; [ -z "$cmd" ] || [ "$cmd" = help ] || exit 2 ;;
 esac

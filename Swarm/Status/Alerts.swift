@@ -37,7 +37,8 @@ final class Alerts: NSObject, UNUserNotificationCenterDelegate {
         let settings = NotifySettings.shared
         for s in sessions where now.contains(s.id) && !waiting.contains(s.id) && !visible().contains(s.id) && settings.tellsNeedsYou(s.id) {
             let content = UNMutableNotificationContent()
-            content.title = "\(s.name) needs you"
+            // Like a message from the session: its name, then what it asks.
+            content.title = s.name
             content.body = s.screen.prompt?.question ?? "\(s.agent?.shortName ?? "It") is waiting for your answer."
             content.sound = settings.sound ? .default : nil
             content.threadIdentifier = s.id

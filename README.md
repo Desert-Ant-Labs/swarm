@@ -110,6 +110,7 @@ Swarm puts a `swarm` command on each machine, and a skill that teaches agents to
 | `swarm read <name> [lines]` | Prints a session's screen, the last 60 lines by default |
 | `swarm send <name> <text>` | Types text into a session and presses Return |
 | `swarm open <path>` | Opens a file or folder in the agent's session's Files panel on your devices, within a second |
+| `swarm notify <text>` | Pushes text to your phone, titled with the agent's session, such as when you ask "tell me when the training run finishes". Needs [push notifications](#push-notifications) |
 
 An agent closes only the sessions it started, and reads or types into another session only when you ask it to. Run `~/.cache/swarm/bin/swarm` on a machine to see the commands.
 
@@ -182,7 +183,7 @@ To preview 3MF files, install `unzip` on the machine. To preview `.scad` files, 
 
 ## Push notifications
 
-Your machines push to your iPhone or iPad when Claude Code needs you or finishes, while Swarm is closed. Each machine sends its own pushes with your APNs key, so no server sits in between. Pushes work with Claude Code; Codex and Pi don't have the hooks yet.
+Your machines push to your iPhone or iPad when Claude Code needs you, while Swarm is closed, and when an agent finishes if you want that too. Each machine sends its own pushes with your APNs key, so no server sits in between. Pushes work with Claude Code; Codex and Pi don't have the hooks yet.
 
 You set this up once:
 
@@ -207,7 +208,7 @@ You set this up once:
 
 Xcode's automatic signing turns on push for the app's App ID. If signing fails on push, turn on Push Notifications for the App ID under [Identifiers](https://developer.apple.com/account/resources/identifiers/list). A build from Xcode gets pushes from Apple's sandbox, and a TestFlight or App Store build from production. The phone tells each machine which one to use.
 
-Choose what you get in Settings › Notifications: when a session needs you, when a session finishes, sound, and the Live Activity. Turn on Not While You're Typing to skip pushes for a session someone typed in during the last 45 seconds. To change this for one session, open the session's menu and pick Notifications. The settings belong to each device: the phone keeps its own, and each machine applies the phone's settings before sending.
+Choose what you get in Settings › Notifications. Notify on This iPhone covers everything on the phone, and Notify on This Mac covers the Mac's own alerts, which start off. A session that needs you comes with a banner. A finished session sends nothing unless you pick Quietly, which puts it in Notification Center without a banner or sound, or With Banner. A finished push waits 30 seconds, and doesn't go if the session gets a new prompt or asks for something in the meantime. Only one push a minute makes a sound. Each push carries the session's name and replaces the session's last one, so each session keeps one notification. Turn on Not While You're Typing to skip pushes for a session someone typed in during the last 45 seconds. To change this for one session, open the session's menu and pick Notifications. The settings belong to each device: the phone keeps its own, and each machine applies the phone's settings before sending.
 
 On each machine, `~/.cache/swarm/push` holds one file per phone, with that phone's settings. `~/.cache/swarm/push.log` lists the pushes that failed. When Apple reports an app gone from a phone, the machine deletes that phone's file.
 
