@@ -207,6 +207,7 @@ struct RootView: View {
         SessionListView()
             .navigationSplitViewColumnWidth(min: ColumnLayout.sidebarMinWidth, ideal: ColumnLayout.sidebarIdealWidth, max: ColumnLayout.sidebarMaxWidth)
             #if os(iOS)
+            .sidebarWidth(min: ColumnLayout.sidebarMinWidth, ideal: ColumnLayout.sidebarIdealWidth, max: ColumnLayout.sidebarMaxWidth)
             .toolbar(removing: .sidebarToggle)
             #endif
     }

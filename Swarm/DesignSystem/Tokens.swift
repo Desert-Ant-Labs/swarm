@@ -58,10 +58,17 @@ enum Size {
 
 /// Column and panel sizes of the window's layout.
 enum ColumnLayout {
-    /// The sessions sidebar.
+    /// The sessions sidebar: narrower on iPhone and iPad, where it sits beside a session on a
+    /// smaller screen and iPadOS keeps it at its ideal width.
+    #if os(iOS)
+    static let sidebarMinWidth: CGFloat = 270
+    static let sidebarIdealWidth: CGFloat = 300
+    static let sidebarMaxWidth: CGFloat = 400
+    #else
     static let sidebarMinWidth: CGFloat = 300
     static let sidebarIdealWidth: CGFloat = 340
     static let sidebarMaxWidth: CGFloat = 420
+    #endif
     /// The session's column on the Mac.
     static let detailMinWidth: CGFloat = 360
     static let detailIdealWidth: CGFloat = 720
