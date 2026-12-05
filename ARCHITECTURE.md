@@ -18,7 +18,7 @@ Everything lives in `Swarm/`.
 | `Workspace/` | one session's screen (conversation or terminal), its toolbar, `FilePanels` and `FileInspector`, `NewSessionView` |
 | `Files/` | remote files over SFTP (`RemoteFiles`, `RemoteEntry`, `RemoteDocument`, `FileKind`) and searches and lookups as `RemoteCommand`s, the browser, `PaneChrome`; one pane per file kind in `Panes/`; git status, diffs and worktrees in `Git/`, read-only |
 | `Terminal/` | `TerminalSession` (SwiftTerm over SSH) and its host view |
-| `Screen/` | a host's screen over VNC (`ScreenSession`, `ScreenRegistry`, the canvas) |
+| `Screen/` | a host's screen over VNC (`ScreenSession`, `ScreenRegistry`, the canvas), and `ClipboardSync`, which shares the clipboard both ways over SSH with `swarm clipboard` while the screen is live |
 | `Settings/` | hosts, the SSH key, appearance |
 | `Status/` | alerts, push registration and notification settings, the Live Activity, background refresh |
 | `Commands/` | menu commands, the ⌘K panel, the shortcuts sheet |

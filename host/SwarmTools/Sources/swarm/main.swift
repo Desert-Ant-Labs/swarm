@@ -146,6 +146,9 @@ case .notify(let text):
     execv(push, argv)
     fail("can't run swarm-push")
 
+case .clipboard(let watch):
+    if watch { Clipboard.watch() } else { Clipboard.set() }
+
 case .version:
     print("swarm \(SwarmTools.version)")
 

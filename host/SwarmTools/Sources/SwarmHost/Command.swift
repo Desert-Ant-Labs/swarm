@@ -36,6 +36,8 @@ public enum SwarmCommand: Equatable, Sendable {
     case open(path: String)
     case notify(text: String)
     case hosts
+    /// For the Swarm app, not in the usage: follows or sets this Mac's clipboard while its screen is shared.
+    case clipboard(watch: Bool)
     case help
     case version
 
@@ -144,6 +146,12 @@ public enum SwarmCommand: Equatable, Sendable {
             return .notify(text: rest.joined(separator: " "))
         case "hosts":
             return .hosts
+        case "clipboard":
+            switch rest.first {
+            case "watch": return .clipboard(watch: true)
+            case "set": return .clipboard(watch: false)
+            default: throw UsageError("clipboard watch, or clipboard set with the text on standard input")
+            }
         case "help", "-h", "--help":
             return .help
         case "--version", "version":
@@ -178,6 +186,7 @@ public enum SwarmCommand: Equatable, Sendable {
         case .open(let path): return ["open", path]
         case .notify(let text): return ["notify", text]
         case .hosts: return ["hosts"]
+        case .clipboard(let watch): return ["clipboard", watch ? "watch" : "set"]
         case .help: return ["help"]
         case .version: return ["--version"]
         }

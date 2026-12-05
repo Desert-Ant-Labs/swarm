@@ -60,6 +60,9 @@ struct ScreenView: View {
             ToolbarItem(placement: .primaryAction) {
                 Button("Reconnect", systemImage: "arrow.clockwise") { session.connect() }
             }
+            ToolbarItem(placement: .primaryAction) {
+                SystemShortcutsButton(host: host.name)
+            }
         }
         #endif
         .animation(Motion.gentle, value: session.phase)

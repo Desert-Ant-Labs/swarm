@@ -42,6 +42,8 @@ final class ScreenSession {
     @ObservationIgnored private var forward: PortForward?
     @ObservationIgnored private var bridge: Bridge?
     @ObservationIgnored private var answer: ((VNCCredential?) -> Void)?
+    /// The clipboard, shared both ways while the screen is live.
+    @ObservationIgnored private lazy var clipboard = ClipboardSync(host: host)
     /// The pointer in screen pixels.
     @ObservationIgnored var pointer: CGPoint = .zero
     @ObservationIgnored weak var sink: ScreenSink? {
@@ -119,6 +121,7 @@ final class ScreenSession {
 
     func disconnect() {
         connectAttempt += 1
+        clipboard.stop()
         answer?(nil)
         answer = nil
         connection?.delegate = nil
@@ -169,14 +172,17 @@ final class ScreenSession {
         return monitor
     }()
 
-    /// Clipboard sharing is off on iOS, which would ask to paste each time it's read.
+    /// RoyalVNC's own clipboard sharing is off: macOS Screen Sharing doesn't take part in it,
+    /// so `ClipboardSync` shares the clipboard over SSH instead.
     private func start(port: Int) {
+        // On the Mac, system shortcuts such as ⌘Space and ⌘Tab go to the remote Mac while its
+        // screen has the keyboard. That takes Accessibility permission; without it they stay local.
         #if os(macOS)
         let display = true
-        let clipboard = true
+        let input = VNCConnection.Settings.InputMode.forwardAllKeyboardShortcutsAndHotKeys
         #else
         let display = false
-        let clipboard = false
+        let input = VNCConnection.Settings.InputMode.forwardKeyboardShortcutsEvenIfInUseLocally
         #endif
         let settings = VNCConnection.Settings(
             isDebugLoggingEnabled: false,
@@ -185,8 +191,8 @@ final class ScreenSession {
             isShared: true,
             isScalingEnabled: true,
             useDisplayLink: display,
-            inputMode: .forwardKeyboardShortcutsEvenIfInUseLocally,
-            isClipboardRedirectionEnabled: clipboard,
+            inputMode: input,
+            isClipboardRedirectionEnabled: false,
             colorDepth: .depth24Bit,
             frameEncodings: Self.encodings)
         let connection = VNCConnection(settings: settings)
@@ -209,9 +215,11 @@ final class ScreenSession {
         case .connected:
             mark("signed in")
             phase = .live
+            clipboard.start()
         case .disconnecting:
             break
         case .disconnected:
+            clipboard.stop()
             if let error = state.error as? VNCError, error.isAuthenticationError {
                 Self.deletePassword(for: host.name)
                 signInFailed = true

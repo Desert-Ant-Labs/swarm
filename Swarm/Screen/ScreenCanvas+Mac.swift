@@ -1,6 +1,7 @@
 import SwiftUI
 import AppKit
 import RoyalVNCKit
+import ApplicationServices
 
 /// The remote screen on the Mac, using RoyalVNCKit's framebuffer view for drawing and input.
 /// The pointer and keyboard arguments only matter on iOS.
@@ -40,7 +41,7 @@ struct ScreenCanvas: NSViewRepresentable {
             view.autoresizingMask = [.width, .height]
             addSubview(view)
             screen = view
-            window?.makeFirstResponder(view)
+            if window?.isKeyWindow == true { window?.makeFirstResponder(view) }
             hug(framebuffer.cgSize)
         }
 
@@ -65,9 +66,48 @@ struct ScreenCanvas: NSViewRepresentable {
             session?.reclaimDelegate()
         }
 
+        /// The remote screen has the keyboard only while its window is key. RoyalVNCKit turns the
+        /// Mac's system shortcuts off while its view has the keyboard and back on when it loses
+        /// it, but not when the window stops being key, which left ⌘Space off in Swarm's other
+        /// windows.
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
+            NotificationCenter.default.removeObserver(self)
+            guard let window else { return }
+            if let screen, window.isKeyWindow { window.makeFirstResponder(screen) }
+            NotificationCenter.default.addObserver(self, selector: #selector(windowBecameKey),
+                                                   name: NSWindow.didBecomeKeyNotification, object: window)
+            NotificationCenter.default.addObserver(self, selector: #selector(windowResignedKey),
+                                                   name: NSWindow.didResignKeyNotification, object: window)
+        }
+
+        @objc private func windowBecameKey() {
             if let screen { window?.makeFirstResponder(screen) }
+        }
+
+        @objc private func windowResignedKey() {
+            if let screen, window?.firstResponder === screen { window?.makeFirstResponder(nil) }
+        }
+    }
+}
+
+/// Asks for Accessibility, which macOS requires before Swarm may send system shortcuts such as
+/// ⌘Space and ⌘Tab to the remote Mac. Shown only until it's allowed.
+struct SystemShortcutsButton: View {
+    let host: String
+    @State private var allowed = AXIsProcessTrusted()
+
+    var body: some View {
+        if !allowed {
+            Button("Allow System Shortcuts", systemImage: "command") {
+                // Shows macOS's own prompt, with a button to the Accessibility list in System Settings.
+                // The key is spelled out: the imported constant is a mutable global, which Swift 6 refuses.
+                allowed = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
+            }
+            .help("Send ⌘Space, ⌘Tab and other system shortcuts to \(host). macOS asks you to allow Swarm in Accessibility first.")
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+                allowed = AXIsProcessTrusted()
+            }
         }
     }
 }
