@@ -244,8 +244,8 @@ final class SessionStore {
             if let shared = log.absorb(chunk, host: name) { log.merge(shared, host: name) }
             // A session an agent just started goes under the agent's session.
             let known = Set(marks.order)
-            for (id, (anchor, t)) in chunk.from where !known.contains(id) && Date.now.timeIntervalSince1970 - t < 300 {
-                startedFrom[id] = anchor
+            for (id, anchor) in chunk.from where !known.contains(id) && Date.now.timeIntervalSince1970 - anchor.at < 300 {
+                startedFrom[id] = anchor.value
             }
             apply(found, host: host)
         } catch {
@@ -259,9 +259,7 @@ final class SessionStore {
     private func apply(_ found: [TmuxSession], host: Host) {
         let name = host.name
         provisioner.prepare(host)
-        for id in marks.noteBirths(found, host: name) { onNewUnderOldName(id) }
-        marks.meet(found)
-        marks.noteScreens(found, host: name)
+        for id in marks.noteScan(found, host: name) { onNewUnderOldName(id) }
         failingSince[name] = nil
         // One write, and none when nothing changed: every write redraws the list and the open session.
         let updated = sessions.filter { $0.host != name } + found
@@ -298,7 +296,7 @@ final class SessionStore {
 
     /// Puts sessions in the saved order (see `SessionOrdering`) and forgets the read marks of
     /// sessions gone from hosts that answered. Writes back only what changed: each write notifies
-    /// every view that reads it, and the order's also goes to UserDefaults, which happened on every scan.
+    /// every view that reads it, and saves the marks.
     private func arrange() {
         let answered = Set(hostState.compactMap { if case .ok = $1 { $0 } else { nil } })
         let result = SessionOrdering.arrange(sessions, order: marks.order, dragged: marks.placed, groups: marks.groups,
@@ -307,9 +305,7 @@ final class SessionStore {
         for (id, group) in result.joinGroup { marks.setGroup(group, for: id) }
         if result.sessions != sessions { sessions = result.sessions }
         if result.order != marks.order { marks.order = result.order }
-        let live = Set(result.sessions.map(\.id))
-        let kept = marks.seenActivity.filter { live.contains($0.key) || !answered.contains(TmuxSession.host(ofID: $0.key)) }
-        if kept.count != marks.seenActivity.count { marks.seenActivity = kept }
+        marks.forgetReads(keeping: Set(result.sessions.map(\.id)), answered: answered)
     }
 
     // MARK: - Per session

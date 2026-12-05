@@ -58,26 +58,28 @@ extension SessionStore {
     /// The sidebar for the current sessions and marks.
     func makeSidebar() -> Sidebar {
         var out = Sidebar()
-        let hidden = marks.hidden
-        let groups = marks.groups
-        out.hiddenCount = sessions.reduce(0) { $0 + (hidden.contains($1.id) ? 1 : 0) }
-        let shown = showHidden || out.hiddenCount == 0 ? sessions : sessions.filter { !hidden.contains($0.id) }
+        let all = marks.sessions
+        func isHidden(_ id: String) -> Bool { all[id]?.hidden.value ?? false }
+        func group(_ id: String) -> String? { all[id]?.group.value }
+        out.hiddenCount = sessions.reduce(0) { $0 + (isHidden($1.id) ? 1 : 0) }
+        let shown = showHidden || out.hiddenCount == 0 ? sessions : sessions.filter { !isHidden($0.id) }
         for s in sessions {
-            if let g = groups[s.id], !out.groupNames.contains(g) { out.groupNames.append(g) }
+            if let g = group(s.id), !out.groupNames.contains(g) { out.groupNames.append(g) }
         }
 
         var members: [String: [TmuxSession]] = [:]
-        for s in shown { if let g = groups[s.id] { members[g, default: []].append(s) } }
+        for s in shown { if let g = group(s.id) { members[g, default: []].append(s) } }
         var placed: Set<String> = []
         for s in shown {
+            let m = all[s.id] ?? Marks()
             out.rows[s.id] = Sidebar.Row(
-                session: s.listed, unread: marks.isUnread(s), stale: isStale(s), hidden: hidden.contains(s.id),
-                tag: marks.tags[s.id], icon: marks.icons[s.id], group: groups[s.id], lastActive: marks.lastActive(s),
+                session: s.listed, unread: marks.isUnread(s), stale: isStale(s), hidden: m.hidden.value,
+                tag: m.tag.value, icon: m.icon.value, group: m.group.value, lastActive: marks.lastActive(s),
                 machineSymbol: machines[s.host]?.symbol ?? "macmini")
             out.animationKey.append("\(s.id)|\(s.state.rawValue)|\(out.rows[s.id]?.unread == true)|\(s.title ?? "")")
-            if s.state == .needsYou && !hidden.contains(s.id) { out.waiting.append(s.id) }
+            if s.state == .needsYou && !m.hidden.value { out.waiting.append(s.id) }
             // A group's header goes where its first session is, its sessions gathered under it.
-            guard let g = groups[s.id] else {
+            guard let g = m.group.value else {
                 out.items.append(.session(s.listed, group: nil))
                 out.order.append(s.id)
                 continue

@@ -4,41 +4,41 @@ import Foundation
 /// (~/.cache/swarm/state.log). Appending means concurrent writers can't clobber each other.
 @MainActor
 final class StateLog {
-    struct SharedState: Sendable {
-        var seen: [String: Double] = [:]
-        var screens: [String: String] = [:]
-        var hidden: [String: (Bool, Double)] = [:]
-        var tags: [String: (String, Double)] = [:]
-        var icons: [String: (String, Double)] = [:]
-        var groups: [String: (String, Double)] = [:]
+    /// What a host's log says, folded: the latest line per session and field.
+    struct SharedState: Equatable, Sendable {
+        /// Each session's synced marks. Only the synced fields are set.
+        var sessions: [String: Marks] = [:]
         /// Sessions an agent started with `swarm new`, and the session it ran in.
-        var from: [String: (String, Double)] = [:]
-        var order: (ids: [String], placed: [String], at: Double)?
-        /// The session opened last on any device, with its host, and when.
-        var open: (id: String, at: Double)?
+        var from: [String: Stamped<String>] = [:]
+        var order: Order?
+        /// The session opened last on any device, with its host.
+        var open: Stamped<String>?
         var lines = 0
         /// The part of the file these lines came from, from the scan's `@L` line; nil without a log.
-        var read: (cursor: Cursor, from: Int)?
+        var read: Read?
 
         /// Adds lines read after these, by the same rules `parse` folds lines with: the later wins a tie.
         mutating func fold(_ newer: SharedState) {
-            for (id, t) in newer.seen where t >= seen[id] ?? 0 {
-                seen[id] = t
-                if let screen = newer.screens[id] { screens[id] = screen }
-            }
-            func latest<V>(_ old: inout [String: (V, Double)], _ new: [String: (V, Double)]) {
-                for (id, v) in new where v.1 >= old[id]?.1 ?? 0 { old[id] = v }
-            }
-            latest(&hidden, newer.hidden)
-            latest(&tags, newer.tags)
-            latest(&icons, newer.icons)
-            latest(&groups, newer.groups)
+            for (id, theirs) in newer.sessions { sessions[id, default: Marks()].adopt(synced: theirs, tiesWin: true) }
             from.merge(newer.from) { _, new in new }
             if let o = newer.order, o.at >= order?.at ?? 0 { order = o }
             if let o = newer.open, o.at >= open?.at ?? 0 { open = o }
             lines += newer.lines
             read = newer.read
         }
+    }
+
+    /// The list order as a device shared it.
+    struct Order: Equatable, Sendable {
+        var ids: [String]
+        var placed: [String]
+        var at: Double
+    }
+
+    /// Where a scan read a host's log: up to the cursor, starting at byte `from`.
+    struct Read: Equatable, Sendable {
+        var cursor: Cursor
+        var from: Int
     }
 
     /// Where the app has read a host's log to: the file's inode, since folding replaces the file,
@@ -52,33 +52,37 @@ final class StateLog {
     private var folded: [String: SharedState] = [:]
     func cursor(for host: String) -> Cursor? { folded[host]?.read?.cursor }
 
-    /// Adds what a scan read of a host's log to what was read before, or starts over when the
-    /// scan read it whole. Returns the whole log folded, or nil when nothing new came, since
-    /// merging the same lines again changes nothing.
+    /// Adds what a scan read of a host's log to what was read before. Returns the whole log
+    /// folded, or nil when nothing new came, since merging the same lines again changes nothing.
     func absorb(_ chunk: SharedState, host: String) -> SharedState? {
+        Self.absorb(chunk, into: &folded[host])
+    }
+
+    /// `absorb` as a pure function of the host's log so far, for tests.
+    nonisolated static func absorb(_ chunk: SharedState, into folded: inout SharedState?) -> SharedState? {
         guard let read = chunk.read else {
             // No log on the host: start over once one appears.
-            let had = folded[host] != nil
-            folded[host] = nil
+            let had = folded != nil
+            folded = nil
             return had ? nil : chunk
         }
         if read.from == 0 {
-            folded[host] = chunk
+            folded = chunk
             return chunk
         }
-        // Only the end of a log this launch never read from the start: use it, but read it whole next time.
-        // No line count, which would fold the file by the wrong number of lines.
-        guard folded[host] != nil else {
+        // Only the end of a log this launch never read from the start: use it, but read it whole
+        // next time. No line count, which would fold the file by the wrong number of lines.
+        guard folded != nil else {
             var part = chunk
             part.lines = 0
             return part
         }
         guard chunk.lines > 0 else {
-            folded[host]?.read = read
+            folded?.read = read
             return nil
         }
-        folded[host]?.fold(chunk)
-        return folded[host]
+        folded?.fold(chunk)
+        return folded
     }
 
     private let hosts: HostStore
@@ -93,6 +97,8 @@ final class StateLog {
 
     /// The host that keeps the list order: the first configured host, the same on every device.
     static var layoutHost: String? { Host.defaults.first?.name }
+
+    // MARK: - Lines
 
     /// The id without its host, since the log is stored on that host.
     nonisolated private static func key(_ id: String) -> String {
@@ -133,62 +139,80 @@ final class StateLog {
     }
 
     nonisolated static func orderLine(_ order: [String], placed: Set<String>, at t: Double) -> String {
-        "order~|~\(order.joined(separator: "\t"))~|~\(placed.joined(separator: "\t"))~|~\(Int(t))"
+        "order~|~\(order.joined(separator: "\t"))~|~\(placed.sorted().joined(separator: "\t"))~|~\(Int(t))"
     }
 
-    /// Folds a host's `@S` log lines, keeping the latest entry per session.
+    /// One session's lines, enough to rebuild its synced marks.
+    nonisolated static func lines(_ id: String, _ m: Marks) -> [String] {
+        var lines: [String] = []
+        if let t = m.seen { lines.append(seenLine(id, at: t, screen: m.seenScreen ?? "")) }
+        if m.hidden.isSet { lines.append(hideLine(id, hidden: m.hidden.value, at: m.hidden.at)) }
+        if m.tag.isSet { lines.append(tagLine(id, tag: m.tag.value, at: m.tag.at)) }
+        if m.icon.isSet { lines.append(iconLine(id, icon: m.icon.value, at: m.icon.at)) }
+        if m.group.isSet { lines.append(groupLine(id, group: m.group.value, at: m.group.at)) }
+        return lines
+    }
+
+    // MARK: - Reading
+
+    /// Folds a host's `@S` log lines, keeping the latest entry per session and field.
     nonisolated static func parse(_ out: String, host: String) -> SharedState {
         var shared = SharedState()
         for line in out.split(separator: "\n") where line.hasPrefix("@S~|~") || line.hasPrefix("@L~|~") {
             let f = line.components(separatedBy: "~|~")
             if f[0] == "@L" {
                 if f.count >= 4, let end = Int(f[2]), let from = Int(f[3]) {
-                    shared.read = (Cursor(inode: f[1], end: end), from)
+                    shared.read = Read(cursor: Cursor(inode: f[1], end: end), from: from)
                 }
                 continue
             }
             shared.lines += 1
-            switch f.count >= 4 ? f[1] : "" {
+            guard f.count >= 4 else { continue }
+            let id = "\(host)/\(f[2])"
+            // `seen` and `open` have their time third; the rest have it last, after a value.
+            let at = Double(f[3])
+            let stamped = f.count >= 5 ? Double(f[4]) : nil
+            var theirs = Marks()
+            switch f[1] {
             case "seen":
-                guard let t = Double(f[3]) else { continue }
-                let id = "\(host)/\(f[2])"
-                if t >= shared.seen[id] ?? 0 {
-                    shared.seen[id] = t
-                    if f.count >= 5, !f[4].isEmpty { shared.screens[id] = f[4] }
-                }
+                guard let at else { continue }
+                theirs.seen = at
+                if f.count >= 5, !f[4].isEmpty { theirs.seenScreen = f[4] }
             case "hide":
-                guard f.count >= 5, let t = Double(f[4]) else { continue }
-                let id = "\(host)/\(f[2])"
-                if t >= shared.hidden[id]?.1 ?? 0 { shared.hidden[id] = (f[3] == "1", t) }
+                guard let stamped else { continue }
+                theirs.hidden = Stamped(f[3] == "1", at: stamped)
             case "tag":
-                guard f.count >= 5, let t = Double(f[4]) else { continue }
-                let id = "\(host)/\(f[2])"
-                if t >= shared.tags[id]?.1 ?? 0 { shared.tags[id] = (f[3], t) }
+                guard let stamped else { continue }
+                theirs.tag = Stamped(SessionTag(rawValue: f[3]), at: stamped)
             case "icon":
-                guard f.count >= 5, let t = Double(f[4]) else { continue }
-                let id = "\(host)/\(f[2])"
-                if t >= shared.icons[id]?.1 ?? 0 { shared.icons[id] = (f[3], t) }
+                guard let stamped else { continue }
+                theirs.icon = Stamped(f[3].isEmpty ? nil : f[3], at: stamped)
             case "group":
-                guard f.count >= 5, let t = Double(f[4]) else { continue }
-                let id = "\(host)/\(f[2])"
-                if t >= shared.groups[id]?.1 ?? 0 { shared.groups[id] = (f[3], t) }
+                guard let stamped else { continue }
+                theirs.group = Stamped(f[3].isEmpty ? nil : f[3], at: stamped)
             case "from":
-                guard f.count >= 5, let t = Double(f[4]) else { continue }
-                shared.from["\(host)/\(f[2])"] = ("\(host)/\(f[3])", t)
+                guard let stamped else { continue }
+                shared.from[id] = Stamped("\(host)/\(f[3])", at: stamped)
+                continue
             case "open":
-                guard let t = Double(f[3]), t >= shared.open?.at ?? 0 else { continue }
-                shared.open = (f[2], t)
+                guard let at, at >= shared.open?.at ?? 0 else { continue }
+                shared.open = Stamped(f[2], at: at)
+                continue
             case "order":
-                guard f.count >= 5, let t = Double(f[4]), t >= shared.order?.at ?? 0 else { continue }
+                guard let stamped, stamped >= shared.order?.at ?? 0 else { continue }
                 func ids(_ s: String) -> [String] { s.split(separator: "\t").map(String.init) }
-                shared.order = (ids(f[2]), ids(f[3]), t)
+                shared.order = Order(ids: ids(f[2]), placed: ids(f[3]), at: stamped)
+                continue
             default: continue
             }
+            shared.sessions[id, default: Marks()].adopt(synced: theirs, tiesWin: true)
         }
         return shared
     }
 
-    private var sharedOnce: Set<String> = []
+    // MARK: - Merging
+
+    private var offered: Set<String> = []
 
     /// How many lines a log holds before it's rewritten folded. Scans read only new lines, but a
     /// launch reads the whole log, and each `order` line holds the whole list.
@@ -197,113 +221,48 @@ final class StateLog {
     /// Merges a host's log into this device's marks. Marks from before syncing are offered
     /// dated 1, so any later change wins; a log over `foldAfter` lines is rewritten folded.
     func merge(_ remote: SharedState, host: String) {
-        var nextSeen = marks.seenActivity, nextScreens = marks.seenScreenHash
-        for (id, t) in remote.seen where t > nextSeen[id] ?? 0 || (t == nextSeen[id] && remote.screens[id] != nil) {
-            nextSeen[id] = t
-            if let screen = remote.screens[id] { nextScreens[id] = screen }
+        marks.adopt(remote.sessions)
+        let isLayoutHost = host == Self.layoutHost
+        if isLayoutHost, let open = remote.open { marks.adoptOpen(open) }
+        if let order = remote.order, marks.adoptOrder(order) { arrange() }
+        if offered.insert(host).inserted {
+            marks.offerUntimed(on: host)
+            if isLayoutHost, remote.order == nil { marks.offerUntimedOrder() }
         }
-        if nextSeen != marks.seenActivity { marks.seenActivity = nextSeen }
-        if nextScreens != marks.seenScreenHash { marks.seenScreenHash = nextScreens }
-        var nextHidden = marks.hidden, nextAt = marks.hiddenAt
-        for (id, (isHidden, t)) in remote.hidden where t > nextAt[id] ?? 0 {
-            if isHidden { nextHidden.insert(id) } else { nextHidden.remove(id) }
-            nextAt[id] = t
+        guard remote.lines > Self.foldAfter else { return }
+        var lines = marks.sessions.filter { $0.key.hasPrefix(host + "/") }.flatMap { Self.lines($0.key, $0.value) }
+        if isLayoutHost {
+            if marks.orderAt > 0 { lines.append(Self.orderLine(marks.order, placed: marks.placed, at: marks.orderAt)) }
+            if let open = marks.openSession, marks.open.isSet { lines.append(Self.openLine(open, at: marks.open.at)) }
         }
-        if nextHidden != marks.hidden { marks.hidden = nextHidden }
-        if nextAt != marks.hiddenAt { marks.hiddenAt = nextAt }
-        var nextTags = marks.tags, nextTagsAt = marks.tagsAt
-        for (id, (raw, t)) in remote.tags where t > nextTagsAt[id] ?? 0 {
-            nextTags[id] = SessionTag(rawValue: raw)
-            nextTagsAt[id] = t
-        }
-        if nextTags != marks.tags { marks.tags = nextTags }
-        if nextTagsAt != marks.tagsAt { marks.tagsAt = nextTagsAt }
-        var nextIcons = marks.icons, nextIconsAt = marks.iconsAt
-        for (id, (name, t)) in remote.icons where t > nextIconsAt[id] ?? 0 {
-            nextIcons[id] = name.isEmpty ? nil : name
-            nextIconsAt[id] = t
-        }
-        if nextIcons != marks.icons { marks.icons = nextIcons }
-        if nextIconsAt != marks.iconsAt { marks.iconsAt = nextIconsAt }
-        var nextGroups = marks.groups, nextGroupsAt = marks.groupsAt
-        for (id, (name, t)) in remote.groups where t > nextGroupsAt[id] ?? 0 {
-            nextGroups[id] = name.isEmpty ? nil : name
-            nextGroupsAt[id] = t
-        }
-        if nextGroups != marks.groups { marks.groups = nextGroups }
-        if nextGroupsAt != marks.groupsAt { marks.groupsAt = nextGroupsAt }
-        if host == Self.layoutHost, let o = remote.open, o.at > marks.openAt {
-            marks.openSession = o.id
-            marks.openAt = o.at
-            marks.openHere = false
-            marks.openedElsewhere()
-        }
-        if let o = remote.order, o.at > marks.orderAt {
-            let theirs = Set(o.ids)
-            marks.order = o.ids + marks.order.filter { !theirs.contains($0) }
-            marks.placed = Set(o.placed)
-            marks.orderAt = o.at
-            arrange()
-        }
-
-        if sharedOnce.insert(host).inserted {
-            for id in marks.hidden where id.hasPrefix(host + "/") && marks.hiddenAt[id] == nil && remote.hidden[id] == nil {
-                marks.hiddenAt[id] = 1
-                share(host, Self.hideLine(id, hidden: true, at: 1))
-            }
-        }
-        if host == Self.layoutHost, remote.order == nil, marks.orderAt == 0, !marks.order.isEmpty, sharedOnce.contains(host) {
-            share(host, Self.orderLine(marks.order, placed: marks.placed, at: 1))
-        }
-        if remote.lines > Self.foldAfter {
-            var lines: [String] = []
-            for (id, t) in nextSeen where id.hasPrefix(host + "/") {
-                lines.append(Self.seenLine(id, at: t, screen: nextScreens[id] ?? ""))
-            }
-            for (id, t) in nextAt where id.hasPrefix(host + "/") {
-                lines.append(Self.hideLine(id, hidden: nextHidden.contains(id), at: t))
-            }
-            for (id, t) in marks.tagsAt where id.hasPrefix(host + "/") {
-                lines.append(Self.tagLine(id, tag: marks.tags[id], at: t))
-            }
-            for (id, t) in marks.iconsAt where id.hasPrefix(host + "/") {
-                lines.append(Self.iconLine(id, icon: marks.icons[id], at: t))
-            }
-            for (id, t) in marks.groupsAt where id.hasPrefix(host + "/") {
-                lines.append(Self.groupLine(id, group: marks.groups[id], at: t))
-            }
-            if host == Self.layoutHost, marks.orderAt > 0 {
-                lines.append(Self.orderLine(marks.order, placed: marks.placed, at: marks.orderAt))
-            }
-            if host == Self.layoutHost, let open = marks.openSession, marks.openAt > 0 {
-                lines.append(Self.openLine(open, at: marks.openAt))
-            }
-            // Only when folding at least halves it: marks that are never dropped could otherwise
-            // fold to more than `foldAfter` lines and rewrite the log on every scan.
-            if lines.count * 2 < remote.lines { rewrite(host, lines, replacing: remote.lines) }
-        }
+        // Only when folding at least halves it: marks that are never dropped could otherwise
+        // fold to more than `foldAfter` lines and rewrite the log on every scan.
+        if lines.count * 2 < remote.lines { rewrite(host, lines, replacing: remote.lines) }
     }
+
+    // MARK: - Writing
 
     /// Lines waiting to go to each host, sent together a moment later.
     private var outbox: [String: [String]] = [:]
     private var flushing: Task<Void, Never>?
 
-    /// Queues a line for a host; a failed write goes back to the front of the queue.
+    /// Queues a line for a host; a failed write goes back to the front of the queue and is
+    /// sent with the next line queued.
     func share(_ host: String, _ line: String) {
         outbox[host, default: []].append(line)
         guard flushing == nil else { return }
         flushing = Task { [weak self] in
             try? await Task.sleep(for: .seconds(2))
             guard let self else { return }
-            let batch = self.outbox
-            self.outbox = [:]
-            self.flushing = nil
+            let batch = outbox
+            outbox = [:]
+            flushing = nil
             for (name, lines) in batch {
-                guard let host = self.hosts.host(named: name) else { continue }
+                guard let host = hosts.host(named: name) else { continue }
                 do {
-                    try await self.pool.run(Self.append(lines), on: host)
+                    try await pool.run(Self.append(lines), on: host)
                 } catch {
-                    self.outbox[name, default: []].insert(contentsOf: lines, at: 0)
+                    outbox[name, default: []].insert(contentsOf: lines, at: 0)
                 }
             }
         }

@@ -11,6 +11,10 @@ enum DefaultsKey {
     static let gitWrap = "git.wrap"
     static let filePanels = "files.panels"
     static func draft(sessionID: String) -> String { "draft.\(sessionID)" }
+    /// Every session's marks, the list order and the session opened last, as one `SavedMarks`.
+    static let sessionsMarks = "sessions.marks"
+    // The marks before they were one value, read once by `SavedMarks.legacy`. Kept one release
+    // so a downgrade still finds them; remove these with that reader.
     static let sessionsOrder = "sessions.order"
     static let sessionsPlaced = "sessions.placed"
     static let sessionsOrderAt = "sessions.orderAt"
@@ -25,13 +29,11 @@ enum DefaultsKey {
     static let sessionsIconsAt = "sessions.iconsAt"
     static let sessionsGroups = "sessions.groups"
     static let sessionsGroupsAt = "sessions.groupsAt"
-    static let sessionsCollapsedGroups = "sessions.collapsedGroups"
-    /// When tmux created each session, to tell a new session from an old one of the same name.
     static let sessionsBorn = "sessions.born"
-    /// The session opened last on any device: its id, when, and whether on this one.
     static let sessionsOpen = "sessions.open"
     static let sessionsOpenAt = "sessions.openAt"
     static let sessionsOpenHere = "sessions.openHere"
+    static let sessionsCollapsedGroups = "sessions.collapsedGroups"
     /// Whether this device follows the session opened on another.
     static let followOpenSession = "pref.followOpenSession"
 

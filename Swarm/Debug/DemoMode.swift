@@ -40,10 +40,10 @@ enum DemoMode {
             session("docs", "claude", minutesAgo: 180, tail: idle),
         ]
         let marks = model.sessions.marks
-        marks.order = sessions.map(\.id)
-        marks.tags = [sessions[0].id: .blue, sessions[1].id: .blue, sessions[2].id: .blue, sessions[5].id: .blue]
-        marks.icons = [sessions[0].id: "globe", sessions[1].id: "server.rack", sessions[2].id: "iphone"]
-        marks.groups = [sessions[3].id: "Research", sessions[4].id: "Research"]
+        marks.showDemo(order: sessions.map(\.id),
+                       tags: [sessions[0].id: .blue, sessions[1].id: .blue, sessions[2].id: .blue, sessions[5].id: .blue],
+                       icons: [sessions[0].id: "globe", sessions[1].id: "server.rack", sessions[2].id: "iphone"],
+                       groups: [sessions[3].id: "Research", sessions[4].id: "Research"])
         model.sessions.showDemo(sessions)
         // Selected, the session covers the list on iPhone; the list shot asks for the list instead.
         if !DebugFlag.listOpen.isSet { model.selectedID = mainSession }
