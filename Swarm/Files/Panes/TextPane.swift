@@ -104,6 +104,16 @@ struct TextPane: View {
         withAnimation(Motion.quick) { mode = mode == .preview ? .edit : .preview }
     }
 
+    /// Editing ends with the checkmark: it saves what changed, then shows the preview again.
+    /// A save that fails or meets a conflict keeps the editor open, with the conflict's question.
+    private func finishEditing() {
+        Task {
+            if doc.isDirty { await doc.save() }
+            guard !doc.isDirty else { return }
+            withAnimation(Motion.quick) { mode = .preview }
+        }
+    }
+
     private func togglePresenter() {
         withAnimation(Motion.gentle) {
             presenterMode.toggle()
@@ -113,22 +123,41 @@ struct TextPane: View {
 
     private var loaded: Bool { !doc.text.isEmpty || doc.error != nil }
 
-    /// Save appears only when there's something to save, so no disabled button shows.
+    /// Editing shows one accent checkmark that saves and ends editing, so it's clear the edits
+    /// still need it. Save on its own appears only for edits left after a failed save.
     @ViewBuilder private var paneActions: some View {
             if let onShowModel {
                 Button(action: onShowModel) { Image(systemName: "cube") }
                     .help("Model")
                     .accessibilityLabel("Show Model")
             }
-            if !narrow, !presenting {
-                Button(action: toggleEdit) {
-                    Image(systemName: mode == .preview ? "pencil" : "eye")
-                        .contentTransition(.symbolEffect(.replace))
+            if !presenting, mode != .preview {
+                Button(action: finishEditing) {
+                    if doc.saving {
+                        Loading(size: .small)
+                    } else {
+                        Image(systemName: "checkmark")
+                    }
                 }
-                .accessibilityLabel(mode == .preview ? "Edit" : "Preview")
+                .primaryAction()
+                .disabled(doc.saving)
+                .keyboardShortcut(.return, modifiers: .command)
+                .help(doc.isDirty ? "Save and Preview" : "Done")
+                .accessibilityLabel(doc.isDirty ? "Save and Preview" : "Done")
+                // ⌘S saves and keeps editing.
+                .background {
+                    Button("Save") { Task { await doc.save() } }
+                        .keyboardShortcut("s", modifiers: .command)
+                        .opacity(0)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+            } else if !narrow, !presenting {
+                Button(action: toggleEdit) { Image(systemName: "pencil") }
+                    .accessibilityLabel("Edit")
             }
 
-            if (doc.isDirty || doc.saving) && !presenting {
+            if mode == .preview, (doc.isDirty || doc.saving) && !presenting {
                 Button {
                     Task { await doc.save() }
                 } label: {
@@ -152,9 +181,8 @@ struct TextPane: View {
                     .keyboardShortcut("p", modifiers: [.command, .shift])
                     Divider()
                 }
-                if narrow, !presenting {
-                    Button(mode == .preview ? "Edit" : "Preview",
-                           systemImage: mode == .preview ? "pencil" : "eye", action: toggleEdit)
+                if narrow, !presenting, mode == .preview {
+                    Button("Edit", systemImage: "pencil", action: toggleEdit)
                     Divider()
                 }
                 if doc.rendersPreview && isRegularWidth {
