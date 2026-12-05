@@ -14,7 +14,7 @@ Everything lives in `Swarm/`.
 | `Tmux/` | `TmuxSession`, `TmuxCommand` (every tmux command), `HostScan` (the scan script and its parser), `SessionStore` (polling, merging), `SessionOrdering` (the order, a pure function), `SessionCache`, `HostProvisioner` (once per connection: the host kit, push tokens, machine detection), `SessionMarks` and `StateLog` (read, hidden, tags, shared across devices), `Sidebar` (the list's rows, worked out once per change), the session list |
 | `Agents/` | `AgentPlugin` and `Agents.all`, `TranscriptSource` and `TranscriptReader` (parses off the main actor), `TranscriptFile` (byte-range reads), `TranscriptImage` (image bytes fetched when a row shows), `Conversation` (follows a transcript, keeps its blocks), `ChatItems`, `AgentScreen`, `AgentExtras`, `PaneInput`, `AgentInstalls` |
 | `Agents/<Name>/` | one agent: spotting it, its scan, screen, transcript parser, keys and extras (`Claude/`, `Codex/`, `Pi/`) |
-| `Conversation/` | the conversation UI: `ConversationView`, the composer, `UsageLine`; its rows and cards in `Rows/` |
+| `Conversation/` | the conversation UI: `ConversationView` and `UsageLine`; the thread (list, footer, overlays, find) in `Thread/`, the composer and its text field in `Composer/`, rows and cards in `Rows/` |
 | `Workspace/` | one session's screen (conversation or terminal), its toolbar, `FilePanels` and `FileInspector`, `NewSessionView` |
 | `Files/` | remote files over SFTP (`RemoteFiles`, `RemoteEntry`, `RemoteDocument`, `FileKind`), the browser, `PaneChrome`; one pane per file kind in `Panes/`; git status, diffs and worktrees in `Git/` |
 | `Terminal/` | `TerminalSession` (SwiftTerm over SSH) and its host view |

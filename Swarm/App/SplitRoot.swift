@@ -1,0 +1,136 @@
+import SwiftUI
+
+/// The regular-width layout: sessions and session in a split view, with files or the screen beside
+/// them: in the inspector on the Mac, in a column of our own on iPhone and iPad.
+/// On the Mac both columns use fixed min and ideal widths, never content sizes, which sent AppKit into a size-constraint loop that crashed the app.
+struct SplitRoot<Session: View, Panel: View>: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.isRegularWidth) private var isRegularWidth
+    @ViewBuilder var session: () -> Session
+    @ViewBuilder var panel: (String) -> Panel
+
+    @State private var windowWidth: CGFloat = 0
+    /// The panel just closed, still drawn while its column slides away. Dragged shut, the column
+    /// otherwise lost its content mid-collapse and sometimes stopped there as an empty strip.
+    @State private var closingPanel: String?
+    /// The saved panel width, read only on open or session change so the column never chases its own size.
+    @State private var panelOpenWidth: CGFloat = PanelWidth.saved(for: nil)
+    /// Closes the panel briefly when switching sessions, since the column only takes its width as it opens.
+    @State private var panelReopening = false
+    /// The panel hid the sidebar to make room, so closing it brings it back.
+    @State private var sidebarTuckedAway = false
+    #if os(iOS)
+    /// The sidebar's width while its edge is dragged, as dragged: the split view takes it on release.
+    @State private var sidebarDragWidth: CGFloat?
+    @AppStorage(DefaultsKey.sidebarWidth) private var sidebarWidth = Double(ColumnLayout.sidebarIdealWidth)
+    #endif
+
+    /// The selected session's id when its side panel has something to show.
+    private var openFiles: String? { model.sessionWithPanel }
+
+    var body: some View {
+        @Bindable var model = model
+        NavigationSplitView(columnVisibility: $model.columns) {
+            sessionList
+        } detail: {
+            session()
+                #if os(macOS)
+                .frame(minWidth: ColumnLayout.detailMinWidth, idealWidth: ColumnLayout.detailIdealWidth, maxWidth: .infinity, maxHeight: .infinity)
+                #else
+                // Without the sidebar button, the split view no longer brings the sidebar back on
+                // a swipe from the leading edge, so the swipe is ours. On the detail column, not the
+                // split view: the column's touches never reached a recognizer on the split view.
+                .gesture(EdgePan(
+                    changed: { _ in },
+                    ended: { translation, velocity in
+                        guard translation + velocity * 0.25 > ColumnLayout.drawerSessionPeek else { return }
+                        sidebarTuckedAway = false
+                        withAnimation(Motion.gentle) { model.columns = .all }
+                    },
+                    enabled: model.columns == .detailOnly))
+                #endif
+        }
+        .navigationSplitViewStyle(.balanced)
+        #if os(iOS)
+        .toolbar(removing: .sidebarToggle)
+        .overlay(alignment: .leading) { SidebarDragGuide(width: sidebarDragWidth) }
+        .withPanelColumn(inspectorShown.wrappedValue ? openFiles : nil) { id in
+            ResizablePanel(width: $panelOpenWidth, limit: panelWidthLimit) { panel(id) }
+        }
+        #else
+        .inspector(isPresented: inspectorShown) {
+            if let id = openFiles ?? closingPanel {
+                panel(id)
+                    .frame(minWidth: ColumnLayout.panelMinWidth, idealWidth: ColumnLayout.panelIdealWidth, maxWidth: .infinity, maxHeight: .infinity)
+                    .inspectorColumnWidth(min: ColumnLayout.panelMinWidth, ideal: panelOpenWidth, max: ColumnLayout.panelMaxWidth)
+                    .environment(\.panelShowsClose, false)
+            }
+        }
+        #endif
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { windowWidth = $0 }
+        .onChange(of: openFiles) { old, new in
+            closingPanel = new == nil ? old : nil
+            panelOpenWidth = PanelWidth.saved(for: new)
+            #if os(macOS)
+            guard old != nil, new != nil, old != new else { return }
+            var quiet = Transaction()
+            quiet.disablesAnimations = true
+            withTransaction(quiet) { panelReopening = true }
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(30))
+                withTransaction(quiet) { panelReopening = false }
+            }
+            #endif
+        }
+        .onChange(of: openFiles != nil) { _, open in
+            guard isRegularWidth else { return }
+            if open, model.columns != .detailOnly, windowWidth < ColumnLayout.sidebarTuckBreakpoint {
+                sidebarTuckedAway = true
+                withAnimation(Motion.gentle) { model.columns = .detailOnly }
+            } else if !open, sidebarTuckedAway {
+                sidebarTuckedAway = false
+                withAnimation(Motion.gentle) { model.columns = .all }
+            }
+        }
+        .onChange(of: model.selectedID, initial: true) { _, id in
+            if id == nil { withAnimation(Motion.quick) { model.columns = .all } }
+        }
+    }
+
+    /// The widest the panel drags to: the session keeps its least width beside it.
+    private var panelWidthLimit: CGFloat {
+        Swift.max(Swift.min(ColumnLayout.panelMaxWidth, windowWidth - ColumnLayout.detailMinWidth), ColumnLayout.panelMinWidth)
+    }
+
+    private var inspectorShown: Binding<Bool> {
+        Binding(
+            get: { isRegularWidth && openFiles != nil && !panelReopening },
+            set: { if !$0, !panelReopening, RootView.stillRegular(true), let id = model.selectedID { RootView.closePanel(id, in: model) } })
+    }
+
+    private var sessionList: some View {
+        SessionListView()
+            .navigationSplitViewColumnWidth(min: ColumnLayout.sidebarMinWidth, ideal: ColumnLayout.sidebarIdealWidth, max: ColumnLayout.sidebarMaxWidth)
+            #if os(iOS)
+            .sidebarWidth(min: ColumnLayout.sidebarMinWidth, ideal: CGFloat(sidebarWidth), max: ColumnLayout.sidebarMaxWidth)
+            .overlay(alignment: .trailing) {
+                if isRegularWidth {
+                    ColumnResizeHandle(edge: .trailing, width: CGFloat(sidebarWidth),
+                                       dragging: { sidebarDragWidth = $0 }, ended: sidebarDragEnded)
+                }
+            }
+            .toolbar(removing: .sidebarToggle)
+            #endif
+    }
+
+    #if os(iOS)
+    private func sidebarDragEnded(_ w: CGFloat) {
+        sidebarDragWidth = nil
+        if let landing = SidebarResize.landing(w) {
+            sidebarWidth = Double(landing)
+        } else {
+            withAnimation(Motion.gentle) { model.columns = .detailOnly }
+        }
+    }
+    #endif
+}

@@ -15,7 +15,7 @@ struct NewTerminalAlert: ViewModifier {
     @Environment(AppModel.self) private var model
 
     func body(content: Content) -> some View {
-        content.alert("New Terminal", isPresented: Binding(get: { name != nil }, set: { if !$0 { name = nil } })) {
+        content.alert("New Terminal", isPresented: Binding(presenting: $name)) {
             TextField("Name", text: Binding(get: { name ?? "" }, set: { name = $0 }))
                 #if os(iOS)
                 .textInputAutocapitalization(.never)

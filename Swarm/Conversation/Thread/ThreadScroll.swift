@@ -1,0 +1,86 @@
+import SwiftUI
+
+/// Where the thread is scrolled and how much of it is laid out, apart from the views: the list
+/// writes the scroll state it measures, and only the view that shows a value reads it, so scrolling
+/// redraws the scroll-to-bottom button or the loader, not every message.
+@MainActor
+@Observable
+final class ThreadScroll {
+    var position = ScrollPosition(edge: .bottom)
+    /// How many blocks are laid out, counted from the recent end.
+    var shownBlocks = ThreadScroll.blockPage
+    /// Whether the view is at the bottom, so new messages are followed.
+    var atBottom = true
+    /// How far the thread is pulled down past its top, to load what's above.
+    var pulled: CGFloat = 0
+    private(set) var loadingMore = false
+    /// Set once you scroll yourself, so reaching the top asks for more.
+    var scrolledByYou = false
+    /// Whether the top of the list is on screen, so loading goes on until earlier messages fill it.
+    var topVisible = false
+    /// Older messages being prepended: they appear without the arrival fade.
+    private(set) var prepending = false
+    /// Off for the first load, so history appears at once instead of fading in.
+    var animateArrivals = false
+    /// Whether the unread line is on screen, and whether it has been, which retires its jump button.
+    var unreadVisible = false
+    var unreadSeen = false
+
+    /// Blocks laid out at a time: the stack isn't lazy, so a session switch lays out all of them.
+    static let blockPage = 40
+    /// How far to pull down past the top to load earlier messages.
+    static let pullDistance: CGFloat = 70
+
+    /// Whether there's more above: blocks not laid out yet, or more of the transcript file.
+    func hasEarlier(_ conversation: Conversation) -> Bool {
+        conversation.blocks.count > shownBlocks || conversation.hasEarlier
+    }
+
+    func scrollToBottom() {
+        withAnimation(Motion.gentle) { position.scrollTo(edge: .bottom) }
+    }
+
+    /// Lays the block out if it's above what's shown, then scrolls it to the middle.
+    func jump(to id: String, in blocks: [ChatBlock], anchor: UnitPoint = .center) {
+        if let i = blocks.firstIndex(where: { $0.id == id }), blocks.count - i > shownBlocks {
+            shownBlocks = blocks.count - i + Self.blockPage / 4
+        }
+        Task { @MainActor in
+            withAnimation(Motion.gentle) { position.scrollTo(id: id, anchor: anchor) }
+        }
+    }
+
+    /// Lays out or reads the stretch above, keeping the first shown message in place.
+    /// Only on request, so loading can't feed itself.
+    func loadEarlier(_ conversation: Conversation) async {
+        guard hasEarlier(conversation), !loadingMore else { return }
+        loadingMore = true
+        defer { loadingMore = false }
+        let first = conversation.blocks.suffix(shownBlocks).first?.id
+        if conversation.blocks.count > shownBlocks {
+            shownBlocks += Self.blockPage
+        } else {
+            let before = conversation.blocks.count
+            prepending = true
+            await conversation.loadEarlier()
+            shownBlocks += conversation.blocks.count - before
+        }
+        if let first {
+            var t = Transaction(); t.disablesAnimations = true
+            withTransaction(t) { position.scrollTo(id: first, anchor: .top) }
+        }
+        try? await Task.sleep(for: .milliseconds(300))
+        prepending = false
+        #if os(macOS)
+        if topVisible, scrolledByYou, hasEarlier(conversation) { await loadEarlier(conversation) }
+        #endif
+    }
+
+    /// Turns the arrival fade on once the first load has landed.
+    func animateArrivalsSoon() {
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(400))
+            animateArrivals = true
+        }
+    }
+}

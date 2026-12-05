@@ -1,0 +1,97 @@
+import UIKit
+
+/// The composer's UITextView: pastes images, takes Claude's suggestion, and works the slash-command list from a hardware keyboard.
+final class ComposerUITextView: UITextView {
+    var onPasteImage: ((PastedImage) -> Void)?
+    var onSubmit: (() -> Void)?
+    var suggestion: String?
+    var completion: String?
+    var onListKey: ((ComposerListKey) -> Bool)?
+
+    /// Command-Return sends, as in Messages and Mail on iPad; Tab takes Claude's suggestion.
+    /// With a hardware keyboard and the slash-command list showing, the arrows and Return work it.
+    override var keyCommands: [UIKeyCommand]? {
+        let send = UIKeyCommand(title: "Send", action: #selector(submit), input: "\r", modifierFlags: .command)
+        send.wantsPriorityOverSystemBehavior = true
+        var commands = [send]
+        if (text.isEmpty && suggestion != nil) || completion != nil {
+            let take = UIKeyCommand(title: "Use Suggestion", action: #selector(takeSuggestion), input: "\t")
+            take.wantsPriorityOverSystemBehavior = true
+            commands.append(take)
+        }
+        if completion != nil, onListKey != nil {
+            for (input, action) in [(UIKeyCommand.inputUpArrow, #selector(listUp)), (UIKeyCommand.inputDownArrow, #selector(listDown)),
+                                    ("\r", #selector(listPick))] {
+                let command = UIKeyCommand(input: input, modifierFlags: [], action: action)
+                command.wantsPriorityOverSystemBehavior = true
+                commands.append(command)
+            }
+        }
+        return commands + (super.keyCommands ?? [])
+    }
+
+    @objc private func listUp() { _ = onListKey?(.up) }
+    @objc private func listDown() { _ = onListKey?(.down) }
+    @objc private func listPick() { if onListKey?(.pick) != true { insertText("\n") } }
+
+    @objc private func takeSuggestion() {
+        if let completion, !text.isEmpty {
+            text = completion
+            selectedRange = NSRange(location: (completion as NSString).length, length: 0)
+            delegate?.textViewDidChange?(self)
+            return
+        }
+        _ = acceptSuggestion()
+    }
+
+    /// Makes the suggestion the text, with the cursor at its end.
+    func acceptSuggestion() -> Bool {
+        guard text.isEmpty, let suggestion, !suggestion.isEmpty else { return false }
+        text = suggestion
+        selectedRange = NSRange(location: (suggestion as NSString).length, length: 0)
+        delegate?.textViewDidChange?(self)
+        UISelectionFeedbackGenerator().selectionChanged()
+        return true
+    }
+
+    @objc private func swiped() {
+        if acceptSuggestion(), !isFirstResponder { becomeFirstResponder() }
+    }
+
+    @objc private func submit() { onSubmit?() }
+    let placeholder = UILabel()
+
+    override init(frame: CGRect, textContainer: NSTextContainer?) {
+        super.init(frame: frame, textContainer: textContainer)
+        placeholder.textColor = .placeholderText
+        placeholder.numberOfLines = 2
+        placeholder.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(placeholder)
+        let swipe = UISwipeGestureRecognizer(target: self, action: #selector(swiped))
+        swipe.direction = .right
+        addGestureRecognizer(swipe)
+        NSLayoutConstraint.activate([
+            placeholder.leadingAnchor.constraint(equalTo: leadingAnchor),
+            placeholder.topAnchor.constraint(equalTo: topAnchor),
+            placeholder.widthAnchor.constraint(equalTo: frameLayoutGuide.widthAnchor),
+        ])
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    func updatePlaceholder() { placeholder.isHidden = !text.isEmpty }
+
+    override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
+        if action == #selector(paste(_:)), UIPasteboard.general.hasImages { return true }
+        return super.canPerformAction(action, withSender: sender)
+    }
+
+    /// Pastes an image with no text alongside (like a screenshot) as an attachment, everything else as text.
+    override func paste(_ sender: Any?) {
+        if Pasteboard.prefersImage, let image = PastedImage.fromPasteboard(), let onPasteImage {
+            onPasteImage(image)
+            return
+        }
+        super.paste(sender)
+    }
+}

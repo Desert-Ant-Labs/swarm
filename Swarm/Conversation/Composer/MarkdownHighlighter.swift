@@ -27,17 +27,24 @@ enum MarkdownHighlighter {
         pattern: #"^[ \t]*(```|~~~)[^\n]*(?:\n[\s\S]*?(?:^[ \t]*\1[ \t]*$)|[\s\S]*\z)"#,
         options: [.anchorsMatchLines])
 
-    /// Re-styles the whole text; past 20k characters it leaves the text plain rather than slow typing.
-    static func apply(to storage: NSTextStorage, font: PlatformFont, color: PlatformColor, dim: PlatformColor) {
+    /// Past this many characters the text stays plain rather than slow typing.
+    static let limit = 20_000
+
+    /// Re-styles the text. Given the text as it was last styled, only the paragraphs the edit
+    /// touched: restyling all of it on each keystroke relaid the whole text out, which slowed
+    /// typing in a long draft.
+    static func apply(to storage: NSTextStorage, font: PlatformFont, color: PlatformColor, dim: PlatformColor,
+                      after previous: String? = nil) {
+        let text = storage.string
         let full = NSRange(location: 0, length: storage.length)
+        let range = previous.flatMap { restyleRange(from: $0, to: text) } ?? full
         storage.beginEditing()
         defer { storage.endEditing() }
-        storage.setAttributes([.font: font, .foregroundColor: color], range: full)
-        guard storage.length < 20_000 else { return }
-        let text = storage.string
+        storage.setAttributes([.font: font, .foregroundColor: color], range: range)
+        guard storage.length < limit else { return }
         let size = font.pointSize
         for (regex, style) in rules {
-            for match in regex.matches(in: text, range: full) {
+            for match in regex.matches(in: text, range: range) {
                 let r = match.range
                 switch style {
                 case .heading:
@@ -62,10 +69,34 @@ enum MarkdownHighlighter {
                 }
             }
         }
-        if text.contains("```") || text.contains("~~~") {
+        if hasFence(text) {
             styleFences(storage, text, font: font, color: color, dim: dim)
         }
     }
+
+    /// The paragraphs to restyle after `old` became `new`, or nil for all of it. The inline rules
+    /// never reach past a line, so the edited paragraphs are enough; a code fence can restyle
+    /// everything after it, and past the limit the whole text turns plain, so those restyle it all.
+    static func restyleRange(from old: String, to new: String) -> NSRange? {
+        let before = old as NSString, after = new as NSString
+        guard before.length < limit, after.length < limit, !hasFence(old), !hasFence(new) else { return nil }
+        // With the character after the change, so a line break typed or deleted restyles the line it starts.
+        var changed = changedRange(from: before, to: after)
+        if NSMaxRange(changed) < after.length { changed.length += 1 }
+        return after.paragraphRange(for: changed)
+    }
+
+    /// Where `new` differs from `old`, in `new`: what's left between their common start and end.
+    static func changedRange(from old: NSString, to new: NSString) -> NSRange {
+        let shorter = min(old.length, new.length)
+        var start = 0
+        while start < shorter, old.character(at: start) == new.character(at: start) { start += 1 }
+        var end = 0
+        while end < shorter - start, old.character(at: old.length - 1 - end) == new.character(at: new.length - 1 - end) { end += 1 }
+        return NSRange(location: start, length: new.length - start - end)
+    }
+
+    private static func hasFence(_ text: String) -> Bool { text.contains("```") || text.contains("~~~") }
 
     /// Styles code blocks last, over everything inside them: mono on a faint ground, fences dimmed, no markdown.
     private static func styleFences(_ storage: NSTextStorage, _ text: String, font: PlatformFont,
