@@ -55,7 +55,7 @@ extension Image {
 
 enum Platform {
     /// Forces the app-wide appearance, so AppKit views that ask the app rather than their
-    /// window follow it, and iOS windows get an override style.
+    /// window follow it, and iOS windows get an override style and the accent.
     @MainActor static func setAppearance(_ scheme: ColorScheme?) {
         #if os(macOS)
         NSApp.appearance = scheme.map { NSAppearance(named: $0 == .dark ? .darkAqua : .aqua) } ?? nil
@@ -65,8 +65,14 @@ enum Platform {
         case .light: .light
         default: .unspecified
         }
+        // The accent on the windows too: menus UIKit draws, such as a context menu's, take
+        // their icons' color from the window, not from SwiftUI's tint, and were system blue.
+        let accent = Theme.platformColor(Theme.palette.accent)
         for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
-            for window in scene.windows { window.overrideUserInterfaceStyle = style }
+            for window in scene.windows {
+                window.overrideUserInterfaceStyle = style
+                window.tintColor = accent
+            }
         }
         #endif
     }
