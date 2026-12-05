@@ -124,7 +124,10 @@ struct ClaudeTranscripts: TranscriptSource {
     var modeKey: String? { "BTab" }
     func modelCommand(_ model: String) -> String? { "/model \(model)" }
     func effortCommand(_ level: String) -> String? { "/effort \(level)" }
-    var models: [(name: String, title: String)] { [("opus", "Opus"), ("sonnet", "Sonnet"), ("haiku", "Haiku")] }
+    /// As /model lists them; each name is an alias `/model` takes.
+    var models: [(name: String, title: String)] {
+        [("default", "Default"), ("opus", "Opus"), ("fable", "Fable"), ("sonnet", "Sonnet"), ("haiku", "Haiku")]
+    }
     var effortLevels: [String] { ["low", "medium", "high", "xhigh", "max"] }
 
     /// Who Claude Code is signed in as, from ~/.claude.json. Uses perl's bundled JSON

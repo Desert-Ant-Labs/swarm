@@ -67,6 +67,8 @@ struct AgentPrompt: Hashable, Codable, Sendable {
         var detail: String?
         /// Claude's "Type something." row: a text field, so its number only moves there.
         var isFreeText = false
+        /// Ticked as the one in use, such as the model in /model's menu.
+        var isCurrent = false
         /// What's typed in it so far, when anything is, without a multi-select row's checkbox.
         var typed: String? {
             guard isFreeText else { return nil }

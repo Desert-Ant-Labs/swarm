@@ -6,13 +6,26 @@ struct AgentSettingsButton: View {
     let conversation: Conversation
     @State private var showing = false
 
+    /// How far the tap area reaches past the text, which is small: taken back from the layout,
+    /// so the row under the composer keeps its size.
+    #if os(iOS)
+    private static let reach = (h: Space.s, v: Space.m)
+    #else
+    private static let reach = (h: Space.xs, v: Space.xs)
+    #endif
+
     var body: some View {
         #if os(iOS)
         Button { conversation.sheet = .settings } label: { label }
         .buttonStyle(.plain)
+        .padding(.horizontal, -Self.reach.h)
+        .padding(.vertical, -Self.reach.v)
+        .accessibilityLabel("Model and effort")
         #else
         Button { showing = true } label: { label }
         .buttonStyle(.plain)
+        .padding(.horizontal, -Self.reach.h)
+        .padding(.vertical, -Self.reach.v)
         .help("Mode, model and effort")
         .popover(isPresented: $showing, arrowEdge: .bottom) {
             AgentSettingsPanel(conversation: conversation)
@@ -25,9 +38,14 @@ struct AgentSettingsButton: View {
             HStack(spacing: Space.s) {
                 if let model = conversation.modelName { Text(model).foregroundStyle(.secondary) }
                 if let effort = conversation.effortName { Text(effort).foregroundStyle(.tertiary) }
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(ChatStyle.font(9, weight: .semibold))
+                    .foregroundStyle(.tertiary)
             }
             .font(ChatStyle.font(13))
             .padding(.vertical, Space.xs)
+            .padding(.horizontal, Self.reach.h)
+            .padding(.vertical, Self.reach.v)
             .contentShape(Rectangle())
     }
 }

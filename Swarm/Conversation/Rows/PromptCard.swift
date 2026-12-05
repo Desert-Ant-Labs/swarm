@@ -164,9 +164,17 @@ struct PromptCard: View {
                 .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 6 }
             VStack(alignment: .leading, spacing: ChatStyle.space(Space.xs)) {
                 // The outline marks Claude's suggestion, so its "(Recommended)" tag goes.
-                Text(AnswersRow.withoutRecommended(option.label))
-                    .font(ChatStyle.font(16, weight: .medium))
-                    .foregroundStyle(.primary)
+                HStack(spacing: ChatStyle.space(Space.xs)) {
+                    Text(AnswersRow.withoutRecommended(option.label))
+                        .font(ChatStyle.font(16, weight: .medium))
+                        .foregroundStyle(.primary)
+                    if option.isCurrent {
+                        Image(systemName: "checkmark")
+                            .font(ChatStyle.font(13, weight: .semibold))
+                            .foregroundStyle(Theme.accent)
+                            .accessibilityLabel("Current")
+                    }
+                }
                 if let detail = option.detail {
                     Text(detail)
                         .font(ChatStyle.font(14))

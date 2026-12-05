@@ -141,6 +141,7 @@ enum ClaudeScreen {
             break
         }
         guard options.count >= 2, let first = firstOption else { return nil }
+        options = options.map(columns)
         for i in options.indices where options[i].label == "Type something."
             || (i == options.count - 2 && options.count >= 3 && options[i + 1].label == "Chat about this") {
             options[i].isFreeText = true
@@ -182,6 +183,22 @@ enum ClaudeScreen {
                 ? folder(in: prompt.context + options.map(\.label)) : nil
         }
         return prompt
+    }
+
+    /// A menu laid out in columns, such as /model's "Opus ✔      Opus 5.5": the name, its ✔
+    /// when it's the one in use, and the second column as its detail.
+    static func columns(_ option: AgentPrompt.Option) -> AgentPrompt.Option {
+        var o = option
+        let parts = o.label.split(separator: #/\s{2,}/#, maxSplits: 1).map(String.init)
+        if parts.count == 2, !parts[1].isEmpty, parts[1].count <= 40 {
+            o.label = parts[0]
+            o.detail = [parts[1], o.detail].compactMap { $0 }.joined(separator: " · ")
+        }
+        if let check = o.label.firstMatch(of: #/\s*[✔✓]$/#) {
+            o.label.removeSubrange(check.range)
+            o.isCurrent = true
+        }
+        return o
     }
 
     /// The questions and answers on Claude's review before submitting several answers:
