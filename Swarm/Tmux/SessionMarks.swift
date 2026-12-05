@@ -91,6 +91,8 @@ final class SessionMarks {
             guard let self else { return }
             saving = nil
             saves += 1
+            // UserDefaults is thread-safe, as its documentation says, but isn't marked Sendable.
+            nonisolated(unsafe) let defaults = defaults
             await MarksWriter.shared.write(saved, number: saves, to: defaults)
         }
     }

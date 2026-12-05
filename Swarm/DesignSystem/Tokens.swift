@@ -90,9 +90,9 @@ enum Motion {
     static let quick = Animation.snappy(duration: 0.22)
     static let gentle = Animation.smooth(duration: 0.35)
     /// New content, such as a message or a row, fades in and moves up 8pt.
-    static let appear: AnyTransition = .asymmetric(
-        insertion: .opacity.combined(with: .offset(y: 8)),
-        removal: .opacity)
+    static var appear: AnyTransition {
+        .asymmetric(insertion: .opacity.combined(with: .offset(y: 8)), removal: .opacity)
+    }
 }
 
 extension Shape where Self == RoundedRectangle {

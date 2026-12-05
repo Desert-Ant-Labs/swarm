@@ -1,8 +1,10 @@
 import SwiftUI
 import MarkdownUI
 
-/// Loads markdown images with file paths from the host over SFTP.
-struct RemoteImageProvider: ImageProvider {
+/// Loads markdown images with file paths from the host over SFTP. MarkdownUI asks for images
+/// from its views' bodies, on the main actor, but its protocol predates actor isolation.
+@MainActor
+struct RemoteImageProvider: @preconcurrency ImageProvider {
     let host: Host
 
     func makeImage(url: URL?) -> some View {
@@ -23,7 +25,7 @@ struct ImageWidth: ViewModifier {
     let width: Width?
     @Environment(\.markdownColumnWidth) private var column
 
-    static func parse(_ fragment: String) -> Width? {
+    nonisolated static func parse(_ fragment: String) -> Width? {
         guard fragment.hasPrefix("width=") else { return nil }
         let value = fragment.dropFirst("width=".count)
         if value.hasSuffix("pct"), let n = Double(value.dropLast(3)) { return .share(n / 100) }

@@ -6,8 +6,8 @@ import AppKit
 /// an off-screen copy. Off-screen frames aren't autosaved, since the real app shares the defaults.
 enum DebugLaunch {
     /// Keeps re-selecting the opened session, since attention can move the selection.
-    static var keepSelected = true
-    static func apply(to model: AppModel) {
+    @MainActor static var keepSelected = true
+    @MainActor static func apply(to model: AppModel) {
         if DebugFlag.printScan.isSet {
             print(HostScan.command(host: "", sockets: [], log: .from(nil)).shellLine)
             exit(0)

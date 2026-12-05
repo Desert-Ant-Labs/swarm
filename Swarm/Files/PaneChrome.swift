@@ -7,10 +7,10 @@ extension EnvironmentValues {
 
     /// The panel's own Back on the Mac, whose inspector has no system Back. Nil at the
     /// first page and on iOS.
-    @Entry var panelBack: (() -> Void)? = nil
+    @Entry var panelBack: (@MainActor () -> Void)? = nil
 
     /// Shows another file in place of the open one.
-    @Entry var replacePanelFile: ((String) -> Void)? = nil
+    @Entry var replacePanelFile: (@MainActor (String) -> Void)? = nil
 }
 
 extension View {

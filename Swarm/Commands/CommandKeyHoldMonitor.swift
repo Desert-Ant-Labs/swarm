@@ -20,7 +20,9 @@ final class CommandKeyHoldMonitor {
     private init() {
         #if os(iOS)
         NotificationCenter.default.addObserver(forName: .GCKeyboardDidConnect, object: nil, queue: .main) { note in
-            MainActor.assumeIsolated { self.watch(note.object as? GCKeyboard) }
+            // Delivered on the main queue, where it's used, so the keyboard never crosses threads.
+            nonisolated(unsafe) let keyboard = note.object as? GCKeyboard
+            MainActor.assumeIsolated { self.watch(keyboard) }
         }
         watch(GCKeyboard.coalesced)
         NotificationCenter.default.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) { _ in

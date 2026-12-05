@@ -108,7 +108,7 @@ struct AccessNotice: View {
 enum DeviceKind {
     case iPhone, iPad, mac
 
-    static var current: DeviceKind {
+    @MainActor static var current: DeviceKind {
         #if os(macOS)
         .mac
         #else

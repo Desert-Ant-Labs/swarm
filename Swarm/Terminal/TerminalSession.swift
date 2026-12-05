@@ -185,7 +185,7 @@ final class TerminalSession: NSObject {
                     terminalCharacterWidth: cols, terminalRowHeight: rows,
                     terminalPixelWidth: 0, terminalPixelHeight: 0,
                     terminalModes: SSHTerminalModes([:]))
-                try await client.withPTY(request, command: command) { inbound, writer in
+                try await client.withPTY(request, command: command) { @Sendable inbound, writer in
                     await MainActor.run { if self?.generation == gen { self?.state = .live } }
                     let pump = Task {
                         for await item in stream {
@@ -356,7 +356,7 @@ extension TerminalSession: TerminalViewDelegate {
 
     nonisolated func send(source: TerminalView, data: ArraySlice<UInt8>) {
         let bytes = Array(data)
-        MainActor.assumeIsolated { outbound?.yield(.data(bytes)) }
+        MainActor.assumeIsolated { _ = outbound?.yield(.data(bytes)) }
     }
 
     nonisolated func scrolled(source: TerminalView, position: Double) {}

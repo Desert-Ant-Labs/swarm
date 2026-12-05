@@ -623,6 +623,8 @@ private final class ScreenRenderer {
 }
 
 /// A weak target, since CADisplayLink retains its target and would keep the view alive.
+/// The link runs on the main run loop, so its ticks arrive on the main actor.
+@MainActor
 private final class WeakDisplayLinkTarget: NSObject {
     weak var view: ScreenCanvasView?
     init(_ view: ScreenCanvasView) { self.view = view }

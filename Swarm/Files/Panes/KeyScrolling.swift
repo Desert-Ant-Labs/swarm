@@ -11,7 +11,7 @@ extension View {
 
 struct KeyScrolling: ViewModifier {
     /// The coordinate space of the scroll view's content, for measuring `stops`.
-    static let space = "keyScrollingContent"
+    nonisolated static let space = "keyScrollingContent"
     var stops: [CGFloat]?
     /// Takes the keys at once in a file's own window; beside a conversation, after a click,
     /// so the composer keeps them.

@@ -338,7 +338,7 @@ final class VoiceInput {
     }
 
     private static func loadModel(
-        progress: @escaping (Double) -> Void,
+        progress: @escaping @MainActor @Sendable (Double) -> Void,
         preparing: @escaping () -> Void
     ) async throws -> Voz {
         if let shared { return shared }

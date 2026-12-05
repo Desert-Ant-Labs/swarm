@@ -155,7 +155,7 @@ enum CodeHighlighter {
         var found: [(Range<String.Index>, Color)] = []
         var i = code.startIndex
         let end = code.endIndex
-        func starts(_ s: String, at at: String.Index) -> Bool { code[at...].hasPrefix(s) }
+        func starts(_ s: String, at index: String.Index) -> Bool { code[index...].hasPrefix(s) }
 
         while i < end {
             let c = code[i]

@@ -40,7 +40,7 @@ struct BackgroundTasksButton: View {
 
     /// "12 in background · general-purpose: waiting on 9 shells": the count, then the first
     /// line that says more than the count, without the terminal's marks and wide gaps.
-    static func summary(count: Int, footer: [String]) -> String {
+    nonisolated static func summary(count: Int, footer: [String]) -> String {
         let detail = footer.lazy
             .filter { $0.range(of: #"^\d+ background tasks?$"#, options: .regularExpression) == nil }
             .map { line in

@@ -83,14 +83,16 @@ enum TranscriptImage {
     /// References found stale from now on, for the reader of that transcript to read it again.
     static func staleReferences() -> AsyncStream<StaleReference> {
         AsyncStream { continuation in
-            let observer = NotificationCenter.default.addObserver(forName: staleNotice, object: nil, queue: nil) { note in
+            // The token only goes back to NotificationCenter, which takes it from any thread.
+            nonisolated(unsafe) let observer = NotificationCenter.default.addObserver(forName: staleNotice, object: nil, queue: nil) { note in
                 if let stale = note.object as? StaleReference { continuation.yield(stale) }
             }
             continuation.onTermination = { _ in NotificationCenter.default.removeObserver(observer) }
         }
     }
 
-    private static let cache = NSCache<NSString, NSData>()
+    /// NSCache is thread-safe, as its documentation says, but isn't marked Sendable.
+    nonisolated(unsafe) private static let cache = NSCache<NSString, NSData>()
 
     /// Real image bytes for `data`: as they are, or fetched from the host for a stand-in. Nil
     /// when the host didn't answer, or the reference went stale, which it reports so the

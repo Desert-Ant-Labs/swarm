@@ -92,14 +92,16 @@ final class LiveStatus {
         last = state
         let content = ActivityContent(state: state, staleDate: Date.now.addingTimeInterval(30 * 60))
         if let activity {
-            Task { await activity.update(content) }
+            let id = activity.id
+            Task { await Self.update(id, to: content) }
             return
         }
         guard UIApplication.shared.applicationState != .background else {
             last = nil
             return
         }
-        for old in Activity<SwarmActivity>.activities { Task { await old.end(nil, dismissalPolicy: .immediate) } }
+        let old = Activity<SwarmActivity>.activities.map(\.id)
+        Task { await Self.end(old) }
         do {
             let started = try Activity.request(attributes: SwarmActivity(), content: content)
             activity = started
@@ -152,8 +154,19 @@ final class LiveStatus {
         watcher?.cancel()
         watcher = nil
         UserDefaults.standard.removeObject(forKey: Self.savedKey)
-        let all = Activity<SwarmActivity>.activities
+        let all = Activity<SwarmActivity>.activities.map(\.id)
         activity = nil
-        for a in all { Task { await a.end(nil, dismissalPolicy: .immediate) } }
+        Task { await Self.end(all) }
+    }
+
+    // `Activity` isn't Sendable, so the updates and ends that run off the main actor look up
+    // their own instances by id instead of taking the main actor's.
+
+    private nonisolated static func update(_ id: String, to content: ActivityContent<SwarmActivity.ContentState>) async {
+        for a in Activity<SwarmActivity>.activities where a.id == id { await a.update(content) }
+    }
+
+    private nonisolated static func end(_ ids: [String]) async {
+        for a in Activity<SwarmActivity>.activities where ids.contains(a.id) { await a.end(nil, dismissalPolicy: .immediate) }
     }
 }

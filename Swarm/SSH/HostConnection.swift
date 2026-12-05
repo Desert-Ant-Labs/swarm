@@ -5,6 +5,23 @@ import Citadel
 import NIOCore
 import NIOSSH
 
+/// Citadel predates Sendable checking, but a client is shared across actors by design: the
+/// pool hands it to scans, terminals and file reads at once. Its work goes through its NIO
+/// channel, which is thread-safe. Its own mutable state is set before it's shared or is a
+/// single flag: `session` changes only on Citadel's reconnect, which Swarm never turns on
+/// (`HostConnection` reconnects with a new client instead), and `onDisconnect` is set once, in
+/// `HostConnection.adopt`.
+extension SSHClient: @retroactive @unchecked Sendable {}
+
+/// A chunk of a command's output: its only payload is a `ByteBuffer`, which is Sendable, so
+/// the streams of these that `ConnectionPool.follow` returns can cross actors.
+extension ExecCommandOutput: @retroactive @unchecked Sendable {}
+
+/// A terminal's output and input. The output wraps a stream of `ExecCommandOutput`, and the
+/// writer holds only its NIO `Channel`, which is Sendable.
+extension TTYOutput: @retroactive @unchecked Sendable {}
+extension TTYStdinWriter: @retroactive @unchecked Sendable {}
+
 /// One host's SSH connection: the client, its SFTP channel, the backoff between failed
 /// connects, and one status for the UI. Citadel keeps a single disconnect handler per client,
 /// and this is the only place that sets it.
@@ -72,7 +89,7 @@ actor HostConnection {
                 hostKeyValidator: .custom(validator)
             )
             settings.connectTimeout = .seconds(6)
-            return try await withTimeout(ConnectionPool.Timeouts.connect, late: { client in Task { try? await client.close() } }) {
+            return try await withTimeout(ConnectionPool.Timeouts.connect, late: { client in Task { try? await client.close() } }) { [settings] in
                 try await SSHClient.connect(to: settings)
             }
         }

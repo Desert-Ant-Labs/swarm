@@ -5,6 +5,14 @@ import Observation
 import os
 import RoyalVNCKit
 
+/// RoyalVNCKit predates Sendable checking. These cross from its connection's thread to the
+/// main actor: a state holds only `let`s, an authentication type is a plain enum, and a
+/// framebuffer is shared by design, its pixels written by the connection and copied out by
+/// the canvas, as RoyalVNCKit's own views do.
+extension VNCConnection.ConnectionState: @retroactive @unchecked Sendable {}
+extension VNCAuthenticationType: @retroactive @unchecked Sendable {}
+extension VNCFramebuffer: @retroactive @unchecked Sendable {}
+
 /// What draws the screen, called on the connection's own thread so pixels bypass SwiftUI.
 protocol ScreenSink: AnyObject {
     func screenChanged()
@@ -193,8 +201,8 @@ final class ScreenSession {
     // MARK: - From the connection
 
     /// A rejected sign-in forgets the saved password and asks again.
-    fileprivate func stateChanged(_ state: VNCConnection.ConnectionState, of connection: VNCConnection) {
-        guard connection === self.connection else { return }
+    fileprivate func stateChanged(_ state: VNCConnection.ConnectionState, of connection: ObjectIdentifier) {
+        guard let current = self.connection, connection == ObjectIdentifier(current) else { return }
         switch state.status {
         case .connecting:
             if phase != .signIn && phase != .live { phase = .connecting }
@@ -345,11 +353,14 @@ private final class Bridge: NSObject, VNCConnectionDelegate, @unchecked Sendable
     init(session: ScreenSession) { self.session = session }
 
     func connection(_ connection: VNCConnection, stateDidChange connectionState: VNCConnection.ConnectionState) {
-        Task { @MainActor [weak session] in session?.stateChanged(connectionState, of: connection) }
+        let id = ObjectIdentifier(connection)
+        Task { @MainActor [weak session] in session?.stateChanged(connectionState, of: id) }
     }
 
     func connection(_ connection: VNCConnection, credentialFor authenticationType: VNCAuthenticationType,
                     completion: @escaping (VNCCredential?) -> Void) {
+        // RoyalVNCKit's completion resumes a continuation, which is safe from any thread.
+        nonisolated(unsafe) let completion = completion
         Task { @MainActor [weak session] in
             guard let session else { completion(nil); return }
             session.credential(for: authenticationType, reply: completion)

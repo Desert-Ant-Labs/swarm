@@ -18,8 +18,9 @@ enum ImageMarkup {
     /// The open editor, kept alive while it's up.
     fileprivate static var current: Session?
 
+    /// Quick Look calls its delegate on the main thread, but the protocol isn't marked so.
     @MainActor
-    fileprivate final class Session: NSObject, QLPreviewControllerDataSource, QLPreviewControllerDelegate {
+    fileprivate final class Session: NSObject, QLPreviewControllerDataSource, @preconcurrency QLPreviewControllerDelegate {
         let url: URL
         let original: Data
         let onDone: (PastedImage) -> Void

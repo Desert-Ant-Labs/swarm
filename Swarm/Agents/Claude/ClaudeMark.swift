@@ -15,7 +15,7 @@ struct ClaudeMark: View {
 extension ClaudeMark {
     /// The mark as an image for toolbar buttons, so the whole button takes taps
     /// (a shape label only takes taps on its rays).
-    static func image(size: CGFloat) -> Image {
+    nonisolated static func image(size: CGFloat) -> Image {
         Image(size: CGSize(width: size, height: size)) { context in
             context.fill(Starburst().path(in: CGRect(x: 0, y: 0, width: size, height: size)), with: .foreground)
         }

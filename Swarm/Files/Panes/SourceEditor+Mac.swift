@@ -54,6 +54,7 @@ struct SourceEditor: NSViewRepresentable {
         }
     }
 
+    @MainActor
     final class Coordinator: NSObject, NSTextViewDelegate {
         var parent: SourceEditor
         private var completions = Completions()
