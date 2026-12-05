@@ -17,14 +17,14 @@ struct CodexPlugin: AgentPlugin {
         #"""
         for pid in $(pgrep -x codex 2>/dev/null); do
           tm=$(pane_of "$pid"); [ -n "$tm" ] || continue
-          cwd=$(lsof -a -p "$pid" -d cwd -Fn 2>/dev/null | sed -n 's/^n//p' | head -n 1)
+          cwd=$(cwd_of "$pid")
           f=$(\#(CodexTranscripts.findScript))
           id=""; last=""
           if [ -n "$f" ]; then
             id=$(head -c 4000 "$f" | grep -oE '"id":"[^"]+"' | head -n 1 | cut -d'"' -f4)
             last=$(tail -n 1 "$f" | grep -oE '"timestamp":"[^"]+"' | head -n 1 | cut -d'"' -f4)
           fi
-          printf '@A~|~codex~|~%s~|~%s~|~~|~%s~|~%s~|~~|~~|~%s\n' "$pid" "$(ps -o ppid= -p "$pid" | tr -d ' ')" "$id" "$tm" "$last"
+          printf '@A~|~codex~|~%s~|~%s~|~~|~%s~|~%s~|~~|~~|~%s\n' "$pid" "$(ppid_of "$pid")" "$id" "$tm" "$last"
         done
         """#
     }
@@ -104,7 +104,7 @@ struct CodexTranscripts: TranscriptSource {
         [ -n "$cwd" ] || exit 0
         f=$(\(Self.findScript))
         [ -n "$f" ] && [ "$f" != \(shellQuoted(path)) ] || exit 0
-        b=$(stat -f %B "$f" 2>/dev/null || stat -c %Y "$f" 2>/dev/null)
+        b=$(stat -c %Y "$f" 2>/dev/null || stat -f %B "$f" 2>/dev/null)
         case $b in ''|*[!0-9]*) exit 0 ;; esac
         [ "$b" -ge \(since) ] && echo "$f"
         true

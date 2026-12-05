@@ -1,0 +1,6 @@
+# Ubuntu with what a server has: procps, perl, tmux, git, lsof.
+FROM ubuntu:latest
+RUN apt-get update && apt-get install -y --no-install-recommends tmux perl procps git lsof && rm -rf /var/lib/apt/lists/*
+RUN useradd -m -s /bin/bash swarm
+USER swarm
+WORKDIR /home/swarm

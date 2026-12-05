@@ -1,0 +1,6 @@
+# Debian: dash as /bin/sh, GNU coreutils, procps.
+FROM debian:stable-slim
+RUN apt-get update && apt-get install -y --no-install-recommends tmux perl procps git ca-certificates && rm -rf /var/lib/apt/lists/*
+RUN useradd -m -s /bin/bash swarm
+USER swarm
+WORKDIR /home/swarm

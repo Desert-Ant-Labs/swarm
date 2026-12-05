@@ -8,7 +8,7 @@ import Foundation
 /// lines, and the state log's `@L` and `@S` lines. The separator is printable because tmux escapes
 /// control characters when a non-interactive ssh session has no UTF-8 locale. The scripts send
 /// stderr nowhere, since Citadel fails a command on any of it: one grep the host's version refused
-/// once emptied every machine's sessions. They keep to tools macOS and Linux share, and to
+/// once emptied every machine's sessions. They keep to what macOS, GNU and busybox share, and to
 /// what BSD grep allows (no repetition over 255).
 enum HostScan {
     /// Whether a scan reads the state log, and from where.
@@ -135,8 +135,20 @@ enum HostScan {
         t() { perl -e 'alarm shift; exec @ARGV' 10 tmux "$@"; }
         tmp=$(mktemp -d "${TMPDIR:-/tmp}/swarm-scan.XXXXXX") || exit 1
         trap 'rm -rf "$tmp"' EXIT
+        # busybox ps takes no -a, -x or -p and lists every process; macOS ps needs -ax for that.
+        procs() { ps -axo "$1" 2>/dev/null || ps -o "$1" 2>/dev/null; }
+        # A pid's parent from the scan's process list, else from ps for one started since.
+        ppid_of() {
+          q=$(printf '%s\n' "$PS" | awk -v p="$1" '$1 == p { print $2; exit }')
+          [ -n "$q" ] || q=$(ps -o ppid= -p "$1" 2>/dev/null | tr -d ' ')
+          echo "$q"
+        }
+        # A process's folder: /proc on Linux, where lsof is often missing; lsof on macOS.
+        cwd_of() {
+          readlink "/proc/$1/cwd" 2>/dev/null || lsof -a -p "$1" -d cwd -Fn 2>/dev/null | sed -n 's/^n//p' | head -n 1
+        }
         busy_of() {
-          printf '%s\n' "$PS" | awk -v p="$1" '$2 == p { n = $3; sub(/.*\//, "", n); sub(/^-/, "", n); if (n !~ /^(zsh|bash|sh|fish|gitstatusd.*)$/ && n != "") b = 1 } END { print b + 0 }'
+          printf '%s\n' "$PS" | awk -v p="$1" '$2 == p { n = $3; sub(/.*\//, "", n); sub(/^-/, "", n); if (n !~ /^(zsh|bash|sh|dash|ash|ksh|mksh|fish|gitstatusd.*)$/ && n != "") b = 1 } END { print b + 0 }'
         }
         # For agents found by their process: the tmux pane a pid runs in (session:@w.%p),
         # walking up its parents to the pane's shell.
@@ -145,7 +157,7 @@ enum HostScan {
           while [ -n "$p" ] && [ "$p" -gt 1 ]; do
             m=$(printf '%s\n' "$PANES" | awk -v p="$p" '$1 == p { sub(/^[0-9]+ /, ""); print; exit }')
             [ -n "$m" ] && { echo "$m"; return; }
-            p=$(ps -o ppid= -p "$p" 2>/dev/null | tr -d ' ')
+            p=$(ppid_of "$p")
           done
         }
         fingerprint() {
@@ -157,7 +169,7 @@ enum HostScan {
         }
         scan() {
           rm -f "$tmp"/list-* "$tmp"/session-*
-          PS=$(ps -axo pid=,ppid=,comm= 2>/dev/null)
+          PS=$(procs pid=,ppid=,comm=)
           PANES=""
           k=0
           for sock in \#(socks); do
@@ -171,7 +183,7 @@ enum HostScan {
                 name=${line%%"$S"*}
                 pid=${line##*"$S"}
                 rest=${line%"$S"*}
-                tail=$($T capture-pane -p -J -t "=$name:" 2>/dev/null | sed 's/[[:space:]]*$//' | cat -s | tail -n 50 | base64 | tr -d '\n')
+                tail=$($T capture-pane -p -J -t "=$name:" 2>/dev/null | sed 's/[[:space:]]*$//' | awk '$0 != "" || !b { print } { b = $0 == "" }' | tail -n 50 | base64 | tr -d '\n')
                 dir=${rest##*"$S"}
                 branch=$(git -C "$dir" symbolic-ref --short -q HEAD 2>/dev/null)
                 printf '%s%s%s%s%s%s%s%s%s\n' "$sock" "$S" "$rest" "$S" "$(busy_of "$pid")" "$S" "$tail" "$S" "$branch" > "$tmp/session-$k-$i"

@@ -14,16 +14,16 @@ struct PiPlugin: AgentPlugin {
 
     var scanScript: String? {
         #"""
-        for pid in $(ps -axo pid=,args= 2>/dev/null | awk '$2 == "pi" { print $1 }'); do
+        for pid in $(procs pid=,args= | awk '$2 == "pi" { print $1 }'); do
           tm=$(pane_of "$pid"); [ -n "$tm" ] || continue
-          cwd=$(lsof -a -p "$pid" -d cwd -Fn 2>/dev/null | sed -n 's/^n//p' | head -n 1)
+          cwd=$(cwd_of "$pid")
           f=$(ls -t "$HOME/.pi/agent/sessions/$(\#(PiTranscripts.folderName("\"$cwd\"")))"/*.jsonl 2>/dev/null | head -n 1)
           id=""; last=""
           if [ -n "$f" ]; then
             id=$(basename "$f" .jsonl); id=${id##*_}
             last=$(tail -n 1 "$f" | grep -oE '"timestamp":"[^"]+"' | head -n 1 | cut -d'"' -f4)
           fi
-          printf '@A~|~pi~|~%s~|~%s~|~~|~%s~|~%s~|~~|~~|~%s\n' "$pid" "$(ps -o ppid= -p "$pid" | tr -d ' ')" "$id" "$tm" "$last"
+          printf '@A~|~pi~|~%s~|~%s~|~~|~%s~|~%s~|~~|~~|~%s\n' "$pid" "$(ppid_of "$pid")" "$id" "$tm" "$last"
         done
         """#
     }
@@ -101,7 +101,7 @@ struct PiTranscripts: TranscriptSource {
         return """
         n=$(ls -t \(shellQuoted(dir))/*.jsonl 2>/dev/null | head -n 1)
         [ -n "$n" ] && [ "$n" != \(shellQuoted(path)) ] || exit 0
-        b=$(stat -f %B "$n" 2>/dev/null || stat -c %Y "$n" 2>/dev/null)
+        b=$(stat -c %Y "$n" 2>/dev/null || stat -f %B "$n" 2>/dev/null)
         case $b in ''|*[!0-9]*) exit 0 ;; esac
         [ "$b" -ge \(since) ] && echo "$n"
         true

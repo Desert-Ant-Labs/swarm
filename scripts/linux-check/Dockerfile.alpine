@@ -1,0 +1,6 @@
+# Alpine: busybox sh, coreutils and ps, no locale command, no lsof. The harshest of the three.
+FROM alpine:latest
+RUN apk add --no-cache tmux perl
+RUN adduser -D -s /bin/sh swarm
+USER swarm
+WORKDIR /home/swarm

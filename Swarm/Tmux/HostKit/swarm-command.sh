@@ -174,7 +174,7 @@ case $cmd in
   read)
     name=$1; [ -n "$name" ] || { usage; exit 2; }
     [ -n "$host" ] && through_app "$host" read "$name" "${2:-60}"
-    tmux capture-pane -p -J -t "=$name:" 2>/dev/null | sed 's/[[:space:]]*$//' | cat -s | tail -n "${2:-60}"
+    tmux capture-pane -p -J -t "=$name:" 2>/dev/null | sed 's/[[:space:]]*$//' | awk '$0 != "" || !b { print } { b = $0 == "" }' | tail -n "${2:-60}"
     ;;
   send)
     name=$1; [ -n "$name" ] && [ $# -ge 2 ] || { usage; exit 2; }; shift

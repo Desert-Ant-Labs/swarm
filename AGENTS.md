@@ -7,6 +7,7 @@ Swarm is a SwiftUI app for iPhone, iPad, and Mac that shows the tmux sessions on
 - Build both platforms after every change: `scripts/build.sh mac` and `scripts/build.sh sim`. A change isn't done until both print `BUILD SUCCEEDED`.
 - To run several builds at once, give each its own folder: `DERIVED=.build/dd-ios scripts/build.sh sim`.
 - `scripts/test.sh` runs the unit tests in `SwarmTests/` (Swift Testing) on the iOS simulator. Pure logic, such as parsing, grouping, ordering and the state log, gets a test when it changes.
+- `scripts/linux-check/run.sh` runs the host scripts (scan, stream, follow, transcript reads) in Debian, Ubuntu and Alpine containers and on this Mac with BSD tools only, then parses their output with the app's parsers. Run it after changing any script text.
 - `project.yml` is the project. XcodeGen generates `Swarm.xcodeproj` from it, so change targets and settings in `project.yml`, never in Xcode.
 - `scripts/install.sh mac` replaces `~/Applications/Swarm.app` and restarts it. `scripts/install.sh device` installs on the iPhone or iPad in `.env`.
 - Shared code builds for both platforms. `X+iOS.swift` and `X+Mac.swift` hold the platform-only halves, and `Mac/` is Mac only.
