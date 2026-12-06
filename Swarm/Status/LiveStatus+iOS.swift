@@ -62,7 +62,7 @@ final class LiveStatus {
         // A working session earns a row only with something it wrote lately: its thinking line
         // alone told nothing, and a session with no news needn't show.
         let reporting = working
-            .filter { s in (clean(s.run?.lastReply) ?? clean(s.informativeHeadline)) != nil
+            .filter { s in clean(s.news) != nil
                 && s.run?.lastMessage.map { Date.now.timeIntervalSince($0) < Self.newsWindow } ?? true }
             .sorted { latest($0) > latest($1) }
         log.info("scan: \(waiting.count) waiting, \(working.count) working, \(reporting.count) reporting, \(fresh.count) new")
@@ -77,7 +77,7 @@ final class LiveStatus {
         adopt()
         // Most pressing first: a question for you, then replies you haven't read, then news from work in progress.
         /// The agent's last reply from its transcript, or the latest message on its screen.
-        func news(_ s: TmuxSession) -> String? { clean(s.run?.lastReply) ?? clean(s.informativeHeadline) }
+        func news(_ s: TmuxSession) -> String? { clean(s.news) }
         let rows: [SwarmActivity.Row] =
             waiting.map { .init(kind: .waiting, name: $0.name,
                                 detail: clean($0.screen.prompt?.question) ?? news($0) ?? "Waiting for you") }

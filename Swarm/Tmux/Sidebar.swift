@@ -41,14 +41,13 @@ struct Sidebar: Equatable {
 
 extension TmuxSession {
     /// The session without what the list never shows (the screen's lines and hash, tmux's
-    /// activity time, the agent's last reply and its status lines), so a row stays equal while
-    /// only those change. The screen keeps what `state` and the headline read.
+    /// activity time and the agent's status lines), so a row stays equal while only those change.
+    /// The screen keeps what `state` and the headline read; the agent's last reply stays for the row.
     var listed: TmuxSession {
         var s = self
         s.tail = []
         s.screenDigest = nil
         s.activity = created
-        s.run?.lastReply = nil
         s.screen = AgentScreen(working: screen.working, headline: screen.headline, prompt: screen.prompt, signIn: screen.signIn)
         return s
     }

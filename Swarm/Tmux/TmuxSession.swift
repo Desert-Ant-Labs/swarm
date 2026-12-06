@@ -66,6 +66,13 @@ struct TmuxSession: Codable, Hashable, Identifiable, Sendable {
 
     /// The latest line worth reading, or nil for a prompt, a branch name, the session's
     /// own name or path, or boilerplate. Drops Nerd Font icons, which draw as boxes outside a terminal font.
+    /// What's new from the session in a line: the agent's last reply, from its transcript, else the
+    /// latest words on its screen.
+    var news: String? {
+        if let reply = run?.lastReply?.trimmingCharacters(in: .whitespacesAndNewlines), !reply.isEmpty { return reply }
+        return informativeHeadline
+    }
+
     var informativeHeadline: String? {
         guard let raw = screen.headline else { return nil }
         let words = String(String.UnicodeScalarView(raw.unicodeScalars.filter { $0.properties.generalCategory != .privateUse }))
@@ -80,6 +87,8 @@ struct TmuxSession: Codable, Hashable, Identifiable, Sendable {
         if h.range(of: #"^[\w.-]+@[\w.-]+([\s:]|$)"#, options: .regularExpression) != nil { return nil }
         if let last = h.last, "$%#❯>".contains(last), h.count < 80 { return nil }
         if !h.contains(" ") && h.count <= 32 { return nil }
+        // Claude's tool output, such as a command it ran, isn't something it said.
+        if h.hasPrefix("⎿") { return nil }
         let boilerplate = ["didn't finish before the previous session ended", "resume this session with",
                            "press ctrl-c again to exit", "last login:",
                            "enter to confirm", "esc to cancel", "remote control disconnected",

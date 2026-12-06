@@ -103,7 +103,7 @@ struct SessionRow: View, Equatable {
             return session.informativeHeadline
         case .idle, .none:
             guard isUnread else { return nil }
-            return session.informativeHeadline
+            return session.news
         }
     }
 
