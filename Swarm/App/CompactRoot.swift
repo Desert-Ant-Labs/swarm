@@ -5,6 +5,7 @@ import SwiftUI
 struct CompactRoot<Session: View>: View {
     @ViewBuilder var session: () -> Session
     @Environment(AppModel.self) private var model
+    @Environment(WindowState.self) private var window
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @GestureState private var drag: CGFloat = 0
     /// How far the edge swipe has pulled the session aside.
@@ -13,9 +14,9 @@ struct CompactRoot<Session: View>: View {
     var body: some View {
         GeometryReader { geo in
             let full = geo.size.width
-            let nothingOpen = model.selectedID == nil
+            let nothingOpen = window.selectedID == nil
             let width = nothingOpen ? full : min(full - ColumnLayout.drawerSessionPeek, ColumnLayout.drawerMaxWidth)
-            let open = model.isSessionDrawerOpen || nothingOpen
+            let open = window.isSessionDrawerOpen || nothingOpen
             let x = min(max((open ? width : 0) + drag + edgeDrag, 0), width)
             let progress = width > 0 ? x / width : 0
 
@@ -54,7 +55,7 @@ struct CompactRoot<Session: View>: View {
                 .onEnded { v in
                     guard abs(v.translation.width) > abs(v.translation.height) * 1.5 else { return }
                     let end = width + v.predictedEndTranslation.width
-                    withAnimation(Motion.gentle) { model.isSessionDrawerOpen = end > width / 2 }
+                    withAnimation(Motion.gentle) { window.isSessionDrawerOpen = end > width / 2 }
                 })
             #if os(iOS)
             .gesture(EdgePan(
@@ -62,7 +63,7 @@ struct CompactRoot<Session: View>: View {
                 ended: { translation, velocity in
                     let end = translation + velocity * 0.25
                     withAnimation(Motion.gentle) {
-                        model.isSessionDrawerOpen = end > width / 2
+                        window.isSessionDrawerOpen = end > width / 2
                         edgeDrag = 0
                     }
                 },
@@ -73,6 +74,6 @@ struct CompactRoot<Session: View>: View {
     }
 
     private func close() {
-        withAnimation(Motion.gentle) { model.isSessionDrawerOpen = false }
+        withAnimation(Motion.gentle) { window.isSessionDrawerOpen = false }
     }
 }

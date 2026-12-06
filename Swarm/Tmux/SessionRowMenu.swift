@@ -4,13 +4,14 @@ import SwiftUI
 /// with the row, and reading the store here would redraw the list on every scan.
 struct SessionRowMenu: View {
     @Environment(AppModel.self) private var model
+    @Environment(WindowState.self) private var window
     let row: Sidebar.Row
     let groupNames: [String]
     let dialogs: SessionListDialogs
 
     var body: some View {
         let s = row.session
-        OpenInSplitButtons(id: s.id)
+        OpenInNewWindowButton(id: s.id)
         Button("Rename…", systemImage: "pencil") { dialogs.rename(s) }
         Button("Tag…", systemImage: row.icon ?? "tag") { dialogs.choosingIcon = s }
         Menu("Group", systemImage: "folder") {
@@ -48,7 +49,7 @@ struct SessionRowMenu: View {
         if model.terminals.existing(s.id) != nil {
             Button("Close", systemImage: "rectangle.portrait.and.arrow.right") {
                 model.terminals.close(s.id)
-                if model.selectedID == s.id { model.selectedID = nil }
+                if window.selectedID == s.id { window.selectedID = nil }
             }
         }
         Divider()

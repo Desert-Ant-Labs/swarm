@@ -19,7 +19,6 @@ struct ComposerCircle<Content: View>: View {
 struct ComposerSendButton: View {
     let canSend: Bool
     let send: () -> Void
-    @Environment(\.paneIsFocused) private var paneIsFocused
 
     var body: some View {
         Button(action: send) {
@@ -33,7 +32,7 @@ struct ComposerSendButton: View {
         .disabled(!canSend)
         // Only the focused pane's: with every pane's button holding Command-Return, another
         // pane often took the key, and sent there when it had a draft or a suggestion.
-        .keyboardShortcut(paneIsFocused ? KeyboardShortcut(.return, modifiers: .command) : nil)
+        .keyboardShortcut(KeyboardShortcut(.return, modifiers: .command))
         .accessibilityLabel("Send")
         .transition(.opacity)
     }

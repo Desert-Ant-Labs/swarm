@@ -2,6 +2,7 @@ import SwiftUI
 
 struct ImagePane: View {
     @Environment(AppModel.self) private var model
+    @Environment(WindowState.self) private var window
     let doc: RemoteDocument
     var isRoot = true
     var onClose: () -> Void
@@ -9,7 +10,7 @@ struct ImagePane: View {
     var body: some View {
         Group {
             if let data = doc.data, let image = doc.image {
-                ZoomableImage(image: image, shortcuts: model.fullImage == nil)
+                ZoomableImage(image: image, shortcuts: window.fullImage == nil)
                     .contextMenu {
                         Button("Copy Image", systemImage: "doc.on.doc") {
                             Pasteboard.setImage(data, ext: (doc.name as NSString).pathExtension.lowercased())
@@ -42,7 +43,7 @@ struct ImagePane: View {
     @ViewBuilder private var actions: some View {
         let data = doc.data
         let image = doc.image
-        Button { withAnimation(Motion.gentle) { model.fullImage = doc } } label: {
+        Button { withAnimation(Motion.gentle) { window.fullImage = doc } } label: {
             Image(systemName: "arrow.up.left.and.arrow.down.right")
         }
         .disabled(image == nil)

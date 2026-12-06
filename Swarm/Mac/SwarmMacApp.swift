@@ -16,8 +16,8 @@ struct SwarmMacApp: App {
     }
 
     var body: some Scene {
-        WindowGroup {
-            RootView()
+        WindowGroup(id: MainWindow.id, for: String.self) { $session in
+            MainWindow(session: $session)
                 .environment(model)
                 .tint(Theme.accent)
                 .frame(minWidth: 900, minHeight: 600)
@@ -70,6 +70,7 @@ struct SwarmMacApp: App {
             CommandGroup(replacing: .newItem) {
                 Button("New Session…") { model.showNewSession = true }
                     .keyboardShortcut("n", modifiers: .command)
+                NewWindowButton()
             }
         }
     }

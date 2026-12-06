@@ -9,4 +9,6 @@ extension Logger {
     static let push = Logger(subsystem: AppConfig.appID, category: "push")
     /// What makes a conversation read again from the start, or its view draw anew.
     static let conversation = Logger(subsystem: AppConfig.appID, category: "conversation")
+    /// Sessions dragged onto panes and groups.
+    static let drag = Logger(subsystem: AppConfig.appID, category: "drag")
 }

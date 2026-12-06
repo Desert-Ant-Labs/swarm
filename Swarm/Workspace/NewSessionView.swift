@@ -4,6 +4,7 @@ import SwiftUI
 /// or a shell outside tmux that lives only in the app.
 struct NewSessionView: View {
     @Environment(AppModel.self) private var model
+    @Environment(WindowState.self) private var window
     @Environment(\.dismiss) private var dismiss
     @State private var hostName = ""
     @State private var name = ""
@@ -127,8 +128,8 @@ struct NewSessionView: View {
             }
         }
         .onAppear {
-            if let preset = model.newSessionPreset {
-                model.newSessionPreset = nil
+            if let preset = window.newSessionPreset {
+                window.newSessionPreset = nil
                 hostName = preset.host
                 directory = preset.folder
             } else {

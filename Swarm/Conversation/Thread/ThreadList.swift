@@ -7,7 +7,6 @@ import os
 /// On Mac a gradient stands in for the scroll edge effect, which doesn't reach a split view's detail column.
 struct ThreadList: View {
     @Environment(AppModel.self) private var model
-    @Environment(\.paneIsFocused) private var paneIsFocused
     let conversation: Conversation
     @Bindable var scroll: ThreadScroll
     let find: ThreadFind
@@ -58,7 +57,7 @@ struct ThreadList: View {
             // Behind the thread, not in it: a hidden view in the stack still took a gap of spacing,
             // and the thread moved a line when it came with the agent starting, and again when it went.
             .background {
-                if paneIsFocused, state == .working, conversation.pending.contains(where: \.queued) {
+                if state == .working, conversation.pending.contains(where: \.queued) {
                     Button("Send Now") { Task { await conversation.sendQueuedNow() } }
                         .keyboardShortcut(.return, modifiers: [.command, .shift])
                         .opacity(0)

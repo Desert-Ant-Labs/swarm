@@ -30,8 +30,7 @@ extension AppModel {
         guard !inUse || Date.now.timeIntervalSince(activeSince) < Self.followWindow else { return }
         followingOpen = true
         defer { followingOpen = false }
-        if let pane = layout.pane(showing: id) { layout.focus(pane.id) } else { selectedID = id }
-        isSessionDrawerOpen = false
+        show(id)
         marks.openHere = true
     }
 

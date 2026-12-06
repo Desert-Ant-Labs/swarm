@@ -40,7 +40,7 @@ enum DebugLaunch {
                     try? await Task.sleep(for: .seconds(2))
                     _ = model.terminals.existing(id)?.view.resignFirstResponder()
                 }
-                if DebugFlag.sidebarHidden.isSet { model.columns = .detailOnly }
+                if DebugFlag.sidebarHidden.isSet { model.keyWindow?.columns = .detailOnly }
                 if let text = DebugFlag.demoSend.value, let s = model.session(id: id) {
                     try? await Task.sleep(for: .seconds(4))
                     await model.existingConversation(for: s)?.demoSend(text)
@@ -65,10 +65,11 @@ enum DebugLaunch {
                     try? await Task.sleep(for: .seconds(3))
                     for n in 0..<times {
                         let start = Date.now
-                        model.columns = model.columns == .detailOnly ? .all : .detailOnly
-                        model.isSessionDrawerOpen.toggle()
+                        guard let window = model.keyWindow else { break }
+                        window.columns = window.columns == .detailOnly ? .all : .detailOnly
+                        window.isSessionDrawerOpen.toggle()
                         await Task.yield()
-                        NSLog("SWARMDEBUG toggle %d columns=%@ took %.0f ms", n, String(describing: model.columns), Date.now.timeIntervalSince(start) * 1000)
+                        NSLog("SWARMDEBUG toggle %d columns=%@ took %.0f ms", n, String(describing: window.columns), Date.now.timeIntervalSince(start) * 1000)
                         try? await Task.sleep(for: .milliseconds(1500))
                     }
                     NSLog("SWARMDEBUG toggles done")

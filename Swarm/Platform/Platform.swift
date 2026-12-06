@@ -149,11 +149,12 @@ extension View {
 
 private struct LeadingSheet: ViewModifier {
     @Environment(AppModel.self) private var model
+    @Environment(WindowState.self) private var window
 
     func body(content: Content) -> some View {
         #if os(iOS)
         if #available(iOS 27, *) {
-            content.presentationPlacement(model.sessionWithPanel != nil ? .leading : .automatic)
+            content.presentationPlacement(model.sessionWithPanel(window.selectedID) != nil ? .leading : .automatic)
         } else {
             content
         }

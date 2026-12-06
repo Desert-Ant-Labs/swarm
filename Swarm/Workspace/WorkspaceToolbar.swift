@@ -15,6 +15,8 @@ struct WorkspaceToolbar: ToolbarContent {
     @Binding var uploading: Bool
     @Binding var newTerminalName: String?
     @Environment(AppModel.self) private var model
+    @Environment(WindowState.self) private var window
+    @Environment(\.supportsMultipleWindows) private var supportsMultipleWindows
     @Environment(\.listFillsWindow) private var listFillsWindow
     @Environment(\.isRegularWidth) private var isRegularWidth
     #if os(macOS)
@@ -124,21 +126,15 @@ struct WorkspaceToolbar: ToolbarContent {
                     Divider()
                 }
                 if session?.hasConversation == true {
-                    Button("Find", systemImage: "magnifyingglass") { model.findInConversation += 1 }
+                    Button("Find", systemImage: "magnifyingglass") { window.findInConversation += 1 }
                 }
                 Button("New Terminal Here", systemImage: "apple.terminal") {
                     newTerminalName = freeName("\(terminal.sessionName)-terminal", on: terminal.host)
                 }
                 .keyboardShortcut("n", modifiers: [.command, .shift])
-                if model.panesFit {
+                if supportsMultipleWindows {
                     Divider()
-                    Button("Split Right", systemImage: "rectangle.split.2x1") { withAnimation(Motion.gentle) { model.split(.sideBySide) } }
-                        .disabled(!model.canSplit)
-                    Button("Split Down", systemImage: "rectangle.split.1x2") { withAnimation(Motion.gentle) { model.split(.stacked) } }
-                        .disabled(!model.canSplit)
-                    if model.layout.isSplit {
-                        Button("Close Pane", systemImage: "xmark.rectangle") { withAnimation(Motion.gentle) { model.closePane() } }
-                    }
+                    Button("Move to New Window", systemImage: "macwindow.badge.plus") { model.openInNewWindow(id) }
                 }
                 if terminal.isShell {
                     Divider()
@@ -148,7 +144,7 @@ struct WorkspaceToolbar: ToolbarContent {
                     Divider()
                     Button("Close", systemImage: "rectangle.portrait.and.arrow.right") {
                         model.terminals.close(id)
-                        model.selectedID = nil
+                        window.selectedID = nil
                     }
                 }
                 if let session {
@@ -185,9 +181,9 @@ struct WorkspaceToolbar: ToolbarContent {
     private func toggleSessions() {
         withAnimation(Motion.gentle) {
             if listFillsWindow {
-                model.isSessionDrawerOpen = true
+                window.isSessionDrawerOpen = true
             } else {
-                model.columns = model.columns == .detailOnly ? .all : .detailOnly
+                window.columns = window.columns == .detailOnly ? .all : .detailOnly
             }
         }
     }

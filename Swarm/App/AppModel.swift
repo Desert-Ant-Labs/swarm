@@ -25,64 +25,84 @@ final class AppModel {
         hosts.hosts.map(\.name).filter { sessions.hostState[$0] == .failed(SwarmError.authFailed("").shortLabel) }
     }
 
-    /// The panes on screen, saved as they change.
-    var layout = PaneLayout() {
-        didSet {
-            guard layout != oldValue else { return }
-            layout.save()
-            if let id = layout.focusedSession, id != oldValue.focusedSession { opened(id) }
-            #if os(iOS)
-            if layout.focusedSession != oldValue.focusedSession { reportFocus() }
-            #endif
+    // MARK: - Windows
+
+    /// The open windows showing sessions, each with its own selection.
+    private(set) var windows: [WindowState] = []
+    /// The window in front, which commands, notifications and other devices' opens act on.
+    private(set) var keyWindow: WindowState?
+    /// Opens a window for a session, or brings forward the window that shows it; set by the first window.
+    @ObservationIgnored var openWindowAction: ((String) -> Void)?
+
+    /// A selection made before any window opened, such as at launch, for the first window.
+    @ObservationIgnored private var pendingSelection: String?
+
+    func add(_ window: WindowState) {
+        window.model = self
+        if !windows.contains(where: { $0 === window }) { windows.append(window) }
+        if keyWindow == nil { keyWindow = window }
+        if window.selectedID == nil, let pending = pendingSelection {
+            pendingSelection = nil
+            window.selectedID = pending
         }
     }
 
-    /// The focused pane's TmuxSession id; a new session shares it once tmux lists it. Picking a
-    /// session another pane shows focuses that pane.
-    var selectedID: String? {
-        get { layout.focusedSession }
-        set {
-            var next = layout
-            next.focusedSession = newValue
-            if next != layout { layout = next }
-            if let newValue { UserDefaults.standard.set(newValue, forKey: DefaultsKey.lastSession) }
-        }
+    func remove(_ window: WindowState) {
+        windows.removeAll { $0 === window }
+        if keyWindow === window { keyWindow = windows.last }
     }
 
-    /// The window is wide enough for panes; a phone or a narrow iPad window shows only the focused one.
-    var panesFit = true
-
-    /// The sessions you can see: every pane's, or only the focused one's when the panes don't fit.
-    var sessionsOnScreen: [String] {
-        panesFit ? layout.sessions : selectedID.map { [$0] } ?? []
-    }
-    var canSplit: Bool { panesFit && layout.canSplit && selectedID != nil }
-
-    /// Splits the focused pane, the new pane right of or below it, showing `session` or waiting for one.
-    func split(_ orientation: PaneLayout.Orientation, showing session: String? = nil) {
-        guard canSplit else { return }
-        layout.split(layout.focused, orientation, showing: session)
-        isSessionDrawerOpen = false
+    func becameKey(_ window: WindowState) {
+        guard keyWindow !== window else { return }
+        keyWindow = window
+        #if os(iOS)
+        reportFocus()
+        #endif
     }
 
-    /// A session dropped on a pane: at an edge it opens in a new pane on that side, in the middle it
-    /// takes the pane's place.
-    func drop(_ session: String, on pane: UUID, at edge: Edge?) {
-        if let edge {
-            guard panesFit, layout.canSplit(showing: session) else { return }
-            let orientation: PaneLayout.Orientation = edge == .leading || edge == .trailing ? .sideBySide : .stacked
-            layout.split(pane, orientation, showing: session, before: edge == .leading || edge == .top)
+    /// A window's session changed: other devices follow it, and the phone pushes for the rest.
+    func selectionChanged(in window: WindowState) {
+        if let id = window.selectedID { opened(id) }
+        #if os(iOS)
+        if window === keyWindow { reportFocus() }
+        #endif
+    }
+
+    /// Shows a session: in the window that already has it, else in the window in front, else in a new one.
+    func show(_ id: String) {
+        if windows.contains(where: { $0.selectedID == id }) {
+            bringForward(id)
+        } else if let keyWindow {
+            keyWindow.selectedID = id
+            keyWindow.isSessionDrawerOpen = false
         } else {
-            layout.show(session, in: pane)
+            openWindowAction?(id)
         }
-        UserDefaults.standard.set(session, forKey: DefaultsKey.lastSession)
-        isSessionDrawerOpen = false
     }
 
-    /// Closes a pane, the focused one by default. The session keeps running.
-    func closePane(_ pane: UUID? = nil) {
-        layout.close(pane ?? layout.focused)
+    /// Brings forward the window showing `id`.
+    func bringForward(_ id: String) {
+        openWindowAction?(id)
     }
+
+    /// Opens `id` in a window of its own. The window it showed in lets it go first, so the new
+    /// window can take its terminal.
+    func openInNewWindow(_ id: String) {
+        for window in windows where window.selectedID == id { window.selectedID = nil }
+        openWindowAction?(id)
+    }
+
+    /// The key window's session; a new session shares it once tmux lists it.
+    var selectedID: String? {
+        get { keyWindow?.selectedID ?? pendingSelection }
+        set {
+            if let keyWindow { keyWindow.selectedID = newValue } else { pendingSelection = newValue }
+        }
+    }
+
+    /// The sessions on screen, in every window.
+    var sessionsOnScreen: [String] { windows.compactMap(\.selectedID) }
+
     @ObservationIgnored private var restoredSelection = false
 
     /// When the app last came to the front, and whether a session opened elsewhere is being shown,
@@ -102,18 +122,6 @@ final class AppModel {
         #if DEBUG
         if DebugFlag.open.isSet || DebugFlag.noRestore.isSet || DebugFlag.screen.isSet || DebugFlag.newSession.isSet { return }
         #endif
-        if selectedID == nil, var saved = PaneLayout.saved(), saved.isSplit {
-            saved.closePanes(where: AppShell.isShell)
-            if saved.isSplit {
-                if !saved.sessions.allSatisfy({ id in sessions.sessions.contains { $0.id == id } }) {
-                    for _ in 0..<Timing.firstScanChecks where !sessions.hasScanned { try? await Task.sleep(for: Timing.firstScanCheckInterval) }
-                }
-                guard selectedID == nil else { return }
-                layout = saved
-                isSessionDrawerOpen = false
-                return
-            }
-        }
         let last = UserDefaults.standard.string(forKey: DefaultsKey.lastSession)
         if selectedID == nil, let last, sessions.sessions.contains(where: { $0.id == last }) {
             selectedID = last
@@ -129,8 +137,11 @@ final class AppModel {
         }
         isSessionDrawerOpen = false
     }
-    /// The session list is slid out over the session at phone width.
-    var isSessionDrawerOpen = false
+    /// The key window's session list is slid out over the session at phone width.
+    var isSessionDrawerOpen: Bool {
+        get { keyWindow?.isSessionDrawerOpen ?? false }
+        set { keyWindow?.isSessionDrawerOpen = newValue }
+    }
     let files = FilePanels()
     /// Agents' conversations, kept while the app runs so switching back is instant.
     private var conversations: [String: Conversation] = [:]
@@ -183,17 +194,29 @@ final class AppModel {
         withAnimation(Motion.gentle) { chosenModes[id] = mode(for: id) == .conversation ? .terminal : .conversation }
     }
 
-    var columns: NavigationSplitViewVisibility = .all
-    var showNewSession = false
-    /// Bumped to open the find bar in the conversation on screen.
-    var findInConversation = 0
-    /// Where the next New Session starts, when opened from a folder.
-    var newSessionPreset: NewSessionPreset?
+    // The key window's, for commands and windows of other kinds such as Pinned.
+    var showNewSession: Bool {
+        get { keyWindow?.showNewSession ?? false }
+        set { keyWindow?.showNewSession = newValue }
+    }
+    var findInConversation: Int {
+        get { keyWindow?.findInConversation ?? 0 }
+        set { keyWindow?.findInConversation = newValue }
+    }
+    var newSessionPreset: NewSessionPreset? {
+        get { keyWindow?.newSessionPreset }
+        set { keyWindow?.newSessionPreset = newValue }
+    }
+    var showCommands: Bool {
+        get { keyWindow?.showCommands ?? false }
+        set { keyWindow?.showCommands = newValue }
+    }
+    var confirmEnd: TmuxSession? {
+        get { keyWindow?.confirmEnd }
+        set { keyWindow?.confirmEnd = newValue }
+    }
     var showSettings = false
     var showPinned = false
-    var showCommands = false
-    /// The session ⌘W asks to end.
-    var confirmEnd: TmuxSession?
 
     /// Simulator test launches skip the notification prompt, which would keep the app inactive so it never scans.
     init() {
@@ -230,10 +253,7 @@ final class AppModel {
         sessions.onPublish = { store in Alerts.shared.update(store.sessions) }
         #endif
         Alerts.shared.visible = { [weak self] in self?.isActive == true ? Set(self?.sessionsOnScreen ?? []) : [] }
-        Alerts.shared.open = { [weak self] id in
-            self?.selectedID = id
-            self?.isSessionDrawerOpen = false
-        }
+        Alerts.shared.open = { [weak self] id in self?.show(id) }
         CommandKeyHoldMonitor.shared.onChange = { [weak self] held in
             withAnimation(Motion.quick) { self?.commandHeld = held }
         }
@@ -297,13 +317,13 @@ final class AppModel {
         terminals.close(id)
         discardState(for: id)
         shells.removeAll { $0.id == id }
-        layout.remove(session: id)
+        for window in windows where window.selectedID == id { window.selectedID = nil }
     }
 
     func endSession(_ s: TmuxSession) {
         terminals.close(s.id)
         discardState(for: s.id)
-        layout.remove(session: s.id)
+        for window in windows where window.selectedID == s.id { window.selectedID = nil }
         Task { try? await sessions.kill(s) }
     }
 
@@ -320,9 +340,10 @@ final class AppModel {
         Task {
             try? await sessions.rename(s, to: name)
             let newID = TmuxSession.id(host: s.host, socket: s.socket, name: SessionStore.sanitize(name))
-            if layout.pane(showing: s.id) != nil, sessions.sessions.contains(where: { $0.id == newID }) {
+            let showing = windows.filter { $0.selectedID == s.id }
+            if !showing.isEmpty, sessions.sessions.contains(where: { $0.id == newID }) {
                 terminals.close(s.id)
-                layout.rename(session: s.id, to: newID)
+                for window in showing { window.selectedID = newID }
             }
         }
     }
@@ -339,23 +360,29 @@ final class AppModel {
 
     /// ⌘ is held alone, so the list shows each row's shortcut.
     var commandHeld = false
-    var showShortcuts = false
-    var fullImage: RemoteDocument?
+    var showShortcuts: Bool {
+        get { keyWindow?.showShortcuts ?? false }
+        set { keyWindow?.showShortcuts = newValue }
+    }
+    var fullImage: RemoteDocument? {
+        get { keyWindow?.fullImage }
+        set { keyWindow?.fullImage = newValue }
+    }
     /// The host whose screen is open full screen on iOS.
     var screenHost: Host?
     /// Sessions whose side panel shows their host's screen.
     var screenInPanel: [String: Host] = [:]
 
-    /// The selected session when its side panel shows files or a screen.
-    var sessionWithPanel: String? {
-        selectedID.flatMap { files.isOpen($0) || screenInPanel[$0] != nil ? $0 : nil }
+    /// The session when its side panel shows files or a screen.
+    func sessionWithPanel(_ id: String?) -> String? {
+        id.flatMap { files.isOpen($0) || screenInPanel[$0] != nil ? $0 : nil }
     }
 
     let screens = ScreenRegistry()
 
-    /// Selects the session `offset` rows away, wrapping around, skipping those other panes show.
+    /// Selects the session `offset` rows away, wrapping around, skipping those other windows show.
     func selectSession(offset: Int) {
-        let elsewhere = Set(layout.sessions).subtracting([selectedID].compactMap { $0 })
+        let elsewhere = Set(sessionsOnScreen).subtracting([selectedID].compactMap { $0 })
         let list = visibleSessions.filter { !elsewhere.contains($0.id) }
         guard !list.isEmpty else { return }
         let current = selectedID.flatMap { id in list.firstIndex { $0.id == id } } ?? (offset > 0 ? -1 : 0)
@@ -374,9 +401,6 @@ final class AppModel {
     #if os(iOS)
     @ObservationIgnored var backgroundTime: UIBackgroundTaskIdentifier = .invalid
     #endif
-    /// The layout before going to the background, restored on return: the app switcher's
-    /// snapshots redraw the window at other sizes and the split view keeps its sidebar hidden after.
-    @ObservationIgnored var layoutBeforeLeaving: (columns: NavigationSplitViewVisibility, isSessionDrawerOpen: Bool)?
 }
 
 /// A machine and folder to start a new session in.

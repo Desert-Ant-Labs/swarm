@@ -62,26 +62,4 @@ extension AppModel {
     }
     #endif
 
-    func leavingForeground() {
-        if layoutBeforeLeaving == nil { layoutBeforeLeaving = (columns, isSessionDrawerOpen) }
-    }
-
-    /// Restores the layout twice, since the split view resettles its own a moment after returning.
-    func backInForeground() {
-        guard let saved = layoutBeforeLeaving else { return }
-        layoutBeforeLeaving = nil
-        restore(saved)
-        Task {
-            try? await Task.sleep(for: .milliseconds(400))
-            restore(saved)
-        }
-    }
-
-    private func restore(_ saved: (columns: NavigationSplitViewVisibility, isSessionDrawerOpen: Bool)) {
-        var t = Transaction(); t.disablesAnimations = true
-        withTransaction(t) {
-            if columns != saved.columns { columns = saved.columns }
-            if isSessionDrawerOpen != saved.isSessionDrawerOpen { isSessionDrawerOpen = saved.isSessionDrawerOpen }
-        }
-    }
 }

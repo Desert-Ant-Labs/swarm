@@ -18,23 +18,10 @@ struct SwarmCommands: Commands {
             .keyboardShortcut("t", modifiers: .command)
             .disabled(model.selectedID.flatMap(model.session(id:))?.hasConversation != true)
             Button("End Session…") { closeCommand() }
-                .keyboardShortcut(split ? nil : KeyboardShortcut("w", modifiers: .command))
-            Divider()
-            Button("Split Right") { withAnimation(Motion.gentle) { model.split(.sideBySide) } }
+                .keyboardShortcut(severalWindows ? nil : KeyboardShortcut("w", modifiers: .command))
+            Button("Move to New Window") { if let id = model.selectedID { model.openInNewWindow(id) } }
                 .keyboardShortcut("d", modifiers: .command)
-                .disabled(!model.canSplit)
-            Button("Split Down") { withAnimation(Motion.gentle) { model.split(.stacked) } }
-                .keyboardShortcut("d", modifiers: [.command, .shift])
-                .disabled(!model.canSplit)
-            Button("Close Pane") { closePaneCommand() }
-                .keyboardShortcut(split ? KeyboardShortcut("w", modifiers: .command) : nil)
-                .disabled(!split)
-            Button("Next Pane") { model.layout.focus(offset: 1) }
-                .keyboardShortcut(.rightArrow, modifiers: [.command, .option])
-                .disabled(!split)
-            Button("Previous Pane") { model.layout.focus(offset: -1) }
-                .keyboardShortcut(.leftArrow, modifiers: [.command, .option])
-                .disabled(!split)
+                .disabled(model.selectedID == nil || model.openWindowAction == nil)
             Divider()
             Button("Next Session") { model.selectSession(offset: 1) }
                 .keyboardShortcut(.downArrow, modifiers: [.command, .option])
@@ -48,9 +35,10 @@ struct SwarmCommands: Commands {
             }
         }
         #if os(macOS)
-        // ⌘W belongs to End Session in the main window; Close stays in the File menu without it.
+        // ⌘W ends the session in the last session window, and closes the window when there are more.
         CommandGroup(replacing: .saveItem) {
             Button("Close Window") { NSApp.keyWindow?.performClose(nil) }
+                .keyboardShortcut(severalWindows ? KeyboardShortcut("w", modifiers: .command) : nil)
         }
         #endif
         CommandGroup(replacing: .help) {
@@ -59,10 +47,10 @@ struct SwarmCommands: Commands {
         }
     }
 
-    /// More than one pane shows, so ⌘W closes the focused pane instead of ending its session.
-    private var split: Bool { model.layout.isSplit && model.panesFit }
+    /// More than one window shows sessions, so ⌘W closes the one in front instead of ending its session.
+    private var severalWindows: Bool { model.windows.count > 1 }
 
-    /// Ends the selected session, after asking, in the main window; closes any other window.
+    /// Ends the selected session, after asking, in the last session window; closes any other window.
     /// A shell outside tmux closes at once, like a Terminal tab.
     private func closeCommand() {
         if closedOtherWindow() { return }
@@ -72,16 +60,10 @@ struct SwarmCommands: Commands {
         model.confirmEnd = s
     }
 
-    /// Closes the focused pane in the main window; closes any other window.
-    private func closePaneCommand() {
-        if closedOtherWindow() { return }
-        withAnimation(Motion.gentle) { model.closePane() }
-    }
-
-    /// ⌘W in a window other than the main one, such as a file's, closes that window.
+    /// ⌘W in a window that isn't a session window, such as a file's, closes that window.
     private func closedOtherWindow() -> Bool {
         #if os(macOS)
-        if let window = NSApp.keyWindow, !window.frameAutosaveName.contains("RootView") {
+        if let window = NSApp.keyWindow, !model.windows.contains(where: { $0.nsWindow === window }) {
             window.performClose(nil)
             return true
         }

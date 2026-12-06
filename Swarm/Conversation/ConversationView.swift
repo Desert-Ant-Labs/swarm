@@ -6,7 +6,7 @@ import os
 /// so scrolling, pulling or typing in the find bar never redraws the messages.
 struct ConversationView: View {
     @Environment(AppModel.self) private var model
-    @Environment(\.paneIsFocused) private var paneIsFocused
+    @Environment(WindowState.self) private var window
     let conversation: Conversation
     /// Where the composer goes on a folded Duo, so it never sits on the crease.
     @State private var area = CreaseFit.Area()
@@ -65,7 +65,7 @@ struct ConversationView: View {
                 .leadingSheet()
             }
             #endif
-            .onChange(of: model.findInConversation) { if paneIsFocused { withAnimation(Motion.quick) { find.shown = true } } }
+            .onChange(of: window.findInConversation) { withAnimation(Motion.quick) { find.shown = true } }
             // Paths in messages open in the session's file panel after the click, since resizing the window
             // mid-click loops AppKit layout and aborts; on Mac the link resigns focus first for the same reason.
             .environment(\.openURL, OpenURLAction { url in

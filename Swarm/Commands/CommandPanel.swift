@@ -3,6 +3,7 @@ import SwiftUI
 /// Command-K: every action and session behind one field; type to narrow, arrows to move, Return to run.
 struct CommandPanel: View {
     @Environment(AppModel.self) private var model
+    @Environment(WindowState.self) private var window
     @Environment(\.dismiss) private var dismiss
     #if os(macOS)
     @Environment(\.openWindow) private var openWindow
@@ -120,19 +121,19 @@ struct CommandPanel: View {
 
     /// The sessions other than this one with the latest activity, newest first.
     private var recentSessions: [TmuxSession] {
-        Array(model.visibleSessions.filter { $0.id != model.selectedID }.sorted { $0.activity > $1.activity }.prefix(3))
+        Array(model.visibleSessions.filter { $0.id != window.selectedID }.sorted { $0.activity > $1.activity }.prefix(3))
     }
 
     /// Opens a session, shown with its tag as in the sidebar: its icon in the tag's color, or the tag's dot.
     private func goTo(_ s: TmuxSession) -> Command {
         let tag = model.sessions.tags[s.id], icon = model.sessions.icons[s.id]
         return Command(id: "go-\(s.id)", title: s.name, subtitle: [s.hostLabel, s.agent?.command].compactMap { $0 }.joined(separator: " · "),
-                       symbol: icon ?? "rectangle.stack", tint: tag?.color, dot: icon == nil && tag != nil) { model.selectedID = s.id }
+                       symbol: icon ?? "rectangle.stack", tint: tag?.color, dot: icon == nil && tag != nil) { window.selectedID = s.id }
     }
 
     private var commands: [Command] {
         var list: [Command] = []
-        if let id = model.selectedID, let session = model.session(id: id) {
+        if let id = window.selectedID, let session = model.session(id: id) {
             if session.hasConversation {
                 let chat = model.mode(for: id) == .conversation
                 list.append(Command(id: "mode", title: chat ? "Show Terminal" : "Show Chat", symbol: chat ? "apple.terminal" : "bubble.left",
@@ -147,13 +148,13 @@ struct CommandPanel: View {
                 })
             }
         }
-        list.append(Command(id: "new", title: "New Session", symbol: "plus", shortcut: "⌘N") { model.showNewSession = true })
+        list.append(Command(id: "new", title: "New Session", symbol: "plus", shortcut: "⌘N") { window.showNewSession = true })
         list.append(Command(id: "pinned", title: "Pinned", symbol: "pin", shortcut: "⇧⌘P") { model.showPinned = true })
-        for shell in model.shells where shell.id != model.selectedID {
+        for shell in model.shells where shell.id != window.selectedID {
             list.append(Command(id: "go-\(shell.id)", title: shell.name, subtitle: "\(shell.host) · outside tmux",
-                                symbol: "apple.terminal") { model.selectedID = shell.id })
+                                symbol: "apple.terminal") { window.selectedID = shell.id })
         }
-        for s in model.visibleSessions where s.id != model.selectedID {
+        for s in model.visibleSessions where s.id != window.selectedID {
             list.append(goTo(s))
         }
         for option in Appearance.allCases where option != appearance {
@@ -167,16 +168,16 @@ struct CommandPanel: View {
             })
         }
         list.append(Command(id: "settings", title: "Settings", symbol: "gearshape", shortcut: "⌘,") { model.showSettings = true })
-        list.append(Command(id: "shortcuts", title: "Keyboard Shortcuts", symbol: "keyboard", shortcut: "⌘/") { model.showShortcuts = true })
-        if let id = model.selectedID, let shell = model.shell(id: id) {
+        list.append(Command(id: "shortcuts", title: "Keyboard Shortcuts", symbol: "keyboard", shortcut: "⌘/") { window.showShortcuts = true })
+        if let id = window.selectedID, let shell = model.shell(id: id) {
             list.append(Command(id: "close", title: "Close Shell", subtitle: shell.name, symbol: "xmark", destructive: true) {
                 model.closeShell(id)
             })
         }
-        if let id = model.selectedID, let session = model.session(id: id) {
+        if let id = window.selectedID, let session = model.session(id: id) {
             list.append(Command(id: "close", title: "Close", subtitle: session.name, symbol: "rectangle.portrait.and.arrow.right") {
                 model.terminals.close(id)
-                model.selectedID = nil
+                window.selectedID = nil
             })
             list.append(Command(id: "end", title: "End Session", subtitle: session.name, symbol: "xmark", destructive: true) {
                 model.endSession(session)

@@ -137,7 +137,10 @@ On a Mac, `swarm` and `swarm-push` are Swift programs from `host/SwarmTools`, wh
 | ⌘T | Switch between the chat and the terminal |
 | ⌘O | Open the session's folder |
 | ⌘K | Open the command panel |
-| ⌘W | End the selected session, or close the pane when the window is split |
+| ⌘W | End the selected session, or close the window when more than one shows sessions |
+| ⌘D | Move the session to a new window |
+| ⌘-click | Open a session in a new window, from the list |
+| ⌥⌘N | Open a new window |
 | ⌘/ | Show every shortcut |
 
 ## Keys

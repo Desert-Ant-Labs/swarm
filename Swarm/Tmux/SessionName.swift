@@ -6,6 +6,7 @@ struct SessionName: View {
     let session: TmuxSession
     let isSelected: Bool
     @Environment(AppModel.self) private var model
+    @Environment(WindowState.self) private var window
     @State private var editing = false
     @State private var draft = ""
     @FocusState private var focused: Bool
@@ -29,7 +30,7 @@ struct SessionName: View {
                         draft = session.name
                         editing = true
                     } else {
-                        model.selectedID = session.id
+                        window.selectedID = session.id
                     }
                 }
         }

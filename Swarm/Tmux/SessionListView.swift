@@ -5,6 +5,7 @@ import DesertAntUI
 /// Focus effects are off because iPadOS with a keyboard paints a ring and white text over the row's card.
 struct SessionListView: View {
     @Environment(AppModel.self) private var model
+    @Environment(WindowState.self) private var window
     @Environment(\.isRegularWidth) private var isRegularWidth
     @Environment(\.listFillsWindow) private var compact
     @State private var dialogs = SessionListDialogs()
@@ -55,7 +56,7 @@ struct SessionListView: View {
                     EmptyState(title: "Looking for sessions", icon: { Loading(size: .large) }, actions: { EmptyView() })
                 } else {
                     EmptyState("No sessions", symbol: "terminal") {
-                        EmptyStateButton(title: "New Session", symbol: "plus") { model.showNewSession = true }
+                        EmptyStateButton(title: "New Session", symbol: "plus") { window.showNewSession = true }
                     }
                 }
             }
@@ -163,7 +164,7 @@ extension SessionListView {
         #if os(macOS)
         .constant(nil)
         #else
-        isRegularWidth ? .constant(nil) : Binding(get: { model.selectedID }, set: { model.selectedID = $0 })
+        isRegularWidth ? .constant(nil) : Binding(get: { window.selectedID }, set: { window.selectedID = $0 })
         #endif
     }
 }

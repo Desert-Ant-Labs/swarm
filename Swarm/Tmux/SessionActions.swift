@@ -10,16 +10,17 @@ extension EnvironmentValues {
 /// The Mac has ⌘N and Settings in its menus.
 struct SessionActions: ToolbarContent {
     @Environment(AppModel.self) private var model
+    @Environment(WindowState.self) private var window
 
     var body: some ToolbarContent {
         ToolbarItemGroup(placement: .primaryAction) {
-            Button { model.showNewSession = true } label: { Image(systemName: "plus") }
+            Button { window.showNewSession = true } label: { Image(systemName: "plus") }
                 #if os(iOS)
                 .keyboardShortcut("n", modifiers: .command)
                 #endif
                 .accessibilityLabel("New Session")
             #if os(iOS)
-            if model.selectedID == nil {
+            if window.selectedID == nil {
                 Button { model.showSettings = true } label: { Image(systemName: "gearshape") }
                     .keyboardShortcut(",", modifiers: .command)
                     .accessibilityLabel("Settings")

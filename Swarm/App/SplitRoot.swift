@@ -5,6 +5,7 @@ import SwiftUI
 /// On the Mac both columns use fixed min and ideal widths, never content sizes, which sent AppKit into a size-constraint loop that crashed the app.
 struct SplitRoot<Session: View, Panel: View>: View {
     @Environment(AppModel.self) private var model
+    @Environment(WindowState.self) private var window
     @Environment(\.isRegularWidth) private var isRegularWidth
     @ViewBuilder var session: () -> Session
     @ViewBuilder var panel: (String) -> Panel
@@ -26,11 +27,11 @@ struct SplitRoot<Session: View, Panel: View>: View {
     #endif
 
     /// The selected session's id when its side panel has something to show.
-    private var openFiles: String? { model.sessionWithPanel }
+    private var openFiles: String? { model.sessionWithPanel(window.selectedID) }
 
     var body: some View {
-        @Bindable var model = model
-        NavigationSplitView(columnVisibility: $model.columns) {
+        @Bindable var window = window
+        NavigationSplitView(columnVisibility: $window.columns) {
             sessionList
         } detail: {
             session()
@@ -45,9 +46,9 @@ struct SplitRoot<Session: View, Panel: View>: View {
                     ended: { translation, velocity in
                         guard translation + velocity * 0.25 > ColumnLayout.drawerSessionPeek else { return }
                         sidebarTuckedAway = false
-                        withAnimation(Motion.gentle) { model.columns = .all }
+                        withAnimation(Motion.gentle) { window.columns = .all }
                     },
-                    enabled: model.columns == .detailOnly))
+                    enabled: window.columns == .detailOnly))
                 #endif
         }
         .navigationSplitViewStyle(.balanced)
@@ -84,16 +85,16 @@ struct SplitRoot<Session: View, Panel: View>: View {
         }
         .onChange(of: openFiles != nil) { _, open in
             guard isRegularWidth else { return }
-            if open, model.columns != .detailOnly, windowWidth < ColumnLayout.sidebarTuckBreakpoint {
+            if open, window.columns != .detailOnly, windowWidth < ColumnLayout.sidebarTuckBreakpoint {
                 sidebarTuckedAway = true
-                withAnimation(Motion.gentle) { model.columns = .detailOnly }
+                withAnimation(Motion.gentle) { window.columns = .detailOnly }
             } else if !open, sidebarTuckedAway {
                 sidebarTuckedAway = false
-                withAnimation(Motion.gentle) { model.columns = .all }
+                withAnimation(Motion.gentle) { window.columns = .all }
             }
         }
-        .onChange(of: model.selectedID, initial: true) { _, id in
-            if id == nil { withAnimation(Motion.quick) { model.columns = .all } }
+        .onChange(of: window.selectedID, initial: true) { _, id in
+            if id == nil { withAnimation(Motion.quick) { window.columns = .all } }
         }
     }
 
@@ -105,7 +106,7 @@ struct SplitRoot<Session: View, Panel: View>: View {
     private var inspectorShown: Binding<Bool> {
         Binding(
             get: { isRegularWidth && openFiles != nil && !panelReopening },
-            set: { if !$0, !panelReopening, RootView.stillRegular(true), let id = model.selectedID { RootView.closePanel(id, in: model) } })
+            set: { if !$0, !panelReopening, RootView.stillRegular(true), let id = window.selectedID { RootView.closePanel(id, in: model) } })
     }
 
     private var sessionList: some View {
@@ -129,7 +130,7 @@ struct SplitRoot<Session: View, Panel: View>: View {
         if let landing = SidebarResize.landing(w) {
             sidebarWidth = Double(landing)
         } else {
-            withAnimation(Motion.gentle) { model.columns = .detailOnly }
+            withAnimation(Motion.gentle) { window.columns = .detailOnly }
         }
     }
     #endif

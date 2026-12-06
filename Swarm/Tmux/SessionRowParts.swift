@@ -112,15 +112,19 @@ struct RowInteraction: ViewModifier {
     /// A tmux session's or a shell's id.
     let id: String
     @Environment(AppModel.self) private var model
+    @Environment(WindowState.self) private var window
 
     func body(content: Content) -> some View {
         #if os(macOS)
+        // ⌘-click opens the session in a window of its own.
         content
-            .onTapGesture { model.selectedID = id }
+            .onTapGesture {
+                if NSEvent.modifierFlags.contains(.command) { model.openInNewWindow(id) } else { window.selectedID = id }
+            }
         #else
         Button {
-            model.selectedID = id
-            withAnimation(Motion.gentle) { model.isSessionDrawerOpen = false }
+            window.selectedID = id
+            withAnimation(Motion.gentle) { window.isSessionDrawerOpen = false }
         } label: {
             content
         }

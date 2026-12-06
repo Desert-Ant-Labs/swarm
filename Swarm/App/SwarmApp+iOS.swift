@@ -6,8 +6,8 @@ struct SwarmApp: App {
     @UIApplicationDelegateAdaptor(PushDelegate.self) private var pushDelegate
 
     var body: some Scene {
-        WindowGroup {
-            RootView()
+        WindowGroup(id: MainWindow.id, for: String.self) { $session in
+            MainWindow(session: $session)
                 .environment(model)
                 .tint(Theme.accent)
                 .appAppearance()

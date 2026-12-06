@@ -9,6 +9,7 @@ struct WorkspaceView: View {
 
     let id: String
     @Environment(AppModel.self) private var model
+    @Environment(WindowState.self) private var window
     #if os(iOS)
     @State private var keyboardUp = false
     /// The toolbar is the Duo's vertical rail, detected as a trailing inset much larger than the leading one.
@@ -16,8 +17,6 @@ struct WorkspaceView: View {
     @State private var width: CGFloat = 1000
     #endif
     @Environment(\.listFillsWindow) private var listFillsWindow
-    @Environment(\.paneIsFocused) private var paneIsFocused
-    @Environment(\.inSplit) private var inSplit
     @State private var photos: [PhotosPickerItem] = []
     @State private var uploading = false
     @State private var newTerminalName: String?
@@ -61,7 +60,7 @@ struct WorkspaceView: View {
                 content(terminal)
             } else if identity == nil {
                 EmptyState("Session ended", symbol: "rectangle.dashed") {
-                    EmptyStateButton(title: "New Session", symbol: "plus") { model.showNewSession = true }
+                    EmptyStateButton(title: "New Session", symbol: "plus") { window.showNewSession = true }
                 }
                 .floatingChrome()
             } else {
@@ -103,13 +102,11 @@ struct WorkspaceView: View {
         .scrollEdgeEffectStyle(.soft, for: [.top, .bottom])
         #if os(iOS)
         .toolbarBackground(Theme.terminal, for: .navigationBar)
-        .toolbarBackgroundVisibility(mode == .terminal && !inSplit ? .visible : .hidden, for: .navigationBar)
+        .toolbarBackgroundVisibility(mode == .terminal ? .visible : .hidden, for: .navigationBar)
         #endif
         .toolbar {
-            if paneIsFocused {
-                WorkspaceToolbar(id: id, terminal: terminal, isToolbarCrowded: isToolbarCrowded, isMinimal: isToolbarMinimal, transcriptBlocked: transcriptBlocked,
-                                 photos: $photos, uploading: $uploading, newTerminalName: $newTerminalName)
-            }
+            WorkspaceToolbar(id: id, terminal: terminal, isToolbarCrowded: isToolbarCrowded, isMinimal: isToolbarMinimal, transcriptBlocked: transcriptBlocked,
+                             photos: $photos, uploading: $uploading, newTerminalName: $newTerminalName)
         }
         .newTerminalAlert(name: $newTerminalName, id: id, terminal: terminal)
         #if os(iOS)

@@ -5,6 +5,7 @@ import SwiftUI
 /// would paint the table's highlight behind the card with nothing to clear it.
 struct SessionRowsSection: View {
     @Environment(AppModel.self) private var model
+    @Environment(WindowState.self) private var window
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.defaultMinListRowHeight) private var minRowHeight
     /// The group whose header a dragged session is over.
@@ -50,7 +51,7 @@ struct SessionRowsSection: View {
     private func sessionRow(_ row: Sidebar.Row, shortcut: Int?) -> some View {
         let s = row.session
         let card = row.card
-        let selected = model.selectedID == s.id
+        let selected = window.selectedID == s.id
         return SessionRow(session: s, isOpen: model.terminals.existing(s.id) != nil,
                           isUnread: !selected && row.unread, isSelected: selected,
                           tag: row.tag, icon: row.icon, lastActive: row.lastActive, machineSymbol: row.machineSymbol,
@@ -83,6 +84,7 @@ struct SessionRowsSection: View {
 /// Shells outside tmux, above the tmux sessions since only this app has them.
 struct ShellRowsSection: View {
     @Environment(AppModel.self) private var model
+    @Environment(WindowState.self) private var window
     @Environment(\.colorScheme) private var colorScheme
     let selects: Bool
     let compact: Bool
@@ -94,7 +96,7 @@ struct ShellRowsSection: View {
                     ShellRow(shell: shell)
                         .fixedInk(colorScheme)
                         .sidebarRow(id: shell.id, selects: selects, compact: compact) {
-                            RowHighlight(selected: model.selectedID == shell.id, flat: false)
+                            RowHighlight(selected: window.selectedID == shell.id, flat: false)
                         }
                         .itemProvider { SessionDrag.provider(shell.id) }
                         .swipeActions(edge: .trailing) {
@@ -102,7 +104,7 @@ struct ShellRowsSection: View {
                                 .tint(Theme.destructive)
                         }
                         .contextMenu {
-                            OpenInSplitButtons(id: shell.id)
+                            OpenInNewWindowButton(id: shell.id)
                             Button("Close Shell", systemImage: "xmark", role: .destructive) { model.closeShell(shell.id) }
                                 .tint(Theme.destructive)
                         }
