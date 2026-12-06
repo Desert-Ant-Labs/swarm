@@ -125,6 +125,11 @@ final class StateLog {
         "group~|~\(key(id))~|~\(clean(group ?? ""))~|~\(Int(t))"
     }
 
+    /// Marked unread from `readTo` on, or nil once opened again.
+    nonisolated static func unreadLine(_ id: String, readTo: Double?, at t: Double) -> String {
+        "unread~|~\(key(id))~|~\(readTo.map { String(format: "%.3f", $0) } ?? "")~|~\(Int(t))"
+    }
+
     /// A name safe in a log line: no field separator, tabs or line breaks.
     nonisolated static func clean(_ name: String) -> String {
         name.replacingOccurrences(of: "~|~", with: " ")
@@ -150,6 +155,7 @@ final class StateLog {
         if m.tag.isSet { lines.append(tagLine(id, tag: m.tag.value, at: m.tag.at)) }
         if m.icon.isSet { lines.append(iconLine(id, icon: m.icon.value, at: m.icon.at)) }
         if m.group.isSet { lines.append(groupLine(id, group: m.group.value, at: m.group.at)) }
+        if m.unread.isSet { lines.append(unreadLine(id, readTo: m.unread.value, at: m.unread.at)) }
         return lines
     }
 
@@ -190,6 +196,9 @@ final class StateLog {
             case "group":
                 guard let stamped else { continue }
                 theirs.group = Stamped(f[3].isEmpty ? nil : f[3], at: stamped)
+            case "unread":
+                guard let stamped else { continue }
+                theirs.unread = Stamped(Double(f[3]), at: stamped)
             case "from":
                 guard let stamped else { continue }
                 shared.from[id] = Stamped("\(host)/\(f[3])", at: stamped)

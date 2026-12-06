@@ -12,7 +12,7 @@ struct ThreadRow: View {
         switch block.content {
         case .user(let text, let images):
             UserBubble(text: text, images: images, host: conversation.host, segments: conversation.segments)
-                .menu { MessageCopy.items(text) + [pinAction(text)] }
+                .menu { MessageCopy.items(text) + [pinAction(text)] + unreadAction }
         case .assistant(let text):
             AssistantText(text: text, conversation: conversation)
                 .menu {
@@ -21,7 +21,7 @@ struct ThreadRow: View {
                             conversation.replyWith = ReplyMaterial(kind: .quote(text))
                         },
                         pinAction(text),
-                    ]
+                    ] + unreadAction
                 }
         case .tools(let calls):
             let images = ThreadMedia.tools(calls, sent: sent)
@@ -46,6 +46,17 @@ struct ThreadRow: View {
             SummaryRow(text: text, title: "Report from an agent", symbol: "person.2")
                 .menu { MessageCopy.items(text) }
         }
+    }
+
+    /// Marks the session unread from this message on: it shows unread in the list, and opened
+    /// again, the unread line starts here.
+    private var unreadAction: [MenuAction] {
+        guard let date = block.date else { return [] }
+        let id = conversation.session.id
+        return [MenuAction("Mark as Unread", symbol: "envelope.badge") {
+            model.sessions.markUnread(id, from: date)
+            Haptics.selection()
+        }]
     }
 
     /// Pins or unpins the message, with where it came from.

@@ -368,6 +368,12 @@ final class SessionStore {
         refreshSidebar()
     }
 
+    /// Marks the session unread from a message on, so it shows unread until it's opened again,
+    /// with the unread line at that message. A second's grace less, the line's own.
+    func markUnread(_ id: String, from date: Date) {
+        marks.setUnread(date.timeIntervalSince1970 - 1.001, for: id)
+    }
+
     /// `opening`: the session just came into view, so what's unread now gets the unread line.
     func markSeen(_ id: String, opening: Bool = false) {
         guard let s = byID[id] else { return }

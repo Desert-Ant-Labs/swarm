@@ -127,6 +127,15 @@ final class SessionMarks {
         share(TmuxSession.host(ofID: id), StateLog.iconLine(id, icon: icon, at: now))
     }
 
+    /// Marks the session unread from a message on, `readTo` being the time just before it, and shows
+    /// the unread line there now; nil once it's opened again.
+    func setUnread(_ readTo: Double?, for id: String) {
+        let now = Date.now.timeIntervalSince1970
+        edit(id) { $0.unread = Stamped(readTo, at: now) }
+        if let readTo { readUpTo[id] = readTo }
+        share(TmuxSession.host(ofID: id), StateLog.unreadLine(id, readTo: readTo, at: now))
+    }
+
     func setGroup(_ group: String?, for id: String) {
         let name = group.map(StateLog.clean).flatMap { $0.isEmpty ? nil : $0 }
         guard self[id].group.value != name else { return }
@@ -150,7 +159,14 @@ final class SessionMarks {
         let t = s.activity.timeIntervalSince1970
         let screen = s.screenHash
         let before = self[id]
-        if opening, readUpTo[id] == nil, isUnread(s), let seen = before.seen { readUpTo[id] = seen }
+        // Marked unread: opened again, the line goes where it was marked, and the mark is done.
+        // Left or changed while still open, it stays unread.
+        if opening, let marked = before.unread.value {
+            readUpTo[id] = marked
+            setUnread(nil, for: id)
+        } else if opening, readUpTo[id] == nil, isUnread(s), let seen = before.seen {
+            readUpTo[id] = seen
+        }
         guard (before.seen ?? 0) < t || before.seenScreen != screen else { return }
         let seen = max(before.seen ?? 0, t)
         edit(id) {
@@ -216,6 +232,7 @@ final class SessionMarks {
         if m.tag.value != nil, earlier(m.tag) { setTag(nil, for: id) }
         if m.icon.value != nil, earlier(m.icon) { setIcon(nil, for: id) }
         if m.hidden.value, earlier(m.hidden) { setHidden(false, for: id) }
+        if m.unread.value != nil, earlier(m.unread) { setUnread(nil, for: id) }
     }
 
     /// Drops every mark of a session but its creation time, sharing the change so other devices
@@ -228,6 +245,7 @@ final class SessionMarks {
         if m.tag.value != nil { setTag(nil, for: id) }
         if m.icon.value != nil { setIcon(nil, for: id) }
         if m.hidden.value { setHidden(false, for: id) }
+        if m.unread.value != nil { setUnread(nil, for: id) }
         edit(id) {
             $0.seen = nil
             $0.seenScreen = nil
@@ -270,6 +288,7 @@ final class SessionMarks {
         if moved.hidden.isSet || moved.hidden.value { setHidden(moved.hidden.value, for: new) }
         if moved.tag.isSet || moved.tag.value != nil { setTag(moved.tag.value, for: new) }
         if moved.icon.isSet || moved.icon.value != nil { setIcon(moved.icon.value, for: new) }
+        if let readTo = moved.unread.value { setUnread(readTo, for: new) }
         if moved.group.isSet || moved.group.value != nil {
             // `setGroup` skips a group that's already set; the new id still needs its line.
             edit(new) { $0.group.at = now }

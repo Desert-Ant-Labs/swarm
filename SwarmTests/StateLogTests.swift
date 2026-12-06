@@ -75,6 +75,7 @@ struct StateLogTests {
         marks.tag = Stamped(.green, at: 6)
         marks.icon = Stamped("star", at: 7)
         marks.group = Stamped("Work Stuff", at: 8)
+        marks.unread = Stamped(90.5, at: 9)
         marks.born = 1
         let lines = StateLog.lines("mini/sock/web", marks)
         let back = StateLog.parse(Self.log(lines), host: "mini").sessions["mini/sock/web"]

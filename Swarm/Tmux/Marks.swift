@@ -31,6 +31,9 @@ struct Marks: Codable, Equatable, Sendable {
     var icon = Stamped<String?>(nil)
     /// The sidebar group the session is in, by name.
     var group = Stamped<String?>(nil)
+    /// Marked unread from a message on: where it was read up to then, as a transcript time. The
+    /// session stays unread until it's opened again, which shows the unread line from there.
+    var unread = Stamped<Double?>(nil)
 
     /// The tmux activity time when the session was last open, synced: the later one wins.
     var seen: Double?
@@ -59,6 +62,7 @@ struct Marks: Codable, Equatable, Sendable {
         #if DEBUG
         if DebugFlag.allUnread.isSet { return true }
         #endif
+        if unread.value != nil { return true }
         guard let t = seen, s.activity.timeIntervalSince1970 > t + 1 else { return false }
         guard let seenScreen else { return true }
         return s.screenHash != seenScreen
@@ -83,11 +87,12 @@ struct Marks: Codable, Equatable, Sendable {
         tag.adopt(other.tag, tiesWin: tiesWin)
         icon.adopt(other.icon, tiesWin: tiesWin)
         group.adopt(other.group, tiesWin: tiesWin)
+        unread.adopt(other.unread, tiesWin: tiesWin)
     }
 
     // Decoded field by field with defaults, so a field added later doesn't make every saved mark
     // unreadable, and one a newer build wrote doesn't either.
-    enum CodingKeys: String, CodingKey { case hidden, tag, icon, group, seen, seenScreen, screen, born }
+    enum CodingKeys: String, CodingKey { case hidden, tag, icon, group, unread, seen, seenScreen, screen, born }
 
     init() {}
 
@@ -97,6 +102,7 @@ struct Marks: Codable, Equatable, Sendable {
         tag = (try? c.decodeIfPresent(Stamped<SessionTag?>.self, forKey: .tag)) ?? Stamped(nil)
         icon = (try? c.decodeIfPresent(Stamped<String?>.self, forKey: .icon)) ?? Stamped(nil)
         group = (try? c.decodeIfPresent(Stamped<String?>.self, forKey: .group)) ?? Stamped(nil)
+        unread = (try? c.decodeIfPresent(Stamped<Double?>.self, forKey: .unread)) ?? Stamped(nil)
         seen = try? c.decodeIfPresent(Double.self, forKey: .seen)
         seenScreen = try? c.decodeIfPresent(String.self, forKey: .seenScreen)
         screen = try? c.decodeIfPresent(ScreenChange.self, forKey: .screen)
