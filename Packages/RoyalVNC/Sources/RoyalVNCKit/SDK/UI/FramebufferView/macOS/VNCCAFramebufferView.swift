@@ -45,6 +45,12 @@ public final class VNCCAFramebufferView: NSView, VNCFramebufferView {
 		}
 	}
 
+    /// Scales the screen up past one pixel per point to fill a larger view, not only down.
+    /// Swarm: added, off by default as upstream.
+    public var allowsUpscaling = false {
+        didSet { frameSizeDidChange(bounds.size) }
+    }
+
     @objc
 	public var scaleRatio: CGFloat {
 		let containerBounds = bounds
@@ -68,8 +74,8 @@ public final class VNCCAFramebufferView: NSView, VNCFramebufferView {
 			ratio = containerBounds.height / framebufferSize.height
 		}
 
-		// Only allow downscaling, no upscaling
-		guard ratio < 1 else { return 1 }
+		// Only allow downscaling, no upscaling, unless asked to
+		guard ratio < 1 || allowsUpscaling else { return 1 }
 
 		return ratio
 	}
@@ -814,7 +820,7 @@ private extension VNCCAFramebufferView {
             return
         }
 
-        if frameSizeExceedsFramebufferSize(bounds.size) {
+        if !allowsUpscaling, frameSizeExceedsFramebufferSize(bounds.size) {
             layer.contentsGravity = .center
         } else {
             layer.contentsGravity = .resizeAspect

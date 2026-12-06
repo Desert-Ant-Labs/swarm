@@ -22,11 +22,14 @@ struct ScreenCanvas: NSViewRepresentable {
         holder.clear()
     }
 
-    /// Holds the framebuffer view, recreated when the remote screen changes size.
+    /// Holds the framebuffer view, recreated when the remote screen changes size. Keeps its
+    /// window in the remote screen's shape, so the screen fills it at any size.
     final class Holder: NSView {
         private var generation = -1
         private var screen: VNCCAFramebufferView?
         private weak var session: ScreenSession?
+        /// The remote screen's size in pixels.
+        private var remote: CGSize = .zero
 
         func show(_ session: ScreenSession) {
             self.session = session
@@ -39,25 +42,61 @@ struct ScreenCanvas: NSViewRepresentable {
             let view = VNCCAFramebufferView(frame: bounds, framebuffer: framebuffer,
                                             connection: connection, connectionDelegate: delegate)
             view.autoresizingMask = [.width, .height]
+            view.allowsUpscaling = true
             addSubview(view)
             screen = view
             if window?.isKeyWindow == true { window?.makeFirstResponder(view) }
             hug(framebuffer.cgSize)
         }
 
-        /// Sizes the window to the remote screen's shape, as large as fits but never past one pixel per point.
+        /// Sizes the window to the remote screen's shape, as large as fits but never past one pixel
+        /// per point, then corrects it once the screen is laid out at its new size.
         private func hug(_ size: CGSize) {
             guard let window, let content = window.contentView, size.width > 0, size.height > 0 else { return }
-            let extra = CGSize(width: content.bounds.width - bounds.width, height: content.bounds.height - bounds.height)
+            remote = size
             let visible = (window.screen ?? NSScreen.main)?.visibleFrame ?? .zero
-            let titleBar = window.frame.height - content.bounds.height
-            let room = CGSize(width: visible.width * 0.92 - extra.width,
-                              height: visible.height * 0.92 - titleBar - extra.height)
+            let chrome = window.frame.height - content.bounds.height + max(content.bounds.height - bounds.height, 0)
+            let room = CGSize(width: visible.width * 0.92, height: visible.height * 0.92 - chrome)
             let scale = min(room.width / size.width, room.height / size.height, 1)
-            let picture = CGSize(width: (size.width * scale).rounded(), height: (size.height * scale).rounded())
-            window.setContentSize(CGSize(width: picture.width + extra.width, height: picture.height + extra.height))
-            if extra == .zero { window.contentAspectRatio = size }
+            window.setContentSize(CGSize(width: (size.width * scale).rounded(),
+                                         height: (size.height * scale).rounded() + max(content.bounds.height - bounds.height, 0)))
             window.center()
+            Task { @MainActor [weak self] in
+                // Twice: SwiftUI lays the toolbar and the screen out over a pass or two.
+                for _ in 0..<2 {
+                    try? await Task.sleep(for: .milliseconds(150))
+                    self?.snap()
+                }
+            }
+        }
+
+        /// Puts the window in the remote screen's shape, so the screen fills it with no bars: from
+        /// the size the screen is actually laid out at, after opening and after you resize. Keeps
+        /// the width, or narrows it where the height would run off the screen. Not after a zoom,
+        /// which fills the screen and must be able to go back: there the screen scales to fit inside.
+        @objc private func snap() {
+            guard let window, !window.styleMask.contains(.fullScreen), !window.inLiveResize,
+                  remote.width > 0, remote.height > 0, bounds.width > 0, bounds.height > 0 else { return }
+            let visible = (window.screen ?? NSScreen.main)?.visibleFrame ?? window.frame
+            var picture = CGSize(width: bounds.width, height: (bounds.width * remote.height / remote.width).rounded())
+            let room = visible.height - (window.frame.height - bounds.height)
+            if picture.height > room {
+                picture = CGSize(width: (room * remote.width / remote.height).rounded(), height: room)
+            }
+            let grow = CGSize(width: picture.width - bounds.width, height: picture.height - bounds.height)
+            var frame = window.frame
+            defer {
+                // Close to the shape while you drag, with the toolbar's fixed height; exact once you let go.
+                window.contentAspectRatio = window.contentRect(forFrameRect: frame).size
+            }
+            guard abs(grow.width) > 1 || abs(grow.height) > 1 else { return }
+            // Anchored at the top left, as a resize leaves it, and kept on the screen.
+            frame.size.width += grow.width
+            frame.size.height += grow.height
+            frame.origin.y -= grow.height
+            frame.origin.y = max(frame.minY, visible.minY)
+            frame.origin.x = min(max(frame.minX, visible.minX), visible.maxX - frame.width)
+            window.setFrame(frame, display: true, animate: false)
         }
 
         func clear() {
@@ -79,6 +118,8 @@ struct ScreenCanvas: NSViewRepresentable {
                                                    name: NSWindow.didBecomeKeyNotification, object: window)
             NotificationCenter.default.addObserver(self, selector: #selector(windowResignedKey),
                                                    name: NSWindow.didResignKeyNotification, object: window)
+            NotificationCenter.default.addObserver(self, selector: #selector(snap),
+                                                   name: NSWindow.didEndLiveResizeNotification, object: window)
         }
 
         @objc private func windowBecameKey() {
