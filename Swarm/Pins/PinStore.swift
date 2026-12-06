@@ -19,6 +19,22 @@ struct Pin: Identifiable, Equatable {
     /// The message as Markdown, which is what you edit.
     var body: String
 
+    /// The start of the message as one run of text, without code blocks or Markdown marks: what the
+    /// list shows, over a few lines.
+    var preview: String {
+        var inCode = false
+        var lines: [String] = []
+        for raw in body.split(whereSeparator: \.isNewline) {
+            let line = raw.trimmingCharacters(in: .whitespaces)
+            if line.hasPrefix("```") { inCode.toggle(); continue }
+            guard !inCode, !line.isEmpty else { continue }
+            lines.append(String(line.drop { "#>*-+ ".contains($0) }))
+            if lines.joined(separator: " ").count > 300 { break }
+        }
+        let plain = lines.joined(separator: " ").replacingOccurrences(of: "**", with: "").replacingOccurrences(of: "`", with: "")
+        return plain.isEmpty ? "Pinned message" : String(plain.prefix(300))
+    }
+
     /// The first heading or line, without its Markdown marks.
     var title: String {
         let line = body.split(whereSeparator: \.isNewline)

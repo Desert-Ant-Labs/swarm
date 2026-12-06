@@ -46,39 +46,73 @@ struct PinsPanel: View {
     @State private var path: [URL] = []
 
     var body: some View {
-        NavigationStack(path: $path) {
-            List {
-                ForEach(model.pins.pins) { pin in
-                    NavigationLink(value: pin.url) { PinRow(pin: pin) }
-                        .contextMenu {
-                            Button("Copy", systemImage: "doc.on.doc") { Pasteboard.string = pin.body }
-                            Button("Unpin", systemImage: "pin.slash", role: .destructive) { model.pins.unpin(pin) }
-                        }
-                }
-                .onDelete { offsets in
-                    offsets.map { model.pins.pins[$0] }.forEach(model.pins.unpin)
-                }
-            }
-            .scrollContentBackground(.hidden)
-            .overlay {
-                if model.pins.pins.isEmpty {
-                    EmptyState("No pins yet", symbol: "pin", message: "Pin a message from its menu to keep it here.")
-                }
-            }
-            .canvasBackground()
-            .paneBar(title: "Pinned", subtitle: count, isRoot: true, onClose: close) { EmptyView() }
-            .navigationDestination(for: URL.self) { url in
-                PinDetail(url: url, inPanel: true, onOpenSource: {})
-                    #if os(macOS)
+        Group {
+            #if os(macOS)
+            // Only the top page, as the files panel has: a stack in the inspector kept re-adding
+            // its items to the window toolbar until AppKit crashed.
+            if let url = path.last {
+                detail(url)
                     .environment(\.panelBack, { withAnimation(Motion.gentle) { path.removeAll() } })
-                    #endif
+            } else {
+                list
             }
-            .refreshable { model.pins.reload() }
-            .onAppear { model.pins.reload() }
+            #else
+            NavigationStack(path: $path) {
+                list.navigationDestination(for: URL.self) { detail($0) }
+            }
+            #endif
         }
+        .onAppear { model.pins.reload() }
         .onChange(of: model.pins.pins) { _, pins in
             path.removeAll { url in !pins.contains { $0.url == url } }
         }
+    }
+
+    private var list: some View {
+        List {
+            ForEach(model.pins.pins) { pin in
+                row(pin)
+                    .contextMenu {
+                        Button("Copy", systemImage: "doc.on.doc") { Pasteboard.string = pin.body }
+                        Button("Unpin", systemImage: "pin.slash", role: .destructive) { model.pins.unpin(pin) }
+                    }
+                    .listRowBackground(Color.clear)
+            }
+            .onDelete { offsets in
+                offsets.map { model.pins.pins[$0] }.forEach(model.pins.unpin)
+            }
+        }
+        // As the file browser: a plain list on the canvas, softened under the bar as it scrolls.
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+        #if os(macOS)
+        .scrollTopFade()
+        #else
+        .floatingChrome()
+        #endif
+        .overlay {
+            if model.pins.pins.isEmpty {
+                EmptyState("No pins yet", symbol: "pin", message: "Pin a message from its menu to keep it here.")
+            }
+        }
+        .canvasBackground()
+        .paneBar(title: "Pinned", subtitle: count, isRoot: true, onClose: close) { EmptyView() }
+        .refreshable { model.pins.reload() }
+    }
+
+    @ViewBuilder private func row(_ pin: Pin) -> some View {
+        #if os(macOS)
+        PinRow(pin: pin)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+            .onTapGesture { withAnimation(Motion.gentle) { path = [pin.url] } }
+        #else
+        NavigationLink(value: pin.url) { PinRow(pin: pin) }
+        #endif
+    }
+
+    private func detail(_ url: URL) -> some View {
+        PinDetail(url: url, inPanel: true, onOpenSource: {})
     }
 
     private var count: String {
@@ -95,7 +129,7 @@ private struct PinRow: View {
     let pin: Pin
     var body: some View {
         VStack(alignment: .leading, spacing: Space.xxs) {
-            Text(pin.title).font(.body.weight(.medium)).lineLimit(2)
+            Text(pin.preview).font(.subheadline.weight(.medium)).lineLimit(3)
             HStack(spacing: Space.xs) {
                 Text(pin.source.session)
                 Text(pin.pinned, format: .relative(presentation: .named))
@@ -145,6 +179,11 @@ private struct PinDetail: View {
                         .frame(maxWidth: .infinity)
                         .padding(Space.gutter)
                     }
+                    #if os(macOS)
+                    .scrollTopFade()
+                    #else
+                    .floatingChrome()
+                    #endif
                 }
             }
         }

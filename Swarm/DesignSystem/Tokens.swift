@@ -76,6 +76,9 @@ enum ColumnLayout {
     static let panelMinWidth: CGFloat = 320
     static let panelIdealWidth: CGFloat = 560
     static let panelMaxWidth: CGFloat = 1400
+    /// The pins panel holds short messages, so it goes narrower than the files.
+    static let pinsMinWidth: CGFloat = 240
+    static let pinsIdealWidth: CGFloat = 360
     /// A panel narrower than this was squeezed by the window, not set by the user, so the width isn't saved.
     static let panelSavedMinWidth = 330
     /// Narrower windows tuck the sidebar away while the files panel is open.

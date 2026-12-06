@@ -30,6 +30,8 @@ struct ResizablePanel<Content: View>: View {
     @Binding var width: CGFloat
     /// The widest it drags to.
     let limit: CGFloat
+    /// The narrowest.
+    var minimum: CGFloat = ColumnLayout.panelMinWidth
     @ViewBuilder let content: () -> Content
     /// The panel's width while its edge is dragged; the session keeps its width until release.
     @State private var dragWidth: CGFloat?
@@ -53,5 +55,5 @@ struct ResizablePanel<Content: View>: View {
             .background(Theme.canvas.ignoresSafeArea())
     }
 
-    private func clamped(_ w: CGFloat) -> CGFloat { min(max(w, ColumnLayout.panelMinWidth), limit) }
+    private func clamped(_ w: CGFloat) -> CGFloat { min(max(w, minimum), limit) }
 }

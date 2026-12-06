@@ -18,6 +18,8 @@ struct SplitRoot<Session: View, Panel: View>: View {
     @State private var closingPanel: String?
     /// The saved panel width, read only on open or session change so the column never chases its own size.
     @State private var panelOpenWidth: CGFloat = PanelWidth.saved(for: nil)
+    /// The pins panel's width, its own: narrowing the pins leaves the files as wide as they were.
+    @State private var pinsWidth: CGFloat = ColumnLayout.pinsIdealWidth
     /// Closes the panel briefly when switching sessions, since the column only takes its width as it opens.
     @State private var panelReopening = false
     /// The panel hid the sidebar to make room, so closing it brings it back.
@@ -58,14 +60,18 @@ struct SplitRoot<Session: View, Panel: View>: View {
         .toolbar(removing: .sidebarToggle)
         .overlay(alignment: .leading) { SidebarDragGuide(width: sidebarDragWidth) }
         .withPanelColumn(inspectorShown.wrappedValue ? openFiles : nil, selection: window.selectedID) { id in
-            ResizablePanel(width: $panelOpenWidth, limit: panelWidthLimit) { panel(id) }
+            if showsPins {
+                ResizablePanel(width: $pinsWidth, limit: panelWidthLimit, minimum: ColumnLayout.pinsMinWidth) { panel(id) }
+            } else {
+                ResizablePanel(width: $panelOpenWidth, limit: panelWidthLimit) { panel(id) }
+            }
         }
         #else
         .inspector(isPresented: inspectorShown) {
             if let id = openFiles ?? closingPanel {
                 panel(id)
-                    .frame(minWidth: ColumnLayout.panelMinWidth, idealWidth: ColumnLayout.panelIdealWidth, maxWidth: .infinity, maxHeight: .infinity)
-                    .inspectorColumnWidth(min: ColumnLayout.panelMinWidth, ideal: panelOpenWidth, max: ColumnLayout.panelMaxWidth)
+                    .frame(minWidth: panelMinWidth, idealWidth: ColumnLayout.panelIdealWidth, maxWidth: .infinity, maxHeight: .infinity)
+                    .inspectorColumnWidth(min: panelMinWidth, ideal: panelOpenWidth, max: ColumnLayout.panelMaxWidth)
                     .environment(\.panelShowsClose, false)
             }
         }
@@ -112,6 +118,13 @@ struct SplitRoot<Session: View, Panel: View>: View {
             if id == nil { withAnimation(Motion.quick) { window.columns = .all } }
         }
     }
+
+    /// The panel shows the pins, which go narrower than files.
+    private var showsPins: Bool {
+        (openFiles ?? closingPanel).map { model.pinsInPanel.contains($0) && model.screenInPanel[$0] == nil } ?? false
+    }
+
+    private var panelMinWidth: CGFloat { showsPins ? ColumnLayout.pinsMinWidth : ColumnLayout.panelMinWidth }
 
     /// The widest the panel drags to: the session keeps its least width beside it.
     private var panelWidthLimit: CGFloat {
