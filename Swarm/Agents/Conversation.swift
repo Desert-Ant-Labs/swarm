@@ -241,9 +241,12 @@ final class Conversation: ScreenShowing {
 
     private func show(_ read: ScreenState) {
         let state = read.shown(over: screen)
+        let signedIn = signIn != nil && state.signIn == nil
         set(\.working, state.working)
         set(\.prompt, state.prompt)
         set(\.signIn, state.signIn)
+        // A sign-in that ended may have changed the account, and with it the plan.
+        if signedIn { extras.signInEnded(conversationID: conversationID) }
         set(\.suggestion, state.suggestion)
         set(\.screenTail, state.tail)
         set(\.activeAgents, state.activeAgents)

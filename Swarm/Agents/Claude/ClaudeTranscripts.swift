@@ -219,6 +219,45 @@ struct ClaudeTranscripts: TranscriptSource {
         true
         """#
         let read = RemoteCommand(.script(script), timeout: 10, retry: .idempotent, parse: SlashCommand.parse)
-        return (try? await ConnectionPool.shared.run(read, on: host)) ?? []
+        return Self.withBuiltIns((try? await ConnectionPool.shared.run(read, on: host)) ?? [])
     }
+
+    /// Claude Code's own commands, then the host's: one of the host's with the same name
+    /// replaces the built-in, so commands.tsv can still reword one.
+    nonisolated static func withBuiltIns(_ found: [SlashCommand]) -> [SlashCommand] {
+        let names = Set(found.map(\.name))
+        return builtIns.filter { !names.contains($0.name) } + found
+    }
+
+    nonisolated static let builtIns: [SlashCommand] = [
+        ("add-dir", "Add a working directory"),
+        ("agents", "Manage subagents"),
+        ("clear", "Start a new conversation"),
+        ("compact", "Summarize the conversation to free up context"),
+        ("config", "Open settings"),
+        ("context", "Show what's using the context window"),
+        ("cost", "Show the cost and duration so far"),
+        ("doctor", "Check the Claude Code install"),
+        ("exit", "Quit Claude Code"),
+        ("export", "Export the conversation"),
+        ("help", "List commands"),
+        ("hooks", "Manage hooks"),
+        ("init", "Write a CLAUDE.md for this project"),
+        ("login", "Sign in to your Anthropic account"),
+        ("logout", "Sign out of your Anthropic account"),
+        ("mcp", "Manage MCP servers"),
+        ("memory", "Edit memory files"),
+        ("model", "Pick the model"),
+        ("permissions", "Manage tool permissions"),
+        ("plugin", "Manage plugins"),
+        ("pr-comments", "Read a pull request's comments"),
+        ("release-notes", "What's new in Claude Code"),
+        ("resume", "Resume an earlier conversation"),
+        ("review", "Review a pull request"),
+        ("rewind", "Go back to an earlier point"),
+        ("security-review", "Review pending changes for security"),
+        ("status", "Show version, model and account"),
+        ("todos", "Show the todo list"),
+        ("usage", "Show plan usage"),
+    ].map { SlashCommand(name: $0.0, detail: $0.1) }
 }

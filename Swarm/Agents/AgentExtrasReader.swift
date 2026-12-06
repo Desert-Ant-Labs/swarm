@@ -9,8 +9,8 @@ import Observation
 final class AgentExtrasReader {
     private enum Timing {
         static let usage: TimeInterval = 10
-        /// Often enough that a /login to another account shows within half a minute.
-        static let account: TimeInterval = 30
+        /// A sign-in seen on screen rereads at once (`signInEnded`); this catches one made elsewhere.
+        static let account: TimeInterval = 300
         static let commands: TimeInterval = 60
     }
 
@@ -52,6 +52,19 @@ final class AgentExtrasReader {
         if let account = await account, account != self.account { self.account = account }
         if let usage = await usage, usage != self.usage { self.usage = usage }
         await commands
+    }
+
+    /// After a sign-in: the account and usage again in a few seconds, once the agent has saved
+    /// the new login, and once more in case it was slow.
+    func signInEnded(conversationID: String?) {
+        Task {
+            for delay in [3, 10] {
+                try? await Task.sleep(for: .seconds(delay))
+                lastAccountRead = .distantPast
+                lastUsageRead = .distantPast
+                await readDue(conversationID: conversationID)
+            }
+        }
     }
 
     /// Rereads the slash commands at most once per `age` seconds, so new skills on the host show up.

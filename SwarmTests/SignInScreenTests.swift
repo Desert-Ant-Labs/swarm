@@ -1,0 +1,35 @@
+import Foundation
+import Testing
+@testable import Swarm
+
+/// Claude Code's /login screen at 100 columns, as tmux shows it: the link broken over five lines.
+struct SignInScreenTests {
+    static let url = "https://claude.com/cai/oauth/authorize?code=true&client_id=9d1c250a-e61b-44d9-88ed-5944d1962f5e&response_type=code"
+        + "&redirect_uri=https%3A%2F%2Fplatform.claude.com%2Foauth%2Fcode%2Fcallback&scope=org%3Acreate_api_key+user%3Aprofile"
+        + "+user%3Ainference+user%3Asessions%3Aclaude_code+user%3Amcp_servers+user%3Afile_upload&code_challenge=abcdefghijklmnop"
+        + "qrstuvwxyz0123456789ABCDEFG&code_challenge_method=S256&state=STATE0123456789"
+
+    static var screen: [String] {
+        var rows = [String(repeating: "▔", count: 100), "   Login", "   Browser didn't open? Use the url below to sign in (c to copy)"]
+        var rest = Substring(url)
+        while !rest.isEmpty {
+            rows.append(String(rest.prefix(100)))
+            rest = rest.dropFirst(100)
+        }
+        return rows + ["   Paste code here if prompted >", "   Esc to cancel"]
+    }
+
+    @Test func claudesWrappedLinkComesBackWhole() throws {
+        #expect(Self.screen.count > 6)
+        let signIn = try #require(ClaudeScreen.signIn(in: Self.screen))
+        #expect(signIn.url?.absoluteString == Self.url)
+        #expect(signIn.asksForCode)
+    }
+
+    @Test func aShortLinkKeepsTheCodeBelowItApart() {
+        let lines = [String(repeating: "─", count: 80), "  Enter this one-time code", "  https://auth.openai.com/codex/device", "  ABCD-EFGHI"]
+        let signIn = ScreenText.signIn(in: lines, marker: "Enter this one-time code", message: "Sign in to Codex")
+        #expect(signIn?.url?.absoluteString == "https://auth.openai.com/codex/device")
+        #expect(signIn?.code == "ABCD-EFGHI")
+    }
+}

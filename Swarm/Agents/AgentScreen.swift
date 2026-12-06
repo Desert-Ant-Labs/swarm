@@ -215,17 +215,31 @@ enum ScreenText {
     }
 
     /// A sign-in flow in the screen's last lines, once `marker` starts or ends a line:
-    /// a bare URL line, a bare one-time code line, and whether `pastePrompt` shows.
+    /// a bare URL, a bare one-time code line, and whether `pastePrompt` shows.
     static func signIn(in lines: [String], marker: String, pastePrompt: String? = nil, message: String) -> AgentSignIn? {
         let recent = lines.suffix(30).map { $0.trimmingCharacters(in: .whitespaces) }
         guard recent.contains(where: { $0.hasPrefix(marker) || $0.hasSuffix(marker) }) else { return nil }
         let asks = pastePrompt.map { p in recent.contains { $0.hasPrefix(p) } } ?? false
-        let url = recent.lazy.compactMap { l -> URL? in
-            guard l.hasPrefix("https://"), !l.contains(" ") else { return nil }
-            return URL(string: l)
-        }.first
         let code = recent.first { $0.wholeMatch(of: #/[A-Z0-9]{4}-[A-Z0-9]{4,5}/#) != nil }
-        return AgentSignIn(message: message, url: url, code: code, asksForCode: asks)
+        return AgentSignIn(message: message, url: wrappedURL(in: lines.suffix(30).map { $0 }), code: code, asksForCode: asks)
+    }
+
+    /// A URL on a line of its own, put back together when it's longer than the screen is wide:
+    /// Claude Code breaks its sign-in link over several lines. A line goes on into the next only
+    /// when it fills the width, so a short URL keeps the line after it, such as a code, apart.
+    static func wrappedURL(in lines: [String]) -> URL? {
+        let rows = lines.map { $0.replacingOccurrences(of: #"\s+$"#, with: "", options: .regularExpression) }
+        let width = rows.map(\.count).max() ?? 0
+        guard let start = rows.firstIndex(where: { $0.trimmingCharacters(in: .whitespaces).hasPrefix("https://") }) else { return nil }
+        var text = rows[start].trimmingCharacters(in: .whitespaces)
+        guard !text.contains(" ") else { return nil }
+        var last = rows[start]
+        for row in rows[(start + 1)...] {
+            guard last.count >= width, !row.isEmpty, !row.contains(" "), !row.hasPrefix("https://") else { break }
+            text += row
+            last = row
+        }
+        return URL(string: text)
     }
 
     /// The text without styling codes or link markers (OSC 8, which wraps a link's label).
