@@ -9,9 +9,9 @@ import Observation
 final class AgentExtrasReader {
     private enum Timing {
         static let usage: TimeInterval = 10
-        /// A sign-in seen on screen rereads at once (`signInEnded`); this catches one made elsewhere,
-        /// such as switching accounts with /login, which may not show the sign-in screen.
-        static let account: TimeInterval = 30
+        /// Rarely: it's reread as the usage detail opens (`refresh`) and after a sign-in seen on
+        /// screen (`signInEnded`). This catches a switch made elsewhere, for the ring's limits.
+        static let account: TimeInterval = 300
         static let commands: TimeInterval = 60
     }
 
@@ -54,6 +54,13 @@ final class AgentExtrasReader {
         if let account = await account { HostAccounts.shared.set(account, for: accountKey) }
         if let usage = await usage, usage != self.usage { self.usage = usage }
         await commands
+    }
+
+    /// The account and usage now, as you open their detail.
+    func refresh(conversationID: String?) {
+        HostAccounts.shared.expire(accountKey)
+        lastUsageRead = .distantPast
+        Task { await readDue(conversationID: conversationID) }
     }
 
     /// After a sign-in: the account and usage again in a few seconds, once the agent has saved

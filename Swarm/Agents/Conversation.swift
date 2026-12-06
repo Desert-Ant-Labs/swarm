@@ -260,6 +260,7 @@ final class Conversation: ScreenShowing {
 
     /// Rereads slash commands at most once a minute, so new skills on the host show up.
     func refreshCommands() { Task { await extras.readCommands() } }
+    func refreshUsage() { extras.refresh(conversationID: conversationID) }
 
     /// Writes only a changed value. Every write redraws the views that read the property, even
     /// of the same value.

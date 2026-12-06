@@ -7,6 +7,8 @@ struct UsageLine: View {
     var account: AgentAccount? = nil
     /// The agent's words for billing an API key, shown while `usage` says it does.
     var apiKeyNote: APIKeyNote? = nil
+    /// Opening the detail: reads the account and usage again, so they're current as you look.
+    var onOpen: () -> Void = {}
     @State private var showing = false
     /// On the Mac, the pointer over the ring: its percentage shows beside it.
     @State private var hovering = false
@@ -26,7 +28,7 @@ struct UsageLine: View {
                     .help(apiKeyNote.help)
                     .accessibilityLabel(apiKeyNote.accessibilityLabel)
             }
-            Button { showing = true } label: {
+            Button { showing = true; onOpen() } label: {
                 HStack(spacing: Space.xs) {
                     if hovering {
                         Text("\(shown.percent)%")
