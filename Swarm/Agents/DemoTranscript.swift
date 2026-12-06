@@ -61,9 +61,10 @@ extension Conversation {
 
     /// Plays out a send as a live session shows it, for checking how the thread moves: the
     /// message pending, then the transcript bringing it, a tool and its result, and the reply.
-    func demoSend(_ text: String) async {
+    /// With `sent` false, the messages arrive as from someone else, nothing pending.
+    func demoSend(_ text: String, sent: Bool = true) async {
         let lines = DemoTranscript.lines(answering: text, n: items.count)
-        showPending(text)
+        if sent { showPending(text) }
         // The agent starts on it before the transcript has it, as Claude does.
         try? await Task.sleep(for: .seconds(0.5))
         assume { $0.working = true }

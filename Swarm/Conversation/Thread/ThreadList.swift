@@ -106,7 +106,9 @@ struct ThreadList: View {
         }
         .simultaneousGesture(TapGesture().onEnded { Keyboard.dismiss() })
         #endif
-        .defaultScrollAnchor(.bottom, for: .sizeChanges)
+        // Following the end only while you're at it: scrolled up, new messages grow the thread
+        // below what you're reading instead of pushing it up.
+        .defaultScrollAnchor(scroll.atBottom ? .bottom : .top, for: .sizeChanges)
         .onScrollGeometryChange(for: Bool.self) { geo in
             geo.visibleRect.maxY >= geo.contentSize.height - 80
         } action: { _, isAtBottom in
@@ -118,10 +120,12 @@ struct ThreadList: View {
             Task { @MainActor in
                 try? await Task.sleep(for: .milliseconds(400))
                 scroll.animateArrivals = true
-                #if DEBUG && targetEnvironment(simulator)
-                await debugScroll()
-                #endif
             }
+        }
+        .onChange(of: blocks.count) { old, new in
+            // Scrolled up, the oldest shown message stays laid out as new ones come, so the
+            // messages above you don't shift.
+            if !scroll.atBottom, new > old, old > 0 { scroll.shownBlocks += new - old }
         }
         .onChange(of: conversation.pending.count) { old, new in
             guard new > old else { return }
@@ -134,6 +138,9 @@ struct ThreadList: View {
         }
         .onChange(of: conversation.blocksVersion) { if find.shown { find.refresh(in: conversation.blocks) } }
         .task(id: model.jumps[conversation.session.id]) { await jumpToTapped() }
+        #if DEBUG && targetEnvironment(simulator)
+        .task { await debugScroll() }
+        #endif
         .scrollDismissesKeyboard(.interactively)
         .floatingChrome()
         #if os(macOS)
