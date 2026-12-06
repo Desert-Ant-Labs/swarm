@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// The session rows and group headers, in the user's order, draggable to reorder and regroup.
+/// The session rows and group headers, in the user's order, draggable to reorder and regroup,
+/// with this app's shells outside tmux placed among them, draggable the same way.
 /// Where the app keeps the selection itself, rows can't be selected by the list, since a click
 /// would paint the table's highlight behind the card with nothing to clear it.
 struct SessionRowsSection: View {
@@ -19,15 +20,18 @@ struct SessionRowsSection: View {
     var body: some View {
         Section {
             let items = sidebar.items
-            ForEach(items) { item in
-                switch item {
-                case .session(let s, _):
+            let collapsed = model.sessions.collapsedGroups
+            let list = SidebarEntries(items: items, shells: model.shells, collapsed: collapsed)
+            ForEach(list.entries) { entry in
+                switch entry {
+                case .shell(let shell):
+                    shellRow(shell, card: list.cards[shell.id])
+                case .item(.session(let s, _)):
                     if let row = sidebar.rows[s.id] {
-                        sessionRow(row, shortcut: sidebar.shortcuts[s.id])
+                        sessionRow(row, card: list.cards[s.id], shortcut: sidebar.shortcuts[s.id])
                     }
-                case .group(let name, let members):
-                    let collapsed = model.sessions.collapsedGroups.contains(name)
-                    SessionGroupRow(name: name, members: members, collapsed: collapsed, minHeight: minRowHeight,
+                case .item(.group(let name, let members)):
+                    SessionGroupRow(name: name, members: members, collapsed: collapsed.contains(name), minHeight: minRowHeight,
                                     dropTarget: $dropTarget)
                         .selectionDisabled()
                         .listRowBackground(GroupHeaderCard(name: name, targeted: dropTarget == name))
@@ -43,14 +47,72 @@ struct SessionRowsSection: View {
             }
             .onMove { source, destination in
                 guard let from = source.first else { return }
-                withAnimation(Motion.gentle) { model.sessions.drop(items, from: from, to: destination) }
+                withAnimation(Motion.gentle) { move(from: from, to: destination, in: list, items: items, collapsed: collapsed) }
             }
         }
     }
 
-    private func sessionRow(_ row: Sidebar.Row, shortcut: Int?) -> some View {
+    /// A shell dropped takes its place under the row above it, in that row's group. A session
+    /// or group moves in the store's order; a shell that sat under a moving session stays put,
+    /// under the row that was above the session.
+    private func move(from: Int, to destination: Int, in list: SidebarEntries, items: [SidebarItem], collapsed: Set<String>) {
+        let entries = list.entries
+        guard entries.indices.contains(from) else { return }
+        let moving = entries[from]
+        if case .shell(let shell) = moving {
+            let others = entries.enumerated().filter { $0.offset != from }.map(\.element)
+            let at = destination > from ? destination - 1 : destination
+            let above = at > 0 ? others[at - 1] : nil
+            let group: String? = switch above {
+            case .item(.group(let name, _))? where !collapsed.contains(name): name
+            case .item(.session(_, let g))?: g
+            case .shell(let s)?: list.groups[s.id]
+            default: nil
+            }
+            model.updateShell(shell.id) { $0.place = AppShell.Place(after: above?.id, group: group) }
+            return
+        }
+        if case .item(.session) = moving {
+            let above = from > 0 ? entries[from - 1].id : nil
+            for case .shell(let s) in entries where s.place?.after == moving.id {
+                model.updateShell(s.id) { $0.place?.after = above }
+            }
+        }
+        let isItem: (SidebarEntry) -> Bool = { if case .item = $0 { true } else { false } }
+        let itemFrom = entries[..<from].filter(isItem).count
+        let itemTo = entries[..<min(destination, entries.count)].filter(isItem).count
+        model.sessions.drop(items, from: itemFrom, to: itemTo)
+    }
+
+    private func shellRow(_ shell: AppShell, card: GroupCardSlice.Piece?) -> some View {
+        let selected = window.selectedID == shell.id
+        return ShellRow(shell: shell, editTag: { dialogs.choosingShellIcon = shell })
+            .padding(.bottom, card == .bottom ? Space.xs : 0)
+            .fixedInk(colorScheme)
+            .sidebarRow(id: shell.id, selects: selects, compact: compact) {
+                ZStack {
+                    if let card { GroupCardSlice(piece: card) }
+                    RowHighlight(selected: selected, flat: card != nil)
+                        .padding(.horizontal, card == nil ? 0 : Space.s)
+                        .padding(.bottom, card == .bottom ? Space.xs : 0)
+                }
+            }
+            .itemProvider { SessionDrag.provider(shell.id) }
+            .swipeActions(edge: .trailing) {
+                Button(role: .destructive) { model.closeShell(shell.id) } label: { Label("Close", systemImage: "xmark") }
+                    .tint(Theme.destructive)
+            }
+            .contextMenu {
+                OpenInNewWindowButton(id: shell.id)
+                Button("Tag…", systemImage: shell.icon ?? "tag") { dialogs.choosingShellIcon = shell }
+                Divider()
+                Button("Close Shell", systemImage: "xmark", role: .destructive) { model.closeShell(shell.id) }
+                    .tint(Theme.destructive)
+            }
+    }
+
+    private func sessionRow(_ row: Sidebar.Row, card: GroupCardSlice.Piece?, shortcut: Int?) -> some View {
         let s = row.session
-        let card = row.card
         let selected = window.selectedID == s.id
         return SessionRow(session: s, isOpen: model.terminals.existing(s.id) != nil,
                           isUnread: !selected && row.unread, isSelected: selected,
@@ -78,38 +140,5 @@ struct SessionRowsSection: View {
                     .tint(Theme.neutral)
             }
             .contextMenu { SessionRowMenu(row: row, groupNames: sidebar.groupNames, dialogs: dialogs) }
-    }
-}
-
-/// Shells outside tmux, above the tmux sessions since only this app has them.
-struct ShellRowsSection: View {
-    @Environment(AppModel.self) private var model
-    @Environment(WindowState.self) private var window
-    @Environment(\.colorScheme) private var colorScheme
-    let selects: Bool
-    let compact: Bool
-
-    var body: some View {
-        if !model.shells.isEmpty {
-            Section {
-                ForEach(model.shells) { shell in
-                    ShellRow(shell: shell)
-                        .fixedInk(colorScheme)
-                        .sidebarRow(id: shell.id, selects: selects, compact: compact) {
-                            RowHighlight(selected: window.selectedID == shell.id, flat: false)
-                        }
-                        .itemProvider { SessionDrag.provider(shell.id) }
-                        .swipeActions(edge: .trailing) {
-                            Button(role: .destructive) { model.closeShell(shell.id) } label: { Label("Close", systemImage: "xmark") }
-                                .tint(Theme.destructive)
-                        }
-                        .contextMenu {
-                            OpenInNewWindowButton(id: shell.id)
-                            Button("Close Shell", systemImage: "xmark", role: .destructive) { model.closeShell(shell.id) }
-                                .tint(Theme.destructive)
-                        }
-                }
-            }
-        }
     }
 }

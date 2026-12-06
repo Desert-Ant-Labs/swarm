@@ -9,6 +9,7 @@ final class SessionListDialogs {
     var renaming: TmuxSession?
     var newName = ""
     var choosingIcon: TmuxSession?
+    var choosingShellIcon: AppShell?
     var confirmKill: TmuxSession?
     /// The session a new group starts with, and the group being renamed.
     var groupingSession: TmuxSession?
@@ -57,6 +58,13 @@ private struct SessionListDialogsModifier: ViewModifier {
                 SessionIconPicker(name: s.name, current: model.sessions.icons[s.id], tag: model.sessions.tags[s.id],
                                   onTag: { tag in withAnimation(Motion.gentle) { model.sessions.setTag(tag, for: s.id) } }) { icon in
                     withAnimation(Motion.gentle) { model.sessions.setIcon(icon, for: s.id) }
+                }
+                .leadingSheet()
+            }
+            .sheet(item: $dialogs.choosingShellIcon) { s in
+                SessionIconPicker(name: s.name, current: model.shell(id: s.id)?.icon, tag: model.shell(id: s.id)?.tag,
+                                  onTag: { tag in withAnimation(Motion.gentle) { model.updateShell(s.id) { $0.tag = tag } } }) { icon in
+                    withAnimation(Motion.gentle) { model.updateShell(s.id) { $0.icon = icon } }
                 }
                 .leadingSheet()
             }

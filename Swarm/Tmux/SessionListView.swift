@@ -19,7 +19,6 @@ struct SessionListView: View {
             List(selection: listSelection) {
                 keyPrompt(sidebar)
                 pinnedButton
-                ShellRowsSection(selects: listSelects, compact: compact)
                 SessionRowsSection(sidebar: sidebar, dialogs: dialogs, selects: listSelects, compact: compact)
                 hiddenToggle(sidebar.hiddenCount)
             }

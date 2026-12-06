@@ -326,6 +326,12 @@ final class AppModel {
     }
 
     /// Ends the shell: its terminal closes, and with it the SSH channel and the shell.
+    /// Changes a shell's tag, icon or place.
+    func updateShell(_ id: String, _ change: (inout AppShell) -> Void) {
+        guard let i = shells.firstIndex(where: { $0.id == id }) else { return }
+        change(&shells[i])
+    }
+
     func closeShell(_ id: String) {
         terminals.close(id)
         discardState(for: id)
