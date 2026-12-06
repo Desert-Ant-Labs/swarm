@@ -109,6 +109,7 @@ struct WorkspaceView: View {
                              photos: $photos, uploading: $uploading, newTerminalName: $newTerminalName)
         }
         .newTerminalAlert(name: $newTerminalName, id: id, terminal: terminal)
+        .background { ScreenShortcut(id: id, host: terminal.host) }
         #if os(iOS)
         .onGeometryChange(for: Bool.self) { $0.safeAreaInsets.trailing - $0.safeAreaInsets.leading > 40 } action: { onRail = $0 }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }

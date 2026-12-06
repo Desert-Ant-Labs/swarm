@@ -18,7 +18,6 @@ struct SessionListView: View {
         ScrollViewReader { proxy in
             List(selection: listSelection) {
                 keyPrompt(sidebar)
-                pinnedButton
                 SessionRowsSection(sidebar: sidebar, dialogs: dialogs, selects: listSelects, compact: compact)
                 hiddenToggle(sidebar.hiddenCount)
             }
@@ -89,17 +88,6 @@ struct SessionListView: View {
             }
             .padding(.bottom, Space.m)
             .transition(.move(edge: .bottom).combined(with: .opacity))
-        }
-    }
-
-    @ViewBuilder private var pinnedButton: some View {
-        if !model.pins.pins.isEmpty {
-            Button { model.showPinned = true } label: {
-                Label("Pinned", systemImage: "pin")
-            }
-            .foregroundStyle(.primary)
-            .listRowBackground(Color.clear)
-            .selectionDisabled()
         }
     }
 

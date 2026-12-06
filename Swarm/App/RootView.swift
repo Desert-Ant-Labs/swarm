@@ -111,6 +111,8 @@ struct RootView: View {
                            model.screenHost = host
                            model.screenInPanel[id] = nil
                        })
+        } else if model.pinsInPanel.contains(id) {
+            PinsPanel(id: id)
         } else {
             FileInspector(id: id)
         }
@@ -135,6 +137,7 @@ struct RootView: View {
     static func closePanel(_ id: String, in model: AppModel) {
         model.files.closeFilesPanel(for: id)
         model.screenInPanel[id] = nil
+        model.pinsInPanel.remove(id)
     }
 
     private var sessionStack: some View {

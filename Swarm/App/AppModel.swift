@@ -353,6 +353,7 @@ final class AppModel {
         files.discardState(for: id)
         chosenModes[id] = nil
         screenInPanel[id] = nil
+        pinsInPanel.remove(id)
     }
 
     func rename(_ s: TmuxSession, to name: String) {
@@ -392,9 +393,12 @@ final class AppModel {
     /// Sessions whose side panel shows their host's screen.
     var screenInPanel: [String: Host] = [:]
 
-    /// The session when its side panel shows files or a screen.
+    /// Sessions whose side panel shows the pinned messages, over their files.
+    var pinsInPanel: Set<String> = []
+
+    /// The session when its side panel shows files, pins or a screen.
     func sessionWithPanel(_ id: String?) -> String? {
-        id.flatMap { files.isOpen($0) || screenInPanel[$0] != nil ? $0 : nil }
+        id.flatMap { files.isOpen($0) || screenInPanel[$0] != nil || pinsInPanel.contains($0) ? $0 : nil }
     }
 
     let screens = ScreenRegistry()

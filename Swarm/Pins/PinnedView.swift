@@ -38,6 +38,59 @@ struct PinnedView: View {
     }
 }
 
+/// The pins in a session's side panel, beside the conversation: the list, and a pin opened over it.
+/// The panel's own bar, as the files have, since the Mac's inspector has no system Back.
+struct PinsPanel: View {
+    let id: String
+    @Environment(AppModel.self) private var model
+    @State private var path: [URL] = []
+
+    var body: some View {
+        NavigationStack(path: $path) {
+            List {
+                ForEach(model.pins.pins) { pin in
+                    NavigationLink(value: pin.url) { PinRow(pin: pin) }
+                        .contextMenu {
+                            Button("Copy", systemImage: "doc.on.doc") { Pasteboard.string = pin.body }
+                            Button("Unpin", systemImage: "pin.slash", role: .destructive) { model.pins.unpin(pin) }
+                        }
+                }
+                .onDelete { offsets in
+                    offsets.map { model.pins.pins[$0] }.forEach(model.pins.unpin)
+                }
+            }
+            .scrollContentBackground(.hidden)
+            .overlay {
+                if model.pins.pins.isEmpty {
+                    EmptyState("No pins yet", symbol: "pin", message: "Pin a message from its menu to keep it here.")
+                }
+            }
+            .canvasBackground()
+            .paneBar(title: "Pinned", subtitle: count, isRoot: true, onClose: close) { EmptyView() }
+            .navigationDestination(for: URL.self) { url in
+                PinDetail(url: url, inPanel: true, onOpenSource: {})
+                    #if os(macOS)
+                    .environment(\.panelBack, { withAnimation(Motion.gentle) { path.removeAll() } })
+                    #endif
+            }
+            .refreshable { model.pins.reload() }
+            .onAppear { model.pins.reload() }
+        }
+        .onChange(of: model.pins.pins) { _, pins in
+            path.removeAll { url in !pins.contains { $0.url == url } }
+        }
+    }
+
+    private var count: String {
+        let n = model.pins.pins.count
+        return n == 0 ? "" : n == 1 ? "1 message" : "\(n) messages"
+    }
+
+    private func close() {
+        withAnimation(Motion.gentle) { _ = model.pinsInPanel.remove(id) }
+    }
+}
+
 private struct PinRow: View {
     let pin: Pin
     var body: some View {
@@ -57,6 +110,8 @@ private struct PinRow: View {
 /// One pin: the message rendered, or its Markdown to edit.
 private struct PinDetail: View {
     let url: URL
+    /// In a session's side panel: the panel's bar in place of the window's toolbar.
+    var inPanel = false
     var onOpenSource: () -> Void
     @Environment(AppModel.self) private var model
     @State private var editing = false
@@ -94,44 +149,35 @@ private struct PinDetail: View {
             }
         }
         .canvasBackground()
-        .navigationTitle(editing ? "Edit" : "")
-        #if os(iOS)
-        .navigationBarTitleDisplayMode(.inline)
-        #endif
-        .toolbar {
-            if editing {
-                ToolbarItem(placement: .confirmationAction) {
-                    ConfirmButton("Done") { finishEditing() }
-                }
-            } else if let pin {
-                ToolbarItem(placement: .primaryAction) {
-                    ShareLink(item: pin.url) { Image(systemName: "square.and.arrow.up") }
-                        .accessibilityLabel("Share")
-                }
-                ToolbarItem(placement: .primaryAction) {
-                    Menu {
-                        Button("Edit", systemImage: "pencil") {
-                            text = pin.body
-                            editing = true
-                        }
-                        if let session {
-                            Button("Open Session", systemImage: "arrow.uturn.backward") {
-                                model.selectedID = session.id
-                                onOpenSource()
-                            }
-                        }
-                        Button("Copy", systemImage: "doc.on.doc") { Pasteboard.string = pin.body }
-                        Divider()
-                        Button("Unpin", systemImage: "pin.slash", role: .destructive) { model.pins.unpin(pin) }
-                    } label: {
-                        Image(systemName: "ellipsis")
-                    }
-                    .menuIndicator(.hidden)
-                    .accessibilityLabel("More")
-                }
-            }
-        }
+        .modifier(PinChrome(inPanel: inPanel, editing: editing, pin: pin, actions: { actions }, done: finishEditing))
         .onDisappear { if editing { finishEditing() } }
+    }
+
+    /// Edit, back to the message in its conversation, copy, share and unpin.
+    @ViewBuilder private var actions: some View {
+        if let pin {
+            ShareLink(item: pin.url) { Image(systemName: "square.and.arrow.up") }
+                .accessibilityLabel("Share")
+            Menu {
+                Button("Edit", systemImage: "pencil") {
+                    text = pin.body
+                    editing = true
+                }
+                if let session {
+                    Button("Show in Conversation", systemImage: "arrow.uturn.backward") {
+                        model.show(session.id, at: pin.source.message)
+                        onOpenSource()
+                    }
+                }
+                Button("Copy", systemImage: "doc.on.doc") { Pasteboard.string = pin.body }
+                Divider()
+                Button("Unpin", systemImage: "pin.slash", role: .destructive) { model.pins.unpin(pin) }
+            } label: {
+                Image(systemName: "ellipsis")
+            }
+            .menuIndicator(.hidden)
+            .accessibilityLabel("More")
+        }
     }
 
     private func source(_ pin: Pin) -> some View {
@@ -151,5 +197,43 @@ private struct PinDetail: View {
         guard var pin, text != pin.body else { return }
         pin.body = text
         model.pins.save(pin)
+    }
+}
+
+/// A pin's bar: the window's toolbar in the Pinned window or sheet, the panel's bar beside a session.
+private struct PinChrome<Actions: View>: ViewModifier {
+    let inPanel: Bool
+    let editing: Bool
+    let pin: Pin?
+    @ViewBuilder let actions: () -> Actions
+    let done: () -> Void
+
+    func body(content: Content) -> some View {
+        if inPanel {
+            // The message shows its own source and date under the bar, so the bar only says where you are.
+            content.paneBar(title: editing ? "Edit" : "Pinned", subtitle: editing ? "" : pin?.source.session ?? "",
+                            isRoot: false, onClose: {}) {
+                if editing {
+                    ConfirmButton("Done", action: done)
+                } else {
+                    actions()
+                }
+            }
+        } else {
+            content
+                .navigationTitle(editing ? "Edit" : "")
+                #if os(iOS)
+                .navigationBarTitleDisplayMode(.inline)
+                #endif
+                .toolbar {
+                    if editing {
+                        ToolbarItem(placement: .confirmationAction) {
+                            ConfirmButton("Done", action: done)
+                        }
+                    } else if pin != nil {
+                        ToolbarItemGroup(placement: .primaryAction) { actions() }
+                    }
+                }
+        }
     }
 }

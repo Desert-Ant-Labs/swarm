@@ -1,7 +1,7 @@
 import SwiftUI
 import PhotosUI
 
-/// A session's toolbar: the list toggle, the conversation or terminal switch, Files, Screen and the ••• menu.
+/// A session's toolbar: the list toggle, the conversation or terminal switch, Files, Pinned and the ••• menu.
 struct WorkspaceToolbar: ToolbarContent {
     typealias Mode = AppModel.WorkspaceMode
 
@@ -29,6 +29,9 @@ struct WorkspaceToolbar: ToolbarContent {
     private var panelOpen: Bool {
         model.files.isOpen(id)
     }
+    private var pinsOpen: Bool { model.pinsInPanel.contains(id) }
+    /// The files show in the panel: open, and not under the pins or the screen.
+    private var filesShown: Bool { panelOpen && !pinsOpen && model.screenInPanel[id] == nil }
 
     var body: some ToolbarContent {
         #if os(iOS)
@@ -72,10 +75,10 @@ struct WorkspaceToolbar: ToolbarContent {
             .toolbarPriority(high: true)
         }
 
-        if !isToolbarCrowded || panelOpen {
+        if !isToolbarCrowded || filesShown {
             ToolbarItem(placement: .primaryAction) {
                 Button { Keyboard.dismiss(); toggleFiles(terminal) } label: {
-                    Image(systemName: panelOpen ? "folder.fill" : "folder")
+                    Image(systemName: filesShown ? "folder.fill" : "folder")
                         .contentTransition(.symbolEffect(.replace))
                 }
                 .keyboardShortcut("o", modifiers: .command)
@@ -84,14 +87,13 @@ struct WorkspaceToolbar: ToolbarContent {
             .toolbarPriority(high: false)
         }
 
-        if !isToolbarCrowded {
-
+        if !isToolbarCrowded || pinsOpen {
             ToolbarItem(placement: .primaryAction) {
-                Button { Keyboard.dismiss(); showScreen(terminal.host) } label: {
-                    Image(systemName: "display").symbolRenderingMode(.monochrome)
+                Button { Keyboard.dismiss(); togglePins() } label: {
+                    Image(systemName: pinsOpen ? "pin.fill" : "pin")
+                        .contentTransition(.symbolEffect(.replace))
                 }
-                .keyboardShortcut("s", modifiers: [.command, .shift])
-                .accessibilityLabel("Screen")
+                .accessibilityLabel(pinsOpen ? "Close Pinned" : "Pinned")
             }
             .toolbarPriority(high: false)
         }
@@ -113,12 +115,15 @@ struct WorkspaceToolbar: ToolbarContent {
                 }
                 #endif
                 if isToolbarCrowded {
-                    if !panelOpen {
+                    if !filesShown {
                         Button(filesTitle, systemImage: "folder") { toggleFiles(terminal) }
                     }
-                    Button("Screen", systemImage: "display") { showScreen(terminal.host) }
-                    Divider()
+                    if !pinsOpen {
+                        Button("Pinned", systemImage: "pin") { togglePins() }
+                    }
                 }
+                Button("Screen", systemImage: "display") { showScreen(terminal.host) }
+                Divider()
                 if mode == .terminal {
                     PhotosPicker(selection: $photos, maxSelectionCount: 10, selectionBehavior: .ordered, matching: .images) {
                         Label("Attach Images", systemImage: "photo.badge.plus")
@@ -190,17 +195,36 @@ struct WorkspaceToolbar: ToolbarContent {
     #endif
 
     private var filesTitle: String {
-        panelOpen ? "Close Files" : "Open Files"
+        filesShown ? "Close Files" : "Open Files"
     }
 
     private func toggleFiles(_ terminal: TerminalSession) {
-        if model.screenInPanel[id] != nil {
-            withAnimation(Motion.gentle) { model.screenInPanel[id] = nil }
+        if model.screenInPanel[id] != nil || pinsOpen {
+            withAnimation(Motion.gentle) {
+                model.screenInPanel[id] = nil
+                model.pinsInPanel.remove(id)
+            }
             if !panelOpen { Task { await openFiles(terminal) } }
         } else if panelOpen {
             withAnimation(Motion.gentle) { model.files.closeFilesPanel(for: id) }
         } else {
             Task { await openFiles(terminal) }
+        }
+    }
+
+    /// The pins beside the session, over its files; on a phone, in a sheet.
+    private func togglePins() {
+        guard isRegularWidth else {
+            model.showPinned = true
+            return
+        }
+        withAnimation(Motion.gentle) {
+            if pinsOpen {
+                model.pinsInPanel.remove(id)
+            } else {
+                model.screenInPanel[id] = nil
+                model.pinsInPanel.insert(id)
+            }
         }
     }
 
@@ -217,16 +241,9 @@ struct WorkspaceToolbar: ToolbarContent {
 
     private func showScreen(_ host: Host) {
         #if os(macOS)
-        openWindow(id: "screen", value: host.name)
+        SessionScreen.show(host, for: id, model: model, regular: isRegularWidth, openWindow: openWindow)
         #else
-        _ = model.terminals.existing(id)?.view.resignFirstResponder()
-        if isRegularWidth {
-            withAnimation(Motion.gentle) {
-                model.screenInPanel[id] = model.screenInPanel[id] == nil ? host : nil
-            }
-        } else {
-            model.screenHost = host
-        }
+        SessionScreen.show(host, for: id, model: model, regular: isRegularWidth)
         #endif
     }
 
@@ -248,6 +265,54 @@ struct WorkspaceToolbar: ToolbarContent {
             start = shell.folder
         }
         model.files.browseFiles(for: id, from: start)
+    }
+}
+
+/// A session's host screen: a window of its own on the Mac; beside the session on a wide iPad or
+/// iPhone, toggled; full screen on a phone.
+@MainActor
+enum SessionScreen {
+    #if os(macOS)
+    static func show(_ host: Host, for id: String, model: AppModel, regular: Bool, openWindow: OpenWindowAction) {
+        openWindow(id: "screen", value: host.name)
+    }
+    #else
+    static func show(_ host: Host, for id: String, model: AppModel, regular: Bool) {
+        _ = model.terminals.existing(id)?.view.resignFirstResponder()
+        if regular {
+            withAnimation(Motion.gentle) {
+                model.screenInPanel[id] = model.screenInPanel[id] == nil ? host : nil
+            }
+        } else {
+            model.screenHost = host
+        }
+    }
+    #endif
+}
+
+/// ⇧⌘S for the host's screen, now that Screen sits in the ••• menu, whose items take no keys
+/// until it opens.
+struct ScreenShortcut: View {
+    let id: String
+    let host: Host
+    @Environment(AppModel.self) private var model
+    @Environment(\.isRegularWidth) private var isRegularWidth
+    #if os(macOS)
+    @Environment(\.openWindow) private var openWindow
+    #endif
+
+    var body: some View {
+        Button("Screen") {
+            #if os(macOS)
+            SessionScreen.show(host, for: id, model: model, regular: isRegularWidth, openWindow: openWindow)
+            #else
+            Keyboard.dismiss()
+            SessionScreen.show(host, for: id, model: model, regular: isRegularWidth)
+            #endif
+        }
+        .keyboardShortcut("s", modifiers: [.command, .shift])
+        .opacity(0)
+        .accessibilityHidden(true)
     }
 }
 
