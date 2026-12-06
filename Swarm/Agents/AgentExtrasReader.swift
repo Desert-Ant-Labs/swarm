@@ -9,13 +9,17 @@ import Observation
 final class AgentExtrasReader {
     private enum Timing {
         static let usage: TimeInterval = 10
-        /// A sign-in seen on screen rereads at once (`signInEnded`); this catches one made elsewhere.
-        static let account: TimeInterval = 300
+        /// A sign-in seen on screen rereads at once (`signInEnded`); this catches one made elsewhere,
+        /// such as switching accounts with /login, which may not show the sign-in screen.
+        static let account: TimeInterval = 30
         static let commands: TimeInterval = 60
     }
 
     private(set) var usage: SessionUsage?
-    private(set) var account: AgentAccount?
+    /// Read from the host's settings, so every session of this agent on the host shares it: a
+    /// switch to another account shows in all of them at once, not in each on its own clock.
+    var account: AgentAccount? { HostAccounts.shared.accounts[accountKey] }
+    private var accountKey: String { "\(agent)|\(host.name)" }
     private(set) var slashCommands: [SlashCommand] = []
 
     /// The latest plan limits per agent and account. Limits belong to the account, so a host
@@ -28,7 +32,6 @@ final class AgentExtrasReader {
     private let agent: AgentKind
     private let source: any TranscriptSource
     @ObservationIgnored private var lastUsageRead = Date.distantPast
-    @ObservationIgnored private var lastAccountRead = Date.distantPast
     @ObservationIgnored private var lastCommandsRead = Date.distantPast
     @ObservationIgnored private var readingCommands = false
 
@@ -43,13 +46,12 @@ final class AgentExtrasReader {
     func readDue(conversationID: String?) async {
         let now = Date.now
         let usageDue = now.timeIntervalSince(lastUsageRead) > Timing.usage
-        let accountDue = now.timeIntervalSince(lastAccountRead) > Timing.account
+        let accountDue = HostAccounts.shared.due(accountKey, every: Timing.account)
         if usageDue { lastUsageRead = now }
-        if accountDue { lastAccountRead = now }
         async let commands: Void = lastCommandsRead == .distantPast ? readCommands(olderThan: 0) : ()
         async let usage = usageDue ? readUsage(conversationID: conversationID) : nil
         async let account = accountDue ? source.account(on: host) : nil
-        if let account = await account, account != self.account { self.account = account }
+        if let account = await account { HostAccounts.shared.set(account, for: accountKey) }
         if let usage = await usage, usage != self.usage { self.usage = usage }
         await commands
     }
@@ -60,7 +62,7 @@ final class AgentExtrasReader {
         Task {
             for delay in [3, 10] {
                 try? await Task.sleep(for: .seconds(delay))
-                lastAccountRead = .distantPast
+                HostAccounts.shared.expire(accountKey)
                 lastUsageRead = .distantPast
                 await readDue(conversationID: conversationID)
             }
@@ -87,4 +89,28 @@ final class AgentExtrasReader {
         }
         return found
     }
+}
+
+/// The account each agent is signed in to on each host, shared by every session there, with when
+/// it was last read, so a host is read once however many sessions it has.
+@MainActor
+@Observable
+final class HostAccounts {
+    static let shared = HostAccounts()
+    private(set) var accounts: [String: AgentAccount] = [:]
+    @ObservationIgnored private var lastRead: [String: Date] = [:]
+
+    /// Whether `key` is due a read; if so, it counts as read now, so sessions don't read it together.
+    func due(_ key: String, every interval: TimeInterval) -> Bool {
+        let now = Date.now
+        guard now.timeIntervalSince(lastRead[key] ?? .distantPast) > interval else { return false }
+        lastRead[key] = now
+        return true
+    }
+
+    func set(_ account: AgentAccount, for key: String) {
+        if accounts[key] != account { accounts[key] = account }
+    }
+
+    func expire(_ key: String) { lastRead[key] = nil }
 }
