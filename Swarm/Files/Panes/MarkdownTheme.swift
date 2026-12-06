@@ -48,8 +48,8 @@ extension MarkdownUI.Theme {
             .paragraph { configuration in
                 configuration.label
                     .fixedSize(horizontal: false, vertical: true)
-                    .relativeLineSpacing(.em(0.6))
-                    .markdownMargin(top: .em(0), bottom: .em(1.3))
+                    .relativeLineSpacing(.em(0.36))
+                    .markdownMargin(top: .em(0), bottom: .em(1.1))
             }
         theme = theme
             .heading1 { configuration in
@@ -95,12 +95,13 @@ extension MarkdownUI.Theme {
         theme = theme
             .list { configuration in
                 configuration.label
-                    .markdownMargin(top: .em(0.3), bottom: .em(1.3))
+                    .markdownMargin(top: .em(0.4), bottom: .em(1.5))
             }
             .listItem { configuration in
+                // Items further apart than a wrapped item's lines, so each reads as one.
                 configuration.label
-                    .relativeLineSpacing(.em(0.55))
-                    .markdownMargin(top: .em(0.5))
+                    .relativeLineSpacing(.em(0.3))
+                    .markdownMargin(top: .em(0.6))
             }
             .bulletedListMarker { configuration in
                 bullet(level: configuration.listLevel, body: body)
@@ -140,7 +141,7 @@ extension MarkdownUI.Theme {
                     ScrollView(.horizontal, showsIndicators: false) {
                         configuration.label
                             .fixedSize(horizontal: false, vertical: true)
-                            .relativeLineSpacing(.em(0.45))
+                            .relativeLineSpacing(.em(0.38))
                             .markdownTextStyle {
                                 FontFamily(.custom(Theme.fontRegular))
                                 FontSize(.em(0.84))
@@ -163,8 +164,8 @@ extension MarkdownUI.Theme {
                     }]
                 }
                 // Padding, not only a margin: inside a list item the margin under a block is dropped.
-                .relativePadding(.bottom, length: .em(0.8))
-                .markdownMargin(top: .em(1.3), bottom: .em(0.8))
+                .relativePadding(.bottom, length: .em(0.9))
+                .markdownMargin(top: .em(1.4), bottom: .em(0.9))
             }
         theme = theme
             .table { configuration in
@@ -177,7 +178,7 @@ extension MarkdownUI.Theme {
                     }
                 }
                 .tableMenu(configuration.content, textSize: body)
-                .markdownMargin(top: .em(1.1), bottom: .em(1.6))
+                .markdownMargin(top: .em(1.4), bottom: .em(1.9))
             }
             .tableCell { configuration in
                 CappedWidth(max: body * 17) {
@@ -188,15 +189,15 @@ extension MarkdownUI.Theme {
                         .relativeLineSpacing(.em(0.3))
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                .relativePadding(.vertical, length: .em(0.55))
-                .relativePadding(.horizontal, length: .em(0.8))
+                .relativePadding(.vertical, length: .em(0.6))
+                .relativePadding(.horizontal, length: .em(0.85))
             }
         theme = theme
             .thematicBreak {
                 Rectangle()
                     .fill(rule)
                     .frame(height: 1)
-                    .markdownMargin(top: .em(2), bottom: .em(2))
+                    .markdownMargin(top: .em(2.2), bottom: .em(2.2))
             }
             .image { configuration in
                 configuration.label
@@ -221,15 +222,15 @@ extension MarkdownUI.Theme {
     /// An accent bar on a faint accent card, rounded on the right.
     @MainActor private static func quote(_ label: some View) -> some View {
         label
-            .relativeLineSpacing(.em(0.45))
-            .relativePadding(.vertical, length: .em(0.8))
+            .relativeLineSpacing(.em(0.32))
+            .relativePadding(.vertical, length: .em(0.9))
             .relativePadding(.horizontal, length: .em(1.2))
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Color.primary.opacity(0.03))
             .overlay(alignment: .leading) { Color.primary.opacity(0.18).frame(width: 3) }
             .clipShape(UnevenRoundedRectangle(bottomTrailingRadius: Radius.s + 2, topTrailingRadius: Radius.s + 2, style: .continuous))
             .fixedSize(horizontal: false, vertical: true)
-            .markdownMargin(top: .em(1.4), bottom: .em(1.6))
+            .markdownMargin(top: .em(1.4), bottom: .em(1.9))
     }
 
     /// Rules between rows only, and a tinted header row.
