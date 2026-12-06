@@ -62,6 +62,7 @@ final class ComposerNSTextView: NSTextView {
         if ok, let delegate = delegate as? ComposerTextView.Coordinator, !delegate.parent.focused {
             delegate.parent.focused = true
         }
+        if ok { watchDocumentKeys() }
         return ok
     }
 
@@ -70,7 +71,49 @@ final class ComposerNSTextView: NSTextView {
         if ok, let delegate = delegate as? ComposerTextView.Coordinator, delegate.parent.focused {
             delegate.parent.focused = false
         }
+        if ok { stopWatchingDocumentKeys() }
         return ok
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window == nil { stopWatchingDocumentKeys() }
+    }
+
+    // MARK: - ⌘↑ and ⌘↓
+
+    private var documentKeys: Any?
+
+    /// ⌘↑ and ⌘↓ go to the top and the end of the text, and select to there with Shift, while
+    /// the field has the cursor. Caught before shortcuts: the files panel's ⌘↑ for the enclosing
+    /// folder took them otherwise.
+    private func watchDocumentKeys() {
+        guard documentKeys == nil else { return }
+        documentKeys = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            nonisolated(unsafe) let event = event
+            // Local monitors run on the main thread.
+            let handled = MainActor.assumeIsolated { self?.documentKey(event) ?? false }
+            return handled ? nil : event
+        }
+    }
+
+    private func stopWatchingDocumentKeys() {
+        if let documentKeys { NSEvent.removeMonitor(documentKeys) }
+        documentKeys = nil
+    }
+
+    private func documentKey(_ event: NSEvent) -> Bool {
+        guard event.window === window, window?.firstResponder === self, [125, 126].contains(event.keyCode) else { return false }
+        let up = event.keyCode == 126
+        switch event.modifierFlags.intersection([.command, .shift, .option, .control]) {
+        case .command:
+            up ? moveToBeginningOfDocument(nil) : moveToEndOfDocument(nil)
+        case [.command, .shift]:
+            up ? moveToBeginningOfDocumentAndModifySelection(nil) : moveToEndOfDocumentAndModifySelection(nil)
+        default:
+            return false
+        }
+        return true
     }
 
     override func didChangeText() {
