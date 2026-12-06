@@ -10,6 +10,7 @@ struct SwarmMacApp: App {
         #endif
         _model = State(initialValue: AppModel())
         TableRowMenuHighlight.disable()
+        TitleBarDoubleClick.install()
         // Overlay scrollbars everywhere, whatever the system setting: no track painted
         // over the canvas, the knob only while scrolling.
         UserDefaults.standard.set("WhenScrolling", forKey: "AppleShowScrollBars")
