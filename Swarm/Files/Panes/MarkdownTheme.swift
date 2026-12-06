@@ -111,14 +111,14 @@ extension MarkdownUI.Theme {
                     .monospacedDigit()
                     .fontWeight(.medium)
                     .foregroundStyle(.secondary)
-                    .relativeFrame(minWidth: .em(1.5), alignment: .trailing)
+                    .relativeFrame(minWidth: .em(1.15), alignment: .trailing)
                     .relativePadding(.trailing, length: .em(0.15))
             }
             .taskListMarker { configuration in
                 Image(systemName: configuration.isCompleted ? "checkmark.square.fill" : "square")
                     .foregroundStyle(configuration.isCompleted ? AnyShapeStyle(Theme.accent) : AnyShapeStyle(.tertiary))
                     .imageScale(.small)
-                    .relativeFrame(minWidth: .em(1.5), alignment: .trailing)
+                    .relativeFrame(minWidth: .em(1.15), alignment: .trailing)
                     .relativePadding(.trailing, length: .em(0.15))
             }
         theme = theme
@@ -214,8 +214,9 @@ extension MarkdownUI.Theme {
         case 2: Text("○").font(.system(size: body * 0.42, weight: .bold)).foregroundColor(Color.secondary.opacity(0.55))
         default: Text("–").foregroundColor(Color.secondary.opacity(0.6))
         }
+        // Centered in a column as wide as a number's, so bulleted and numbered text line up.
         mark
-            .relativeFrame(minWidth: .em(1.5), alignment: .trailing)
+            .relativeFrame(minWidth: .em(1.15), alignment: .center)
             .relativePadding(.trailing, length: .em(0.15))
     }
 
