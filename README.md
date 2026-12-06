@@ -6,6 +6,10 @@ Every agent runs in a tmux session on your machines, so an agent keeps working w
 
 Swarm runs on iOS 26 and macOS 26 or later.
 
+**Get started:** [Requirements](#requirements) · [Installation](#installation) · [Push notifications](#push-notifications) · [Troubleshooting](#troubleshooting)
+
+**Using Swarm:** [Sessions and agents](#sessions-and-agents) · [Agent commands](#agent-commands) · [Keyboard shortcuts](#keyboard-shortcuts) · [Keys](#keys) · [Machines](#machines)
+
 ## Screenshots
 
 ### Mac
@@ -35,45 +39,77 @@ The simplest setup is one Mac and your iPhone or iPad. The Mac runs the agents, 
 
 ### Your Mac
 
-- Xcode 27 or later, opened once.
-- [Homebrew](https://brew.sh), for XcodeGen.
-- A paid Apple developer account, signed in under Xcode › Settings › Accounts on the Mac that builds Swarm. Free provisioning can't use iCloud, a shared keychain, Live Activities, or push notifications.
-- An SSH key with access to your machines. The setup script makes a key if your Mac has none.
+Swarm builds on your Mac with Xcode 27 or later. Open Xcode once after you install it, so it finishes its own setup. The setup script uses [Homebrew](https://brew.sh) to install XcodeGen.
 
-### Every device and machine
+Sign in to a paid Apple developer account under Xcode › Settings › Accounts. Free provisioning can't use iCloud, a shared keychain, Live Activities, or push notifications.
 
-- [Tailscale](https://tailscale.com/download), signed in to the same tailnet.
-- MagicDNS on, so a machine answers to `machine` instead of `machine.tail1234.ts.net`.
+Swarm signs in to your machines with your SSH key. If your Mac has no key, the setup script makes one.
+
+### Your network
+
+Every device and machine runs [Tailscale](https://tailscale.com/download), signed in to the same tailnet. Turn on MagicDNS in the Tailscale admin console, so a machine answers to `machine` instead of `machine.tail1234.ts.net`.
 
 ### Each machine
 
-- Awake. A sleeping Mac drops off the tailnet: in System Settings › Energy, turn on "Prevent automatic sleeping when the display is off".
-- Remote Login: on a Mac, System Settings › General › Sharing › Remote Login. On Linux, `sudo apt install openssh-server`.
-- tmux: `brew install tmux` on a Mac, `sudo apt install tmux` on Linux.
-- Your agents (`claude`, `codex`, `pi`) on the PATH of your login shell.
+A machine is a computer that runs your agents. It can be the Mac you build on. Each machine needs SSH, tmux, and your agents.
+
+On a Mac, turn on Remote Login in System Settings › General › Sharing. Then install tmux:
+
+```sh
+brew install tmux
+```
+
+A sleeping Mac drops off the tailnet. In System Settings › Energy, turn on "Prevent automatic sleeping when the display is off".
+
+On Linux, install the SSH server and tmux:
+
+```sh
+sudo apt install openssh-server tmux
+```
+
+Install the agents you use so they're on the PATH of your login shell. In a new terminal on the machine, this prints a path for each one it finds:
+
+```sh
+command -v claude codex pi
+```
 
 ### Optional
 
-- VS Code, Cursor, or Zed, to open a session's folder. Pick the editor in Settings.
-- The Remote - SSH extension, for VS Code or Cursor to open a folder on another machine.
-- Your own monospaced font: set `SWARM_FONT` in `.env` to the font's folder. Git ignores the copy in the app. Without a font, Swarm uses SF Mono.
+To open a session's folder in an editor, install VS Code, Cursor, or Zed, and pick the editor in Settings. To open a folder on another machine, VS Code and Cursor need the Remote - SSH extension.
+
+To use your own monospaced font, set `SWARM_FONT` in `.env` to the font's folder. Git ignores the copy in the app. Without a font, Swarm uses SF Mono.
 
 ## Installation
 
-1. Clone the repo and run the setup script:
-   ```sh
-   git clone https://github.com/Desert-Ant-Labs/swarm.git && cd swarm
-   scripts/configure.sh
-   ```
-   The script asks for your signing team, your machines, your SSH user, and a connected iPhone or iPad. Then the script:
-   - sets up each machine, and offers to add your SSH key where a machine refuses it
-   - installs the Mac app and adds the Mac's key to each machine
-   - installs Swarm on the iPhone or iPad
-2. Open Swarm on the iPhone or iPad.
-3. Within a minute, Swarm on your Mac asks to allow the new device. Click Allow.
-4. On the iPhone or iPad, tap Check Again.
+### 1. Run the setup script
 
-To change a setting, run `scripts/configure.sh` again. To install a new build on the iPhone or iPad, run `scripts/install.sh device`.
+On your Mac, clone the repo and run the setup script:
+
+```sh
+git clone https://github.com/Desert-Ant-Labs/swarm.git
+cd swarm
+scripts/configure.sh
+```
+
+The script asks for your signing team, your machines, your SSH user, and a connected iPhone or iPad. It sets up each machine, and offers to add your SSH key where a machine refuses it. Then it installs the Mac app, adds the Mac's key to each machine, and installs Swarm on the iPhone or iPad.
+
+### 2. Allow the iPhone or iPad
+
+Open Swarm on the iPhone or iPad. Within a minute, Swarm on your Mac asks to allow the new device. Click Allow, then tap Check Again on the iPhone or iPad.
+
+### Later
+
+To change a setting, run the setup script again in the `swarm` folder:
+
+```sh
+scripts/configure.sh
+```
+
+To install a new build on the iPhone or iPad, connect it with a cable, unlock it, and run:
+
+```sh
+scripts/install.sh device
+```
 
 ## Sessions and agents
 
@@ -82,7 +118,7 @@ Each session is a tmux session on one of your machines. Start one in the app, or
 ### Sidebar
 
 - Drag a session to reorder the list.
-- Drag a session onto the open one to show both side by side, on Mac and iPad.
+- Open a session in a window of its own on the Mac and iPad: ⌘-click it, or pick Open in New Window from its menu. Each window shows one session, and picking a session another window shows brings that window forward.
 - Right-click or long-press a session to rename, tag, group, hide, end it, or change its notifications.
 - A new session goes to the top of the list. A session started from another, with New Terminal Here or an agent's `swarm new`, goes right below that session, in its group.
 - A new session with an ended session's name starts clean, without the old one's group, tag, or place in the list.
@@ -123,9 +159,24 @@ Swarm puts a `swarm` command on each machine, and a skill that teaches agents to
 | `swarm list --all` | Lists the sessions on every machine, each named `machine/name` |
 | `swarm usage [--all] [--json]` | Prints Claude's and Codex's plan usage on the machine, or on every machine with `--all`, and when each window resets. In a terminal, a window turns orange from 80% and red from 95%, as in the app |
 
-To act on another machine, name the session with its machine, `studio/api`, or add `--host studio` after the command. That works for `new`, `close`, `group`, `list`, `read`, `send`, and `usage`. The machines can't reach each other, so the command asks Swarm, which already signs in to every machine: the request goes in `~/.cache/swarm/commands`, a device with Swarm open runs it on the other machine, and the answer comes back in `~/.cache/swarm/replies` within a few seconds. Swarm runs only these commands, on machines you added, with each name and text quoted. When Swarm isn't open on any device, the command says so after 15 seconds. Sessions on the agent's own machine don't need Swarm open.
+An agent closes only the sessions it started, and reads or types into another session only when you ask it to. To see the commands, run this on a machine:
 
-An agent closes only the sessions it started, and reads or types into another session only when you ask it to. Run `~/.cache/swarm/bin/swarm` on a machine to see the commands.
+```sh
+~/.cache/swarm/bin/swarm
+```
+
+#### On another machine
+
+Name the session with its machine, such as `studio/api`, or add `--host studio` after the command. That works for `new`, `close`, `group`, `list`, `read`, `send`, and `usage`:
+
+```sh
+swarm read studio/api
+swarm new tests --host studio
+```
+
+The machines can't reach each other, so the command asks Swarm, which already signs in to every machine. The request goes in `~/.cache/swarm/commands`, a device with Swarm open runs it on the other machine, and the answer comes back in `~/.cache/swarm/replies` within a few seconds.
+
+Swarm runs only these commands, on machines you added, with each name and text quoted. When Swarm isn't open on any device, the command says so after 15 seconds. Sessions on the agent's own machine don't need Swarm open.
 
 On a Mac, `swarm` and `swarm-push` are Swift programs from `host/SwarmTools`, which `scripts/build.sh` builds for Apple silicon and Intel and puts in the app. Swarm uploads them only when they changed. Other machines, such as Linux, get a shell script and a Perl script that do the same.
 
@@ -173,7 +224,7 @@ HOSTS=machine scripts/keys.sh add
 
 ### Listing and revoking
 
-Revoke a device in Settings › Devices, or on your Mac:
+Revoke a device in Settings › Devices, or in the `swarm` folder on your Mac:
 
 ```sh
 scripts/keys.sh list
@@ -182,7 +233,11 @@ scripts/keys.sh revoke "Sam's iPhone"
 
 ### Host keys
 
-The setup script copies each machine's host key from your `known_hosts` into the build. The apps then refuse a machine whose host key changed. To copy the host keys again, run `scripts/keys.sh pin` and rebuild.
+The setup script copies each machine's host key from your `known_hosts` into the build. The apps then refuse a machine whose host key changed. To copy the host keys again, run this and rebuild:
+
+```sh
+scripts/keys.sh pin
+```
 
 For a machine without a copied host key, Swarm trusts the first host key the machine shows.
 
@@ -195,7 +250,27 @@ scripts/install-host.sh you@machine   # adds the hooks that report Claude's usag
 scripts/check-host.sh you@machine     # checks a machine and changes nothing
 ```
 
-Swarm keeps what it can't rebuild in `~/.local/state/swarm` on each machine: the sessions you've read and tagged and the groups agents set in `state.log`, your phones' push tokens and settings in `push`, and the machine's name in `host`. Everything else is in `~/.cache/swarm`, safe to delete: Claude's usage reports, the images you send, the commands agents send the app and Swarm's answers in `replies`, what the push hooks keep between events in `push-state`, and the `swarm` and `swarm-push` commands in `bin` (see [Agent commands](#agent-commands) and [Push notifications](#push-notifications)). When the cache is cleaned, Swarm puts the commands back within seconds of its next scan. Swarm deletes images and usage reports after 30 days.
+### What Swarm keeps on a machine
+
+What Swarm can't rebuild is in `~/.local/state/swarm`:
+
+| Path | What it holds |
+| --- | --- |
+| `state.log` | The sessions you've read and tagged, and the groups agents set |
+| `push` | Your phones' push tokens and settings |
+| `host` | The machine's name |
+
+Everything else is in `~/.cache/swarm`, and is safe to delete:
+
+| Path | What it holds |
+| --- | --- |
+| `bin` | The `swarm` and `swarm-push` commands. Swarm puts them back within seconds of its next scan |
+| `commands`, `replies` | The commands agents send the app, and Swarm's answers |
+| `push-state` | What the push hooks keep between events |
+| `push.log` | The pushes that failed |
+| Usage reports and images | Claude's usage reports and the images you send. Swarm deletes them after 30 days |
+
+### Previews
 
 To preview 3MF files, install `unzip` on the machine. To preview `.scad` files, install OpenSCAD.
 
@@ -203,65 +278,166 @@ To preview 3MF files, install `unzip` on the machine. To preview `.scad` files, 
 
 Your machines push to your iPhone or iPad when Claude Code needs you, while Swarm is closed, and when an agent finishes if you want that too. Each machine sends its own pushes with your APNs key, so no server sits in between. Pushes work with Claude Code; Codex and Pi don't have the hooks yet.
 
-Before you start:
-
-- Swarm runs on your iPhone or iPad and shows your sessions. If it doesn't yet, follow [Installation](#installation) first.
-- You have the paid Apple developer account from [Requirements](#your-mac). Apple sends pushes only to apps signed by a paid account.
-- With [one Mac](#one-mac), that Mac is your only machine. Skip step 4.
+Before you start, Swarm runs on your iPhone or iPad and shows your sessions. If it doesn't yet, follow [Installation](#installation) first. Apple sends pushes only to apps signed by a paid developer account, the one from [Requirements](#your-mac).
 
 You set this up once. Each step says where to run it.
 
-1. **Make an APNs key** in your browser. The key lets your machines send pushes through Apple's push service, APNs.
-   1. Open [Certificates, Identifiers & Profiles › Keys](https://developer.apple.com/account/resources/authkeys/add) and sign in with your developer account.
-   2. Name the key, such as Swarm, and check Apple Push Notifications service (APNs).
-   3. Under Configure, pick Sandbox & Production and Team Scoped. Save, then click Continue and Register.
-   4. Click Download. Apple lets you download the key only once, so keep the file. It lands in Downloads as `AuthKey_` and the Key ID, such as `AuthKey_ABC123DEFG.p8`. `ABC123DEFG` is the Key ID.
-2. **Find your Team ID**, the 10 characters under [Membership details](https://developer.apple.com/account#MembershipDetailsCard).
-3. **Put the key on one machine.** With one Mac, that's your Mac. Open Terminal on that machine and paste these lines, with your own Key ID in place of `ABC123DEFG` (three times) and your Team ID in place of `XYZ987TEAM`:
-   ```sh
-   mkdir -p ~/.config/swarm/apns && chmod 700 ~/.config/swarm ~/.config/swarm/apns
-   mv ~/Downloads/AuthKey_ABC123DEFG.p8 ~/.config/swarm/apns/
-   printf 'KEY_ID=ABC123DEFG\nTEAM_ID=XYZ987TEAM\nKEY=AuthKey_ABC123DEFG.p8\n' > ~/.config/swarm/apns/config
-   chmod 600 ~/.config/swarm/apns/*
-   ```
-   If you downloaded the key on another Mac, copy it to that machine's Downloads first: `scp ~/Downloads/AuthKey_ABC123DEFG.p8 machine:Downloads/`.
+### 1. Make an APNs key
 
-   The key can push to every app on your team, so keep it on that one machine and out of any repo. Git ignores `*.p8` files here, in case one lands in the folder.
-4. **Only with more than one machine:** each other machine sends its pushes through the machine with the key. Open Terminal on each other machine and run this, with the name of the machine that has the key in place of `keymachine`:
-   ```sh
-   mkdir -p ~/.config/swarm/apns && echo RELAY=keymachine > ~/.config/swarm/apns/config
-   ssh keymachine true
-   ```
-   The `ssh` line has to finish without asking for a password. If it asks, run `ssh-copy-id keymachine`. If `ssh-copy-id` finds no key, run `ssh-keygen` first and press Return at each question.
-5. **Add the Claude Code hooks.** The hooks tell the machine when Claude Code needs you or finishes. The setup script added them to the machines you picked. For a machine you added later, or to check, run this in the `swarm` folder on your Mac, with your user and machine names:
-   ```sh
-   scripts/install-host.sh you@machine
-   ```
-   Running it again changes nothing that's already there. Claude Code reads its hooks only when a session starts, so restart sessions that were already running.
-6. **Allow notifications on the phone.** Open Swarm and tap Allow when it asks to send notifications. If you tapped Don't Allow, turn them on in the iPhone's Settings › Apps › Swarm › Notifications. Keep Swarm open for a minute: it leaves the phone's push address on each machine it reaches. If you installed Swarm before it had push notifications, install a new build first: connect the phone to your Mac with a cable, unlock it, and run `scripts/install.sh device` in the `swarm` folder.
-7. **Send a test push.** Open Terminal on a machine and run:
-   ```sh
-   ~/.cache/swarm/bin/swarm-push --test
-   ```
-   To test another machine from your Mac, run `ssh you@machine ~/.cache/swarm/bin/swarm-push --test`. Each phone gets a line that starts with `ok`, and the phone shows a push from Swarm. A line that starts with `FAIL` says why. See [No pushes](#no-pushes).
+The key lets your machines send pushes through Apple's push service, APNs. Make it in your browser.
 
-You don't change anything in Xcode. Automatic signing turns on push for the app. If a build fails with a signing error about push, turn on Push Notifications for the app's identifier under [Identifiers](https://developer.apple.com/account/resources/identifiers/list). A build from your Mac gets pushes from Apple's test servers, and a TestFlight or App Store build from the live ones. The phone tells each machine which to use.
+Open [Certificates, Identifiers & Profiles › Keys](https://developer.apple.com/account/resources/authkeys/add) and sign in with your developer account. Name the key, such as Swarm, and check Apple Push Notifications service (APNs). Under Configure, pick Sandbox & Production and Team Scoped. Save, then click Continue and Register.
 
-Choose what you get in Settings › Notifications. Notify on This iPhone covers everything on the phone, and Notify on This Mac covers the Mac's own alerts, which start off. A session that needs you comes with a banner. A finished session sends nothing unless you pick Quietly, which puts it in Notification Center without a banner or sound, or With Banner. A finished push waits 30 seconds, and doesn't go if the session gets a new prompt or asks for something in the meantime. Only one push a minute makes a sound. Each push carries the session's name and replaces the session's last one, so each session keeps one notification. Turn on Not While You're Typing to skip pushes for a session someone typed in during the last 45 seconds. The phone gets no push for the session it shows: while Swarm is open on a session, the phone tells that session's machine every 10 seconds, and the machine skips needs you and finished pushes for it. When you leave Swarm or lock the phone, pushes come again within 20 seconds. To change this for one session, open the session's menu and pick Notifications. When Claude's Plan Reaches pushes when one of Claude's plan windows on a machine reaches 80, 90 or 95% (95% to start with), once until that window resets. The machine checks on each of Claude Code's events, so the push comes with the next prompt or reply after the window gets there. The settings belong to each device: the phone keeps its own, and each machine applies the phone's settings before sending.
+Click Download. Apple lets you download the key only once, so keep the file. It lands in Downloads as `AuthKey_ABC123DEFG.p8`, where `ABC123DEFG` is your Key ID.
+
+### 2. Find your Team ID
+
+Your Team ID is the 10 characters under [Membership details](https://developer.apple.com/account#MembershipDetailsCard).
+
+### 3. Put the key on one machine
+
+With [one Mac](#one-mac), that's your Mac. If you downloaded the key on another Mac, copy it to that machine's Downloads first:
+
+```sh
+scp ~/Downloads/AuthKey_ABC123DEFG.p8 machine:Downloads/
+```
+
+Open Terminal on the machine. Set your own Key ID and Team ID:
+
+```sh
+KEY_ID=ABC123DEFG
+TEAM_ID=XYZ987TEAM
+```
+
+Then, in the same window, move the key into place and write its config:
+
+```sh
+mkdir -p ~/.config/swarm/apns
+chmod 700 ~/.config/swarm ~/.config/swarm/apns
+mv ~/Downloads/AuthKey_$KEY_ID.p8 ~/.config/swarm/apns/
+printf 'KEY_ID=%s\nTEAM_ID=%s\nKEY=AuthKey_%s.p8\n' "$KEY_ID" "$TEAM_ID" "$KEY_ID" > ~/.config/swarm/apns/config
+chmod 600 ~/.config/swarm/apns/*
+```
+
+The key can push to every app on your team, so keep it on that one machine and out of any repo. Git ignores `*.p8` files here, in case one lands in the folder.
+
+### 4. Point your other machines at it
+
+Skip this step with one machine. Each other machine sends its pushes through the machine with the key. Open Terminal on each other machine and run this, with the name of the machine that has the key in place of `keymachine`:
+
+```sh
+mkdir -p ~/.config/swarm/apns
+echo RELAY=keymachine > ~/.config/swarm/apns/config
+ssh keymachine true
+```
+
+The `ssh` line has to finish without asking for a password. If it asks, copy your key to the machine with the key:
+
+```sh
+ssh-copy-id keymachine
+```
+
+If `ssh-copy-id` finds no key, make one first, pressing Return at each question, then run `ssh-copy-id` again:
+
+```sh
+ssh-keygen
+```
+
+### 5. Add the Claude Code hooks
+
+The hooks tell the machine when Claude Code needs you or finishes. The setup script added them to the machines you picked. For a machine you added later, or to check one, run this in the `swarm` folder on your Mac, with your user and machine names:
+
+```sh
+scripts/install-host.sh you@machine
+```
+
+Running it again changes nothing that's already there. Claude Code reads its hooks only when a session starts, so restart sessions that were already running.
+
+### 6. Allow notifications on the phone
+
+Open Swarm and tap Allow when it asks to send notifications. If you tapped Don't Allow, turn them on in the iPhone's Settings › Apps › Swarm › Notifications. Keep Swarm open for a minute: it leaves the phone's push address on each machine it reaches.
+
+If you installed Swarm before it had push notifications, install a new build first. Connect the phone to your Mac with a cable, unlock it, and run this in the `swarm` folder:
+
+```sh
+scripts/install.sh device
+```
+
+### 7. Send a test push
+
+Open Terminal on a machine and run:
+
+```sh
+~/.cache/swarm/bin/swarm-push --test
+```
+
+To test another machine from your Mac:
+
+```sh
+ssh you@machine ~/.cache/swarm/bin/swarm-push --test
+```
+
+Each phone gets a line that starts with `ok`, and the phone shows a push from Swarm. A line that starts with `FAIL` says why. See [No pushes](#no-pushes).
+
+### Signing
+
+You don't change anything in Xcode. Automatic signing turns on push for the app. If a build fails with a signing error about push, turn on Push Notifications for the app's identifier under [Identifiers](https://developer.apple.com/account/resources/identifiers/list).
+
+A build from your Mac gets pushes from Apple's test servers, and a TestFlight or App Store build from the live ones. The phone tells each machine which to use.
+
+### Choosing what you get
+
+Choose in Settings › Notifications. The settings belong to each device: the phone keeps its own, and each machine applies the phone's settings before sending.
+
+| Setting | What it does |
+| --- | --- |
+| Notify on This iPhone | Turns everything on the phone on or off |
+| Notify on This Mac | The Mac's own alerts. Off to start with |
+| When a Session Finishes | Off to start with. Quietly puts it in Notification Center without a banner or sound. With Banner shows it |
+| Not While You're Typing | Skips pushes for a session someone typed in during the last 45 seconds |
+| When Claude's Plan Reaches | Pushes once when a plan window on a machine reaches 80, 90, or 95% (95% to start with), until that window resets |
+
+To change what one session sends, open the session's menu and pick Notifications.
+
+### How pushes behave
+
+A session that needs you comes with a banner. Each push carries the session's name and replaces the session's last one, so each session keeps one notification. Only one push a minute makes a sound. Tap a push to open its session in the chat, at the message it's about.
+
+A finished push waits 30 seconds, and doesn't go if the session gets a new prompt or asks for something in the meantime.
+
+The phone gets no push for the session it shows. While Swarm is open on a session, the phone tells that session's machine every 10 seconds, and the machine skips pushes for it. When you leave Swarm or lock the phone, pushes come again within 20 seconds.
+
+The plan push comes with the next prompt or reply after the window gets there, since the machine checks on each of Claude Code's events.
+
+Each phone is one file in the machine's `~/.local/state/swarm/push`, with that phone's settings and the session it shows. When Apple reports the app gone from a phone, the machine deletes that phone's file.
+
+### Live Activity
 
 On iPhone, the Live Activity shows the sessions that wait for you, replies you haven't read, and what working sessions wrote in the last 10 minutes, each with its latest reply. A session with nothing new stays off it. Pick what it shows in Settings › Notifications. If you closed it, Show Live Activity there brings it back.
-
-On each machine, `~/.local/state/swarm/push` holds one file per phone, with that phone's settings and the session it shows. `~/.cache/swarm/push.log` lists the pushes that failed. When Apple reports an app gone from a phone, the machine deletes that phone's file.
 
 ## Troubleshooting
 
 ### Unreachable machine
 
-Run `ssh you@machine` on your Mac. If the command fails, check that Tailscale runs on both and that Remote Login is on. If ssh asks for a password, run `ssh-copy-id you@machine`.
+On your Mac, run:
+
+```sh
+ssh you@machine
+```
+
+If the command fails, check that Tailscale runs on both and that Remote Login is on. If ssh asks for a password, copy your key to the machine:
+
+```sh
+ssh-copy-id you@machine
+```
 
 ### "Allow this iPhone" after setup
 
-A machine doesn't have the iPhone's key yet. Allow the iPhone in Settings › Devices on your Mac, or add the key by hand, as in [Keys](#keys). To add your Mac's key, run `HOSTS=machine scripts/keys.sh add`.
+A machine doesn't have the iPhone's key yet. Allow the iPhone in Settings › Devices on your Mac, or add the key by hand, as in [Keys](#keys). To add your Mac's key to the machine, run this in the `swarm` folder:
+
+```sh
+HOSTS=machine scripts/keys.sh add
+```
 
 ### No request on the Mac
 
@@ -269,7 +445,27 @@ The Mac checks for new devices once a minute, while Swarm is open. Both devices 
 
 ### No pushes
 
-Check the Push row in Settings › Notifications on the phone: it says when iOS keeps Swarm's notifications off, and offers to turn them on. Then run `~/.cache/swarm/bin/swarm-push --test` on the machine. It names each phone and why a push failed. With no phones listed, open Swarm on the phone while it can reach the machine. Check `~/.cache/swarm/push.log` for pushes from Claude Code, and run `scripts/install-host.sh you@machine` if Claude Code's settings lack the hooks. Claude Code reads hooks when a session starts, so restart running sessions.
+Check the Push row in Settings › Notifications on the phone. It says when iOS keeps Swarm's notifications off, and offers to turn them on.
+
+Then send a test push on the machine. It names each phone and why a push failed:
+
+```sh
+~/.cache/swarm/bin/swarm-push --test
+```
+
+With no phones listed, open Swarm on the phone while it can reach the machine.
+
+The pushes from Claude Code that failed are in the machine's log:
+
+```sh
+tail ~/.cache/swarm/push.log
+```
+
+If Claude Code's settings lack the hooks, add them from the `swarm` folder on your Mac, then restart running sessions, since Claude Code reads hooks when a session starts:
+
+```sh
+scripts/install-host.sh you@machine
+```
 
 ### Unavailable device
 
@@ -281,7 +477,12 @@ Run `scripts/configure.sh` and pick your team. For a team other than Desert Ant 
 
 ## Setup without the setup script
 
-Copy `.env.example` to `.env`, fill in the values, and run `scripts/setup.sh --install`. Each setting in `.env.example` has a one-line comment.
+Copy `.env.example` to `.env` and fill in the values. Each setting in `.env.example` has a one-line comment. Then build and install:
+
+```sh
+cp .env.example .env
+scripts/setup.sh --install
+```
 
 ## Development
 
