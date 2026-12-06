@@ -33,7 +33,7 @@ struct WorkspaceToolbar: ToolbarContent {
     var body: some ToolbarContent {
         #if os(iOS)
         if !isMinimal {
-            ToolbarItem(placement: .navigation) {
+            ToolbarItem(placement: .topBarLeading) {
                 Button {
                     Keyboard.dismiss()
                     toggleSessions()

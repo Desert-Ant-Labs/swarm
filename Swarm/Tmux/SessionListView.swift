@@ -121,7 +121,7 @@ struct SessionListView: View {
     /// The mark and name as a plain label on iOS (on the Mac, the top of the sidebar holds the window controls), then the actions.
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
         #if os(iOS)
-        ToolbarItem(placement: .navigation) {
+        ToolbarItem(placement: .topBarLeading) {
             HStack(spacing: Space.s) {
                 DA.Mark(.inverted)
                     .frame(width: 24)
