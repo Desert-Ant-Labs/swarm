@@ -81,6 +81,34 @@ struct StepsRow: View {
     }
 }
 
+extension ToolCall {
+    /// What a right-click on the step copies: its command, path, pattern or link, and its output.
+    var copyItems: [MenuAction] {
+        var items: [MenuAction] = []
+        let detail = detail
+        if !detail.isEmpty, !detailIsProse {
+            switch category {
+            case .command:
+                items.append(MenuAction("Copy Command", symbol: "terminal") { Pasteboard.string = detail })
+            case .read, .edit:
+                items.append(MenuAction("Copy Path", symbol: "doc") { Pasteboard.string = detail })
+                let name = (detail as NSString).lastPathComponent
+                items.append(MenuAction("Copy Name", symbol: "textformat") { Pasteboard.string = name })
+            case .search:
+                items.append(MenuAction("Copy Pattern", symbol: "magnifyingglass") { Pasteboard.string = detail })
+            case .web:
+                items.append(MenuAction("Copy Link", symbol: "link") { Pasteboard.string = detail })
+            default:
+                break
+            }
+        }
+        if edits.isEmpty, let result, !result.isEmpty {
+            items.append(MenuAction("Copy Output", symbol: "doc.on.doc") { Pasteboard.string = result })
+        }
+        return items
+    }
+}
+
 private struct StepDetail: View {
     let call: ToolCall
     var headless = false
@@ -92,6 +120,7 @@ private struct StepDetail: View {
             if !headless { header }
             if open { output }
         }
+        .menu { call.copyItems }
     }
 
     private var header: some View {

@@ -156,6 +156,12 @@ extension MarkdownUI.Theme {
                         .strokeBorder(edge, lineWidth: 0.5)
                 }
                 .copiesOnTap(configuration.content)
+                .macMenu {
+                    let shell = ["sh", "bash", "zsh", "shell", "console", "fish"].contains(language.lowercased())
+                    return [MenuAction(shell ? "Copy Command" : "Copy Code", symbol: "doc.on.doc") {
+                        Pasteboard.string = configuration.content.trimmingTrailingNewlines
+                    }]
+                }
                 // Padding, not only a margin: inside a list item the margin under a block is dropped.
                 .relativePadding(.bottom, length: .em(0.8))
                 .markdownMargin(top: .em(1.3), bottom: .em(0.8))

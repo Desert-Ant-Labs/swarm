@@ -38,13 +38,43 @@ extension View {
         }
         #endif
     }
+
+    /// A right-click menu on the Mac only, for a part of a view, such as a code block, whose
+    /// long-press on iPhone and iPad belongs to the message around it.
+    @ViewBuilder
+    func macMenu(_ items: @escaping () -> [MenuAction]) -> some View {
+        #if os(macOS)
+        modifier(MenuRegionModifier(items: items))
+        #else
+        self
+        #endif
+    }
 }
 
-/// Copy as Text and Copy as Markdown, for a message written in Markdown.
+/// Copy as Text and Copy as Markdown, for a message written in Markdown, then a Copy for each
+/// file path and bit of inline code in it: a right-click can't tell which word it's on, so the
+/// menu names each one.
 enum MessageCopy {
     static func items(_ markdown: String) -> [MenuAction] {
         [MenuAction("Copy as Text", symbol: "doc.on.doc") { Pasteboard.string = plainText(markdown) },
          MenuAction("Copy as Markdown", symbol: "text.document") { Pasteboard.string = markdown }]
+            + FileLinks.copyables(in: markdown).map(item)
+    }
+
+    private static func item(_ copyable: FileLinks.Copyable) -> MenuAction {
+        switch copyable {
+        case .path(let path):
+            MenuAction("Copy \(shortened(path))", symbol: "doc") { Pasteboard.string = path }
+        case .code(let code):
+            MenuAction("Copy \(shortened(code))", symbol: "chevron.left.forwardslash.chevron.right") { Pasteboard.string = code }
+        }
+    }
+
+    /// One line of at most 50 characters, cut in the middle, where a path's least telling part is.
+    static func shortened(_ text: String) -> String {
+        let line = text.components(separatedBy: .newlines).first ?? text
+        if line.count > 50 { return String(line.prefix(22)) + "…" + String(line.suffix(27)) }
+        return line == text ? line : line + "…"
     }
 
     /// The text as it reads, without Markdown's marks.

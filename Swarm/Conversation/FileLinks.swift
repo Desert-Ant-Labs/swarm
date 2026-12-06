@@ -25,6 +25,49 @@ enum FileLinks {
         return out.joined(separator: "\n")
     }
 
+    /// Something a message names that a right-click offers to copy on its own.
+    enum Copyable: Equatable {
+        case path(String)
+        case code(String)
+
+        var text: String {
+            switch self { case .path(let s), .code(let s): s }
+        }
+    }
+
+    /// The file paths and inline code in a message, in order, each once, outside fenced code
+    /// blocks, which have a menu of their own.
+    static func copyables(in markdown: String, limit: Int = 8) -> [Copyable] {
+        guard markdown.contains("/") || markdown.contains("`") else { return [] }
+        var found: [Copyable] = []
+        func add(_ c: Copyable) {
+            if found.count < limit, !c.text.isEmpty, !found.contains(c) { found.append(c) }
+        }
+        var fenced = false
+        for line in markdown.components(separatedBy: "\n") {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            if trimmed.hasPrefix("```") || trimmed.hasPrefix("~~~") { fenced.toggle(); continue }
+            guard !fenced else { continue }
+            let ns = line as NSString
+            var cursor = 0
+            func bare(_ text: String) {
+                let t = text as NSString
+                for m in barePath.matches(in: text, range: NSRange(location: 0, length: t.length)) {
+                    let p = t.substring(with: m.range(at: 1))
+                    if looksLikeFile(p) { add(.path(stripLine(p))) }
+                }
+            }
+            for m in codeSpan.matches(in: line, range: NSRange(location: 0, length: ns.length)) {
+                bare(ns.substring(with: NSRange(location: cursor, length: m.range.location - cursor)))
+                let inner = ns.substring(with: m.range(at: 1)).trimmingCharacters(in: .whitespaces)
+                add(looksLikeFile(inner) ? .path(stripLine(inner)) : .code(inner))
+                cursor = m.range.location + m.range.length
+            }
+            bare(ns.substring(from: cursor))
+        }
+        return found
+    }
+
     static func path(of url: URL) -> String? {
         guard url.scheme == scheme else { return nil }
         let raw = url.absoluteString.dropFirst(scheme.count + 1)
