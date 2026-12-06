@@ -43,6 +43,8 @@ enum DebugFlag: String, CaseIterable {
     case demoSuggestion = "SWARM_DEMO_SUGGESTION"
     /// With demo: the chat ends with answered questions and a question card open.
     case demoQuestions = "SWARM_DEMO_QUESTIONS"
+    /// With demo: a report from another session, read from this file, ends the chat, to see how it renders.
+    case demoReply = "SWARM_DEMO_REPLY"
     /// The demo's main session opens with the unread line halfway down.
     case demoUnread = "SWARM_DEMO_UNREAD"
     /// Turns an iPad to landscape at launch, for screenshots.

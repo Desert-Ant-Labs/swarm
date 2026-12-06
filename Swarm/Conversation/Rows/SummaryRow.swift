@@ -6,7 +6,19 @@ struct SummaryRow: View {
     let text: String
     var title = "Continued from an earlier conversation"
     var symbol = "text.line.first.and.arrowtriangle.forward"
-    @State private var open = false
+    /// Open, in the reply's own color: a message from another agent is written to be read,
+    /// unlike a summary or a skill's instructions.
+    var prominent = false
+    @State private var open: Bool
+
+    init(text: String, title: String = "Continued from an earlier conversation",
+         symbol: String = "text.line.first.and.arrowtriangle.forward", prominent: Bool = false) {
+        self.text = text
+        self.title = title
+        self.symbol = symbol
+        self.prominent = prominent
+        _open = State(initialValue: false)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: ChatStyle.space(Space.m)) {
@@ -35,7 +47,7 @@ struct SummaryRow: View {
                     .markdownTheme(.chat)
             .markdownCodeSyntaxHighlighter(.swarm)
                     .textSelection(.enabled).selectableTextTint()
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(prominent ? .primary : .secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.leading, ChatStyle.space(Space.xl) + ChatStyle.space(Space.xxs))
                     .transition(.opacity.combined(with: .offset(y: -4)))

@@ -42,8 +42,9 @@ struct ThreadRow: View {
         case .skill(let name, let text):
             SummaryRow(text: text, title: "Skill: \(name)", symbol: "book.pages")
                 .menu { MessageCopy.items(text) }
-        case .report(let text):
-            SummaryRow(text: text, title: "Report from an agent", symbol: "person.2")
+        case .report(let text, let from):
+            SummaryRow(text: text, title: from.map { "Message from \($0)" } ?? "Report from an agent",
+                       symbol: from == nil ? "person.2" : "bubble.left.and.text.bubble.right", prominent: true)
                 .menu { MessageCopy.items(text) }
         }
     }

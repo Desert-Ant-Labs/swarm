@@ -2,7 +2,7 @@ import Foundation
 
 /// A row of the conversation; consecutive tool calls fold into one "steps" block.
 struct ChatBlock: Identifiable, Equatable, Sendable {
-    enum Content: Equatable, Sendable { case user(String, [Data]), assistant(String), tools([ToolCall]), answers(ToolCall), event(String), summary(String), skill(String, String), report(String) }
+    enum Content: Equatable, Sendable { case user(String, [Data]), assistant(String), tools([ToolCall]), answers(ToolCall), event(String), summary(String), skill(String, String), report(String, from: String?) }
     let id: String
     let content: Content
     /// When its first item was recorded.
@@ -21,7 +21,7 @@ struct ChatBlock: Identifiable, Equatable, Sendable {
 
     private static func searchText(of content: Content) -> String {
         switch content {
-        case .user(let t, _), .assistant(let t), .event(let t), .summary(let t), .report(let t): t
+        case .user(let t, _), .assistant(let t), .event(let t), .summary(let t), .report(let t, _): t
         case .skill(let name, let t): name + "\n" + t
         case .tools(let calls): calls.map { [$0.summary, $0.detail, $0.result ?? ""].joined(separator: "\n") }.joined(separator: "\n")
         case .answers(let call): call.questions.map { [$0.header, $0.text, $0.answer ?? ""].joined(separator: "\n") }.joined(separator: "\n")
@@ -65,7 +65,7 @@ struct ChatBlock: Identifiable, Equatable, Sendable {
             case .event(let t): add(.event(t))
             case .summary(let t): add(.summary(t))
             case .skill(let name, let t): add(.skill(name, t))
-            case .report(let t): add(.report(t))
+            case .report(let t, let from): add(.report(t, from: from))
             }
         }
         flush()

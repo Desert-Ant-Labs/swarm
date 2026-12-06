@@ -129,8 +129,8 @@ struct TranscriptThread: Sendable {
                 append(.summary(text), id: id)
             case .skill(let name, let body, let id):
                 append(.skill(name, body), id: id)
-            case .report(let text, let id):
-                append(.report(text), id: id)
+            case .report(let text, let from, let id):
+                append(.report(text, from: from), id: id)
             case .plan(let todos):
                 if !history || self.todos.isEmpty { self.todos = todos }
             case .workingDirectory(let path):

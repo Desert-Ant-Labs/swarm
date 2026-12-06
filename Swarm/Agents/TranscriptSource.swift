@@ -107,7 +107,7 @@ protocol TranscriptBuilder: AnyObject {
     func event(_ text: String, id: String)
     func summary(_ text: String, id: String)
     func skill(_ name: String, _ body: String, id: String)
-    func report(_ text: String, id: String)
+    func report(_ text: String, from: String?, id: String)
     func plan(_ todos: [Todo])
     /// The folder the agent's relative paths are relative to.
     func workingDirectory(_ path: String)
@@ -138,7 +138,7 @@ enum TranscriptEvent: Equatable, Sendable {
     case event(String, id: String)
     case summary(String, id: String)
     case skill(String, String, id: String)
-    case report(String, id: String)
+    case report(String, from: String? = nil, id: String)
     case plan([Todo])
     case workingDirectory(String)
     case backgroundTask(String, BackgroundTask.Update)
@@ -168,7 +168,7 @@ final class TranscriptRecorder: TranscriptBuilder {
     func event(_ text: String, id: String) { events.append(.event(text, id: id)) }
     func summary(_ text: String, id: String) { events.append(.summary(text, id: id)) }
     func skill(_ name: String, _ body: String, id: String) { events.append(.skill(name, body, id: id)) }
-    func report(_ text: String, id: String) { events.append(.report(text, id: id)) }
+    func report(_ text: String, from: String?, id: String) { events.append(.report(text, from: from, id: id)) }
     func plan(_ todos: [Todo]) { events.append(.plan(todos)) }
     func workingDirectory(_ path: String) { events.append(.workingDirectory(path)) }
     func backgroundTask(_ id: String, _ update: BackgroundTask.Update) { events.append(.backgroundTask(id, update)) }

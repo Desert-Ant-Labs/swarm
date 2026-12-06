@@ -155,6 +155,13 @@ enum DemoMode {
                  result: "Your questions have been answered: \"\(checkpoint)\"=\"Account (Recommended)\", \"\(scope)\"=\"Keep marketing light, but match the footer.\". You can now continue with these answers in mind.")
             say("Saving the theme on the account, with a migration for the new column.")
         }
+        if let path = DebugFlag.demoReply.value, let text = try? String(contentsOfFile: path, encoding: .utf8) {
+            user("How did the run go?")
+            // As another session's report, the way it arrives, framing and all.
+            lines.append(["type": "user", "uuid": id(), "isMeta": true, "message": ["role": "user", "content":
+                "Another Claude session sent a message:\n<cross-session-message from=\"uds:/tmp/demo.sock\" from-name=\"gpu-kernels\">\n"
+                + text + "\n</cross-session-message>"]])
+        }
         // A minute apart, the last just now, so the unread line has times to go by.
         let start = Date.now.addingTimeInterval(-60 * Double(lines.count))
         for i in lines.indices {

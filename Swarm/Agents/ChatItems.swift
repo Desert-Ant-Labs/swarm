@@ -13,8 +13,8 @@ struct ChatItem: Identifiable, Equatable, Sendable {
         case summary(String)
         /// A skill the agent loaded: its name and markdown instructions, folded away.
         case skill(String, String)
-        /// A subagent's report, folded away.
-        case report(String)
+        /// A subagent's report, or a message from another session, named by `from`.
+        case report(String, from: String? = nil)
     }
     let id: String
     var kind: Kind

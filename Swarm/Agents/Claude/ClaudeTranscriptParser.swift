@@ -9,6 +9,9 @@ final class ClaudeTranscriptParser: TranscriptParser {
     private var lineDate: Date?
     /// The slash command just run, whose instructions Claude Code adds next as a hidden message.
     private var lastCommand: String?
+    /// Reports already shown: a message from another session is recorded twice, queued and
+    /// then delivered, and showed twice.
+    private var reported: Set<String> = []
 
     /// A message sent while Claude works is recorded as a queued_command attachment
     /// when taken up, not as a user message.
@@ -105,9 +108,11 @@ final class ClaudeTranscriptParser: TranscriptParser {
     /// A subagent's report handed back while Claude worked, without the harness framing.
     private func peerMessage(_ peer: [String: Any], id: String, into c: TranscriptBuilder) {
         if let report = peer["handbackReportText"] as? String, !report.isEmpty {
-            c.report(report.trimmingCharacters(in: .whitespacesAndNewlines), id: id)
-        } else if let body = peer["body"] as? String, let report = Self.cleanReport(body[...]) {
-            c.report(report, id: id)
+            let text = report.trimmingCharacters(in: .whitespacesAndNewlines)
+            if reported.insert(text).inserted { c.report(text, from: nil, id: id) }
+        } else if let body = peer["body"] as? String, let report = Self.cleanReport(body[...]),
+                  reported.insert(report).inserted {
+            c.report(report, from: nil, id: id)
         }
     }
 
@@ -186,6 +191,8 @@ final class ClaudeTranscriptParser: TranscriptParser {
     private static let outputFile = NSRegularExpression.fixed(#"written to:\s*(\S+?)\.?(?:\s|$)"#)
     private static let reminder = NSRegularExpression.fixed(#"<system-reminder[^>]*>[\s\S]*?(</system-reminder[^>]*>|\z)"#)
     private static let agentMessage = NSRegularExpression.fixed(#"<agent-message[^>]*>([\s\S]*?)(</agent-message>|\z)"#)
+    private static let sessionMessage = NSRegularExpression.fixed(#"<cross-session-message([^>]*)>([\s\S]*?)(</cross-session-message>|\z)"#)
+    private static let fromName = NSRegularExpression.fixed(#"from-name="([^"]*)""#)
 
     /// A user message, or something Claude Code records as one: a skill, a task report,
     /// a slash command, an interruption. Drops image size notes and local command output.
@@ -193,8 +200,11 @@ final class ClaudeTranscriptParser: TranscriptParser {
     /// the user's words, so only what it carries is kept.
     private func user(_ raw: String, images: [Data], id: String, meta: Bool = false, into c: TranscriptBuilder) {
         noteTaskNotifications(in: raw, into: c)
-        for (n, report) in Self.agentReports(in: raw).enumerated() {
-            c.report(report, id: "\(id)-report-\(n)")
+        for (n, report) in Self.agentReports(in: raw).enumerated() where reported.insert(report).inserted {
+            c.report(report, from: nil, id: "\(id)-report-\(n)")
+        }
+        for (n, message) in Self.sessionMessages(in: raw).enumerated() where reported.insert(message.text).inserted {
+            c.report(message.text, from: message.from, id: "\(id)-message-\(n)")
         }
         if raw.contains("<system-reminder") {
             for (n, note) in Self.tags("task-notification", in: raw).enumerated() {
@@ -340,11 +350,25 @@ final class ClaudeTranscriptParser: TranscriptParser {
         }
     }
 
-    private static func cleanReport(_ body: Substring) -> String? {
-        let lines = body.components(separatedBy: "\n").drop { line in
-            let t = line.trimmingCharacters(in: .whitespaces)
-            return t.isEmpty || t.hasPrefix("[Subagent hand-back]") || t.hasPrefix("[harness:")
+    /// Messages another named session sent, each with that session's name: Claude Code records
+    /// them as its own notes, so without this they didn't show at all.
+    static func sessionMessages(in text: String) -> [(text: String, from: String?)] {
+        guard text.contains("<cross-session-message") else { return [] }
+        return sessionMessage.matches(in: text, range: NSRange(text.startIndex..., in: text)).compactMap { match in
+            guard let body = Range(match.range(at: 2), in: text).flatMap({ cleanReport(text[$0]) }) else { return nil }
+            let attributes = Range(match.range(at: 1), in: text).map { String(text[$0]) } ?? ""
+            let name = fromName.firstMatch(in: attributes, range: NSRange(attributes.startIndex..., in: attributes))
+                .flatMap { Range($0.range(at: 1), in: attributes) }.map { String(attributes[$0]) }
+            return (body, name?.isEmpty == false ? name : nil)
         }
+    }
+
+    private static func cleanReport(_ body: Substring) -> String? {
+        // The harness's framing, on top or at the end: a bare tag such as
+        // <artifact-content-authored-by-others/>, the sentence explaining it, and its other notes.
+        // In Markdown the tag started an HTML block, so the text after it showed raw.
+        let lines = body.components(separatedBy: "\n").filter { !isFraming($0) }
+            .drop { $0.trimmingCharacters(in: .whitespaces).isEmpty }
         let report = lines.map { $0.hasPrefix("  ") ? String($0.dropFirst(2)) : $0 }
             .joined(separator: "\n")
             .replacingOccurrences(of: "<\\", with: "<")
@@ -352,10 +376,18 @@ final class ClaudeTranscriptParser: TranscriptParser {
         return report.isEmpty ? nil : report
     }
 
-    /// The message without its subagent reports and the harness lines about them.
+    private static func isFraming(_ line: String) -> Bool {
+        let t = line.trimmingCharacters(in: .whitespaces)
+        return t.hasPrefix("[Subagent hand-back]") || t.hasPrefix("[harness:")
+            || (t.hasPrefix("<") && t.hasSuffix("/>") && !t.contains(" "))
+            || t.hasPrefix("This agent read Artifact content written by people other than you")
+            || t.hasPrefix("The session that sent this message has handled Artifact content")
+    }
+
+    /// The message without its subagent reports, other sessions' messages, and the harness lines about them.
     private static func removingAgentMessages(_ text: String) -> String {
-        guard text.contains("<agent-message") else { return text }
-        var out = agentMessage.replacing(in: text)
+        guard text.contains("<agent-message") || text.contains("<cross-session-message") else { return text }
+        var out = sessionMessage.replacing(in: agentMessage.replacing(in: text))
         for marker in ["Another Claude session sent a message while you were working:", "Another Claude session sent a message:"] {
             out = out.replacingOccurrences(of: marker, with: "")
         }
