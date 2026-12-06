@@ -493,6 +493,18 @@ scripts/install.sh mac     # builds, then replaces ~/Applications/Swarm.app
 
 XcodeGen generates `Swarm.xcodeproj` from `project.yml`, so change the project in `project.yml`, not in Xcode. To run several builds at once, give each build its own folder: `DERIVED=.build/dd-mine scripts/build.sh mac`.
 
+### Commit hooks
+
+The repo is public, so install the hooks before you commit:
+
+```sh
+scripts/hooks/install.sh
+```
+
+The pre-push hook checks every commit you're about to push, and stops the push if one adds a key, an API token, an SSH public key, a Tailscale address or name, or a file that stays on your Mac, such as `.env`. It also checks each commit message against [AGENTS.md](AGENTS.md). It catches commits made with `--no-verify`, by an agent, or in a rebase. The pre-commit and commit-msg hooks run the same checks earlier, as you commit.
+
+To keep your own details out too, such as your machines' names and your email, add a line for each to `.git/info/private-words`. Git doesn't commit anything in `.git`.
+
 ### Packages
 
 Every package the app uses, including the packages those pull in, is locked to an exact commit in `Package.resolved`. The build scripts build only those commits, so a moved tag or a new release can't change what you build. A wrong or missing commit stops the build.

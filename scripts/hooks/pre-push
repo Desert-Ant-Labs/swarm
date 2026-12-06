@@ -1,0 +1,35 @@
+#!/bin/sh
+# Checks every commit about to be pushed: what each one changes, as scan does, and each
+# message, as commit-msg does. Catches commits made with --no-verify, by an agent, or in a
+# rebase or squash, which the commit hooks didn't see. Skip once with git push --no-verify.
+# This script's own folder, through the link in .git/hooks: the same scripts in any worktree.
+link=$(readlink "$0" || echo "$0")
+case $link in /*) ;; *) link="$(dirname "$0")/$link" ;; esac
+dir=$(cd "$(dirname "$link")" && pwd)
+zero=0000000000000000000000000000000000000000
+fail=0
+msg=$(mktemp)
+trap 'rm -f "$msg"' EXIT
+
+while read -r local_ref local_sha remote_ref remote_sha; do
+    [ "$local_sha" = $zero ] && continue    # a deleted branch sends nothing
+    if [ "$remote_sha" = $zero ] || ! git cat-file -e "$remote_sha" 2>/dev/null; then
+        # A new branch: from where it leaves what the remote has, else everything.
+        base=$(git merge-base "$local_sha" "refs/remotes/$1/HEAD" 2>/dev/null \
+            || git merge-base "$local_sha" "refs/remotes/$1/main" 2>/dev/null \
+            || git hash-object -t tree /dev/null)
+    else
+        base=$remote_sha
+    fi
+    "$dir/scan" "$base" "$local_sha" || fail=1
+    for c in $(git rev-list "$base..$local_sha" 2>/dev/null || git rev-list "$local_sha"); do
+        git log -1 --format=%B "$c" > "$msg"
+        "$dir/commit-msg" "$msg" --quiet 2>&1 | sed "s/^/  $(git log -1 --format='%h %s' "$c" | cut -c1-60): /" >&2
+        "$dir/commit-msg" "$msg" --quiet >/dev/null 2>&1 || fail=1
+    done
+done
+
+if [ $fail = 1 ]; then
+    printf '\nPush stopped: this repo is public. Fix these, or push with --no-verify\nif they belong in the repo.\n\n' >&2
+    exit 1
+fi

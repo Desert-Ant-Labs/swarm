@@ -41,7 +41,7 @@ extension Host {
         #endif
     }
 
-    /// `pv-mb` from `pv-mb.tail1234.ts.net` or `pv-mb.local`, lowercased.
+    /// `studio` from `studio.tail1234.ts.net` or `studio.local`, lowercased.
     static func firstLabel(_ name: String) -> String {
         name.split(separator: ".").first.map { $0.lowercased() } ?? ""
     }

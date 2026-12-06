@@ -1,0 +1,24 @@
+#!/bin/sh
+# Checks the commit message against AGENTS.md: a Conventional Commits header under 100
+# characters, no em or en dashes, and no AI attribution.
+# Install with scripts/hooks/install.sh. Skip once with git commit --no-verify.
+
+msg=$(grep -v '^#' "$1")
+header=$(printf '%s\n' "$msg" | head -1)
+problems=""
+add() { problems="$problems  $1
+"; }
+
+printf '%s' "$header" | grep -qE '^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)(\([a-z0-9-]+\))?!?: .+' \
+    || add "The header isn't a Conventional Commit, such as fix(sidebar): what changed"
+[ ${#header} -lt 100 ] || add "The header is ${#header} characters; keep it under 100"
+printf '%s' "$msg" | grep -q '[—–]' && add "The message has an em or en dash"
+printf '%s' "$msg" | grep -qiE 'co-authored-by:.*(claude|anthropic|openai|copilot|codex|cursor)|generated (with|by) (claude|chatgpt|codex|copilot|cursor)|noreply@anthropic\.com' \
+    && add "The message credits an AI tool"
+
+if [ -n "$problems" ]; then
+    # --quiet, from pre-push: only the problems, one a line.
+    if [ "$2" = --quiet ]; then printf '%s' "$problems" | sed 's/^  //' >&2
+    else printf '\nCommit stopped:\n\n%s\nEdit the message, or commit with --no-verify.\n\n' "$problems" >&2; fi
+    exit 1
+fi

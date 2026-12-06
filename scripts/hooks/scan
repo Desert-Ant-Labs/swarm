@@ -1,0 +1,64 @@
+#!/bin/sh
+# The checks behind the pre-commit and pre-push hooks: stops what would publish a secret, a
+# local file, or a personal detail. This repo is public: everything pushed is readable by anyone.
+#
+# Usage: scripts/hooks/scan --cached     what's staged
+#        scripts/hooks/scan <from> <to>   what commits <from>..<to> change
+#
+# Looks at the files and the lines they add for:
+#   - files that stay local: .env, keys, Local.xcconfig, host keys, fonts, built host tools,
+#     screenshots of real sessions, and RoyalVNC's Package.resolved, which builds rewrite
+#   - private keys, API tokens, SSH public keys, and Tailscale addresses and names
+#   - your own words, one extended regex a line, in .git/info/private-words, which git never
+#     commits: your machines' names, your email, your name
+
+if [ "$1" = --cached ]; then range="--cached"; else range="$1 $2"; fi
+
+problems=$(mktemp)
+trap 'rm -f "$problems"' EXIT
+
+for f in $(git diff $range --name-only --diff-filter=ACMR); do
+    case $f in
+        .env.example) ;;
+        .env|.env.*|*/.env) echo "$f: your settings stay in .env, out of git" ;;
+        *.p8|*.p12|*.pem|*.key|*_key|*.mobileprovision) echo "$f: a key or certificate" ;;
+        Local.xcconfig|*/Local.xcconfig) echo "$f: made from your .env" ;;
+        Swarm/Resources/HostKeys.txt) echo "$f: your machines' host keys" ;;
+        Swarm/Resources/Fonts/*) echo "$f: most font licenses forbid sharing" ;;
+        Swarm/Resources/HostTools/*) echo "$f: built by scripts/build.sh" ;;
+        design/screens/*) echo "$f: a screenshot of real sessions" ;;
+        Packages/RoyalVNC/Package.resolved) echo "$f: builds rewrite it, so run git checkout $f" ;;
+    esac
+done >> "$problems"
+
+# Each added line as "file:line: text", leaving out these hooks, which spell out the patterns.
+added=$(git diff $range -U0 --no-color --diff-filter=ACMR -- . ':!scripts/hooks/' | awk '
+    /^\+\+\+ b\// { file = substr($0, 7); next }
+    /^@@/ { split($3, a, ","); line = substr(a[1], 2); next }
+    /^\+/ { print file ":" line ": " substr($0, 2); line++ }')
+
+# check <what> <pattern> [allowed pattern]
+check() {
+    printf '%s\n' "$added" | grep -E -- "$2" | grep -vE -- "${3:-^$}" | head -3 | cut -c1-160 | sed "s/^/$1 in /" >> "$problems"
+}
+
+check "a private key" '^[^:]+:[0-9]+: *-----BEGIN [A-Z ]*PRIVATE KEY-----'
+check "an API token" 'AKIA[0-9A-Z]{16}|gh[pousr]_[0-9A-Za-z]{30,}|github_pat_[0-9A-Za-z_]{30,}|xox[abprs]-[0-9A-Za-z-]{10,}|sk-ant-[0-9A-Za-z_-]{20,}|sk-[0-9A-Za-z]{32,}|AIza[0-9A-Za-z_-]{35}|eyJ[0-9A-Za-z_-]{10,}\.eyJ[0-9A-Za-z_-]{10,}'
+check "an SSH public key" '(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp[0-9]+) AAAA[0-9A-Za-z+/]{40,}'
+check "a Tailscale address" '(^|[^0-9.])100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.[0-9]{1,3}\.[0-9]{1,3}([^0-9/]|$)'
+check "a tailnet name" '[a-z0-9-]+\.ts\.net' 'tail1234\.ts\.net|machine\.tail'
+
+# In the main .git, which worktrees share.
+words="$(git rev-parse --git-common-dir)/info/private-words"
+if [ -f "$words" ]; then
+    grep -vE '^[[:space:]]*(#|$)' "$words" | while IFS= read -r word; do
+        printf '%s\n' "$added" | grep -iE -- "$word" | head -3 | cut -c1-160 | sed 's/^/a private word in /'
+    done >> "$problems"
+fi
+
+if [ -s "$problems" ]; then
+    {
+        sed 's/^/  /' "$problems"
+    } >&2
+    exit 1
+fi

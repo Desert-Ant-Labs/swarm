@@ -20,14 +20,14 @@ struct MarkdownRenderTests {
 
     | Host | Before | After |
     |------|-------:|------:|
-    | pv-mini | 42 ms | 9 ms |
-    | pv-mb | 51 ms | 11 ms |
-    | ant-a | 120 ms | 30 ms |
+    | studio | 42 ms | 9 ms |
+    | laptop | 51 ms | 11 ms |
+    | server | 120 ms | 30 ms |
 
     The numbers are the median of 50 ticks. Run it yourself:
 
     ```sh
-    scripts/bench.sh --host pv-mb --ticks 50
+    scripts/bench.sh --host studio --ticks 50
     ```
 
     > A host behind a slow link still waits on its first read; the cache only helps from the second.

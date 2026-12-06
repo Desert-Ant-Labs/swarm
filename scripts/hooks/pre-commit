@@ -1,0 +1,12 @@
+#!/bin/sh
+# Stops a commit that adds a secret, a local file, or a personal detail: an early warning before
+# pre-push checks everything that leaves this Mac. See scan for what it looks for.
+# Skip once with git commit --no-verify.
+# This script's own folder, through the link in .git/hooks: the same scripts in any worktree.
+link=$(readlink "$0" || echo "$0")
+case $link in /*) ;; *) link="$(dirname "$0")/$link" ;; esac
+dir=$(cd "$(dirname "$link")" && pwd)
+if ! "$dir/scan" --cached; then
+    printf '\nCommit stopped: this repo is public. Fix these and stage again,\nor commit with --no-verify if they belong in the repo.\n\n' >&2
+    exit 1
+fi
