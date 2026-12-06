@@ -16,6 +16,8 @@ enum Theme {
     static let send = color(palette.send)
     /// The app's background: cream in light mode, the terminal's dark in dark.
     static let canvas = color(palette.canvas)
+    /// A file open to read: Markdown, text and code, a step closer to white than the canvas.
+    static let document = color(palette.document)
     /// The terminal's background, the same as `canvas`.
     static let terminal = canvas
     /// Raised surfaces on the canvas: message bubbles, cards, code blocks.

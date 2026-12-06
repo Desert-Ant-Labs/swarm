@@ -34,6 +34,11 @@ extension View {
         background(Theme.canvas.ignoresSafeArea())
     }
 
+    /// Under a file open to read, out to the window's edges.
+    func documentBackground() -> some View {
+        background(Theme.document.ignoresSafeArea())
+    }
+
     /// Takes all the room offered, on the canvas: a pane that centers its content.
     func fillsCanvas() -> some View {
         frame(maxWidth: .infinity, maxHeight: .infinity).canvasBackground()

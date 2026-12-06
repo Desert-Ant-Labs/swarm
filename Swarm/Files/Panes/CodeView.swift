@@ -31,7 +31,7 @@ struct CodeView: View {
                 unwrapped(colored)
             }
         }
-        .background(Theme.canvas)
+        .background(Theme.document)
         #if DEBUG
         .defaultScrollAnchor(DebugFlag.fileMiddle.isSet ? .center : nil)
         #endif

@@ -56,7 +56,7 @@ struct TextPane: View {
             content
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .scrollEdgeEffectStyle(.soft, for: [.top, .bottom])
-                .canvasBackground()
+                .documentBackground()
                 .onGeometryChange(for: Bool.self) { $0.size.width < 560 } action: { narrow = $0 }
                 .paneBar(title: doc.name, subtitle: subtitle, isRoot: isRoot, onClose: onClose) { paneActions }
                 .background {
@@ -303,7 +303,7 @@ struct TextPane: View {
         #if os(macOS)
         .scrollTopFade()
         #endif
-        .background(Theme.canvas)
+        .background(Theme.document)
         .environment(\.openURL, OpenURLAction { url in
             if url.scheme == nil || url.isFileURL {
                 onOpenLink(url.isFileURL ? url.path : url.relativeString)

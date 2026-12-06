@@ -22,6 +22,8 @@ struct Palette: Sendable {
     var send: Pair
     /// The app's background.
     var canvas: Pair
+    /// A file open to read: a step closer to white than the canvas in light mode, the canvas in dark.
+    var document: Pair
     /// Raised surfaces on the canvas: message bubbles, cards, code blocks.
     var surface: Pair
     /// Floating surfaces: menus, popovers, the composer.
@@ -113,6 +115,7 @@ extension Palette {
         onAccent: Pair(light: 0xFBFAF4, dark: 0x0E1113),
         send: Pair(light: 0x0E1113, dark: 0xFBFAF4),
         canvas: Pair(light: 0xFBFAF4, dark: 0x101216),
+        document: Pair(light: 0xFEFDFA, dark: 0x101216),
         surface: Pair(light: 0xF2F1EB, dark: 0x1B1E23),
         elevated: Pair(light: 0xFFFFFF, dark: 0x1F2227),
         sidebar: Pair(light: 0xF2F1EB, dark: 0x0B0D10),
