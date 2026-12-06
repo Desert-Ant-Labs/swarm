@@ -45,7 +45,11 @@ struct RootView: View {
             Text("Everything running in it stops.")
         }
         .sheet(isPresented: Bindable(window).showShortcuts) { ShortcutsView().leadingSheet() }
+        #if os(macOS)
+        .overlay(alignment: .top) { if window.showCommands { CommandOverlay() } }
+        #else
         .sheet(isPresented: Bindable(window).showCommands) { CommandPanel().leadingSheet() }
+        #endif
         .overlay {
             if let doc = window.fullImage {
                 FullScreenImage(doc: doc) { withAnimation(Motion.gentle) { window.fullImage = nil } }

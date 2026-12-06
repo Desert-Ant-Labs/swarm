@@ -10,7 +10,7 @@ struct SwarmCommands: Commands {
                 .keyboardShortcut("f", modifiers: .command)
         }
         CommandMenu("Session") {
-            Button("Command Panel…") { model.showCommands = true }
+            Button("Command Panel…") { model.showCommands.toggle() }
                 .keyboardShortcut("k", modifiers: .command)
             Button("Switch Terminal and Chat") {
                 if let id = model.selectedID { model.toggleMode(for: id) }

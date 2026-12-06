@@ -1,10 +1,12 @@
 import SwiftUI
 
 /// Command-K: every action and session behind one field; type to narrow, arrows to move, Return to run.
+/// A card floating over the window on the Mac, which opens and runs at once; a sheet on iPhone and iPad.
+/// The list is made once as it opens: rebuilt on every session update, it slowed typing, and rows
+/// moved under the arrow keys as sessions' activity changed.
 struct CommandPanel: View {
     @Environment(AppModel.self) private var model
     @Environment(WindowState.self) private var window
-    @Environment(\.dismiss) private var dismiss
     #if os(macOS)
     @Environment(\.openWindow) private var openWindow
     #else
@@ -13,6 +15,8 @@ struct CommandPanel: View {
     @AppStorage(Appearance.key) private var appearance: Appearance = .system
     @State private var query = ""
     @State private var highlighted = 0
+    @State private var all: [Command] = []
+    @State private var recent: [Command] = []
     @FocusState private var focused: Bool
 
     struct Command: Identifiable {
@@ -25,10 +29,13 @@ struct CommandPanel: View {
         var dot = false
         var shortcut: String? = nil
         var destructive = false
+        /// Opens a sheet or a cover on iPhone and iPad, so it waits for the panel's sheet to go.
+        var presents = false
         let run: () -> Void
     }
 
     var body: some View {
+        let matches = matches
         VStack(spacing: 0) {
             HStack(spacing: Space.s) {
                 Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
@@ -40,7 +47,7 @@ struct CommandPanel: View {
                     #if os(iOS)
                     .textInputAutocapitalization(.never)
                     #endif
-                    .onSubmit(runHighlighted)
+                    .onSubmit { if matches.indices.contains(highlighted) { run(matches[highlighted]) } }
             }
             .padding(Space.l)
             ScrollViewReader { proxy in
@@ -60,18 +67,23 @@ struct CommandPanel: View {
                 }
             }
             .overlay {
-                if matches.isEmpty { Text("Nothing matches").foregroundStyle(.secondary) }
+                if matches.isEmpty, !all.isEmpty { Text("Nothing matches").foregroundStyle(.secondary) }
             }
         }
         #if os(macOS)
-        .frame(minWidth: 480, idealWidth: 560, minHeight: 360, idealHeight: 440)
-        #endif
+        .frame(width: 560, height: 420)
+        #else
         .background(Theme.canvas)
-        .onAppear { focused = true }
+        #endif
+        .onAppear {
+            all = commands
+            recent = recentSessions.map(goTo)
+            focused = true
+        }
         .onChange(of: query) { _, _ in highlighted = 0 }
-        .onKeyPress(.downArrow) { move(1); return .handled }
-        .onKeyPress(.upArrow) { move(-1); return .handled }
-        .onKeyPress(.escape) { dismiss(); return .handled }
+        .onKeyPress(.downArrow) { move(1, in: matches.count); return .handled }
+        .onKeyPress(.upArrow) { move(-1, in: matches.count); return .handled }
+        .onKeyPress(.escape) { close(); return .handled }
         #if os(iOS)
         .presentationDetents([.medium, .large])
         #endif
@@ -104,10 +116,8 @@ struct CommandPanel: View {
     /// Titles that start with what's typed, then any title or subtitle that contains it. With nothing
     /// typed, the three sessions active most recently come first, then everything else as listed.
     private var matches: [Command] {
-        let all = commands
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()
         guard !q.isEmpty else {
-            let recent = recentSessions.map(goTo)
             let ids = Set(recent.map(\.id))
             return recent + all.filter { !ids.contains($0.id) }
         }
@@ -139,17 +149,17 @@ struct CommandPanel: View {
                 list.append(Command(id: "mode", title: chat ? "Show Terminal" : "Show Chat", symbol: chat ? "apple.terminal" : "bubble.left",
                                     shortcut: "⌘T") { model.toggleMode(for: id) })
             }
-            list.append(Command(id: "files", title: "Files", symbol: "folder", shortcut: "⌘O") {
+            list.append(Command(id: "files", title: "Files", symbol: "folder", shortcut: "⌘O", presents: true) {
                 model.files.browseFiles(for: id, from: session.path)
             })
             if let host = model.hosts.host(named: session.host) {
-                list.append(Command(id: "screen", title: "Screen", subtitle: host.name, symbol: "display", shortcut: "⇧⌘S") {
+                list.append(Command(id: "screen", title: "Screen", subtitle: host.name, symbol: "display", shortcut: "⇧⌘S", presents: true) {
                     showScreen(host, for: id)
                 })
             }
         }
-        list.append(Command(id: "new", title: "New Session", symbol: "plus", shortcut: "⌘N") { window.showNewSession = true })
-        list.append(Command(id: "pinned", title: "Pinned", symbol: "pin", shortcut: "⇧⌘P") { model.showPinned = true })
+        list.append(Command(id: "new", title: "New Session", symbol: "plus", shortcut: "⌘N", presents: true) { window.showNewSession = true })
+        list.append(Command(id: "pinned", title: "Pinned", symbol: "pin", shortcut: "⇧⌘P", presents: true) { model.showPinned = true })
         for shell in model.shells where shell.id != window.selectedID {
             list.append(Command(id: "go-\(shell.id)", title: shell.name, subtitle: "\(shell.host) · no tmux",
                                 symbol: "apple.terminal") { window.selectedID = shell.id })
@@ -167,8 +177,8 @@ struct CommandPanel: View {
                 appearance = option
             })
         }
-        list.append(Command(id: "settings", title: "Settings", symbol: "gearshape", shortcut: "⌘,") { model.showSettings = true })
-        list.append(Command(id: "shortcuts", title: "Keyboard Shortcuts", symbol: "keyboard", shortcut: "⌘/") { window.showShortcuts = true })
+        list.append(Command(id: "settings", title: "Settings", symbol: "gearshape", shortcut: "⌘,", presents: true) { model.showSettings = true })
+        list.append(Command(id: "shortcuts", title: "Keyboard Shortcuts", symbol: "keyboard", shortcut: "⌘/", presents: true) { window.showShortcuts = true })
         if let id = window.selectedID, let shell = model.shell(id: id) {
             list.append(Command(id: "close", title: "Close Shell", subtitle: shell.name, symbol: "xmark", destructive: true) {
                 model.closeShell(id)
@@ -198,22 +208,26 @@ struct CommandPanel: View {
         #endif
     }
 
-    private func move(_ step: Int) {
-        guard !matches.isEmpty else { return }
-        highlighted = (highlighted + step + matches.count) % matches.count
+    private func move(_ step: Int, in count: Int) {
+        guard count > 0 else { return }
+        highlighted = (highlighted + step + count) % count
     }
 
-    private func runHighlighted() {
-        guard matches.indices.contains(highlighted) else { return }
-        run(matches[highlighted])
-    }
+    private func close() { window.showCommands = false }
 
-    /// Closes the panel first, so it doesn't cover what the command opens.
+    /// Closes the panel and runs the command at once. On iPhone and iPad, a command that opens a
+    /// sheet waits for the panel's own sheet to go, since only one shows at a time.
     private func run(_ c: Command) {
-        dismiss()
-        Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(250))
-            c.run()
+        close()
+        #if os(iOS)
+        if c.presents {
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(250))
+                c.run()
+            }
+            return
         }
+        #endif
+        c.run()
     }
 }
