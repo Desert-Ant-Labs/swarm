@@ -8,7 +8,8 @@ cd "${0:A:h}/.."
 target=${1:-mac}
 dd=${DERIVED:-.build/dd}
 
-out=$(scripts/build.sh $target)
+# Printed before the check: under set -e a failed build otherwise ended the script with nothing shown.
+out=$(scripts/build.sh $target) || true
 print -r -- "$out"
 [[ $out == *"BUILD SUCCEEDED"* ]] || exit 1
 

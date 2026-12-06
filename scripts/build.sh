@@ -28,6 +28,7 @@ until mkdir .build/xcodegen.lock 2>/dev/null; do sleep 0.3; done
 scripts/fonts.sh && xcodegen generate -q && generated=0 || generated=$?
 rmdir .build/xcodegen.lock
 (( generated == 0 )) || exit $generated
+. scripts/packages.sh
 case ${1:-sim} in
   sim)    dest="platform=iOS Simulator,name=$simulator" ;;
   ipad)   dest="platform=iOS Simulator,name=${SWARM_IPAD_SIMULATOR:-iPad Pro 13-inch (M5)}" ;;
@@ -38,6 +39,6 @@ case ${1:-sim} in
   *)      dest="platform=iOS Simulator,id=$1" ;;
 esac
 xcodebuild -project Swarm.xcodeproj -scheme "${scheme:-Swarm}" -destination "$dest" \
-  -clonedSourcePackagesDirPath .build/spm -derivedDataPath "$dd" \
+  -clonedSourcePackagesDirPath .build/spm -derivedDataPath "$dd" $locked \
   -skipPackagePluginValidation -skipMacroValidation -allowProvisioningUpdates build 2>&1 \
   | grep -E "^/.*error:.*|^xcodebuild: error:|Unable to find a destination|BUILD (SUCCEEDED|FAILED)" | grep -v "SPMCustomBuildCommand" | sort -u

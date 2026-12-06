@@ -493,6 +493,22 @@ scripts/install.sh mac     # builds, then replaces ~/Applications/Swarm.app
 
 XcodeGen generates `Swarm.xcodeproj` from `project.yml`, so change the project in `project.yml`, not in Xcode. To run several builds at once, give each build its own folder: `DERIVED=.build/dd-mine scripts/build.sh mac`.
 
+### Packages
+
+Every package the app uses, including the packages those pull in, is locked to an exact commit in `Package.resolved`. The build scripts build only those commits, so a moved tag or a new release can't change what you build. A wrong or missing commit stops the build.
+
+To update the packages, change the versions in `project.yml` if you need to, then run:
+
+```sh
+scripts/update-packages.sh
+```
+
+The script resolves the newest versions those allow and writes their commits to `Package.resolved`. Review the change before you commit it:
+
+```sh
+git diff Package.resolved
+```
+
 Read [ARCHITECTURE.md](ARCHITECTURE.md) before you change the code. ARCHITECTURE.md describes the folders and how data moves between them. One tmux server on each machine runs every agent there, so a wrong tmux command can stop every session on that machine.
 
 ## License

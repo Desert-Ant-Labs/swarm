@@ -12,7 +12,8 @@ until mkdir .build/xcodegen.lock 2>/dev/null; do sleep 0.3; done
 scripts/fonts.sh && xcodegen generate -q && generated=0 || generated=$?
 rmdir .build/xcodegen.lock
 (( generated == 0 )) || exit $generated
+. scripts/packages.sh
 xcodebuild -project Swarm.xcodeproj -scheme Swarm -destination "platform=iOS Simulator,name=$simulator" \
-  -clonedSourcePackagesDirPath .build/spm -derivedDataPath "$dd" \
+  -clonedSourcePackagesDirPath .build/spm -derivedDataPath "$dd" $locked \
   -skipPackagePluginValidation -skipMacroValidation "$@" test 2>&1 \
   | grep -E "^/.*error:.*|^xcodebuild: error:|✘|Test run with|TEST (SUCCEEDED|FAILED)|\*\* TEST" | grep -v "SPMCustomBuildCommand" | sort -u
