@@ -53,7 +53,7 @@ struct NewSessionView: View {
                         Menu {
                             Picker("Run", selection: $agentKind) {
                                 Label("Terminal", systemImage: "terminal").tag("")
-                                Label("Temporary Shell", systemImage: "apple.terminal").tag(Self.shellKind)
+                                Label("Terminal without tmux", systemImage: "apple.terminal").tag(Self.shellKind)
                                 ForEach(agents, id: \.kind) { a in
                                     Label { Text(a.name) } icon: { a.mark.image(size: 15) }
                                         .tag(a.kind.rawValue)
@@ -68,7 +68,7 @@ struct NewSessionView: View {
                                     else { Image(systemName: isShell ? "apple.terminal" : "terminal").font(.system(size: 15)) }
                                 }
                                 .frame(width: Size.rowIcon)
-                                Text(agent?.name ?? (isShell ? "Temporary Shell" : "Terminal"))
+                                Text(agent?.name ?? (isShell ? "Terminal without tmux" : "Terminal"))
                                 Image(systemName: "chevron.up.chevron.down")
                                     .font(.caption.weight(.semibold))
                                     .foregroundStyle(.tertiary)

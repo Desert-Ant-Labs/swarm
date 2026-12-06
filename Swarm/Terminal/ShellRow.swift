@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// A shell outside tmux in the session list: its name, how long it has run, its host, and "temporary".
+/// A shell outside tmux in the session list: its name, how long it has run, its host, and "no tmux".
 struct ShellRow: View {
     @Environment(AppModel.self) private var model
     let shell: AppShell
@@ -22,7 +22,7 @@ struct ShellRow: View {
             }
             HStack(spacing: Space.m) {
                 Label(shell.host, systemImage: model.sessions.machines[shell.host]?.symbol ?? "macmini")
-                Label("temporary", systemImage: "apple.terminal")
+                Label("no tmux", systemImage: "apple.terminal")
             }
             .metaLine()
         }

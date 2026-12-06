@@ -13,7 +13,7 @@ private struct WorkspaceTitle: ViewModifier {
         let terminal = id.flatMap { model.terminals.existing($0) }
         content
             .navigationTitle(terminal?.sessionName ?? "")
-            .navigationSubtitle([terminal?.host.name, terminal?.isShell == true ? "temporary" : id.flatMap { model.session(id: $0)?.branch }]
+            .navigationSubtitle([terminal?.host.name, terminal?.isShell == true ? "no tmux" : id.flatMap { model.session(id: $0)?.branch }]
                 .compactMap { $0 }.joined(separator: " · "))
     }
 }

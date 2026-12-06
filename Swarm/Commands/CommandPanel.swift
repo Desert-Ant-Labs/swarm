@@ -151,7 +151,7 @@ struct CommandPanel: View {
         list.append(Command(id: "new", title: "New Session", symbol: "plus", shortcut: "⌘N") { window.showNewSession = true })
         list.append(Command(id: "pinned", title: "Pinned", symbol: "pin", shortcut: "⇧⌘P") { model.showPinned = true })
         for shell in model.shells where shell.id != window.selectedID {
-            list.append(Command(id: "go-\(shell.id)", title: shell.name, subtitle: "\(shell.host) · temporary",
+            list.append(Command(id: "go-\(shell.id)", title: shell.name, subtitle: "\(shell.host) · no tmux",
                                 symbol: "apple.terminal") { window.selectedID = shell.id })
         }
         for s in model.visibleSessions where s.id != window.selectedID {
