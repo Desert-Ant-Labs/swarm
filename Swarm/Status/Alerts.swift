@@ -10,7 +10,8 @@ import UIKit
 @MainActor
 final class Alerts: NSObject, UNUserNotificationCenterDelegate {
     static let shared = Alerts()
-    var open: ((String) -> Void)?
+    /// Opens a session, at the transcript entry the notification is about when it names one.
+    var open: ((_ session: String, _ message: String?) -> Void)?
     /// The sessions on screen, which need no notification.
     var visible: () -> Set<String> = { [] }
     private var waiting: Set<String> = []
@@ -56,7 +57,9 @@ final class Alerts: NSObject, UNUserNotificationCenterDelegate {
     }
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
-        guard let id = response.notification.request.content.userInfo["session"] as? String else { return }
-        await MainActor.run { Alerts.shared.open?(id) }
+        let info = response.notification.request.content.userInfo
+        guard let id = info["session"] as? String else { return }
+        let message = info["message"] as? String
+        await MainActor.run { Alerts.shared.open?(id, message) }
     }
 }

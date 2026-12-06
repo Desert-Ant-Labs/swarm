@@ -41,7 +41,8 @@ final class AppModel {
         window.model = self
         if !windows.contains(where: { $0 === window }) { windows.append(window) }
         if keyWindow == nil { keyWindow = window }
-        if window.selectedID == nil, let pending = pendingSelection {
+        // A tapped notification beats the session the window had when the app last closed.
+        if let pending = pendingSelection, !windows.contains(where: { $0 !== window && $0.selectedID == pending }) {
             pendingSelection = nil
             window.selectedID = pending
         }
@@ -69,16 +70,28 @@ final class AppModel {
     }
 
     /// Shows a session: in the window that already has it, else in the window in front, else in a new one.
-    func show(_ id: String) {
+    /// Shows the session: in the window that has it, else in the one in front. `message`, a
+    /// transcript entry, opens its chat scrolled there, as a tapped notification does.
+    func show(_ id: String, at message: String? = nil) {
+        if let message, session(id: id)?.hasConversation ?? true {
+            jumps[id] = message
+            chosenModes[id] = .conversation
+        }
         if windows.contains(where: { $0.selectedID == id }) {
             bringForward(id)
         } else if let keyWindow {
             keyWindow.selectedID = id
             keyWindow.isSessionDrawerOpen = false
+        } else if let openWindowAction {
+            openWindowAction(id)
         } else {
-            openWindowAction?(id)
+            // Before any window opened, such as a tap that launched the app: the first one takes it.
+            pendingSelection = id
         }
     }
+
+    /// The transcript entry each session's chat scrolls to when it next shows, by session.
+    var jumps: [String: String] = [:]
 
     /// Brings forward the window showing `id`.
     func bringForward(_ id: String) {
@@ -253,7 +266,7 @@ final class AppModel {
         sessions.onPublish = { store in Alerts.shared.update(store.sessions) }
         #endif
         Alerts.shared.visible = { [weak self] in self?.isActive == true ? Set(self?.sessionsOnScreen ?? []) : [] }
-        Alerts.shared.open = { [weak self] id in self?.show(id) }
+        Alerts.shared.open = { [weak self] id, message in self?.show(id, at: message) }
         CommandKeyHoldMonitor.shared.onChange = { [weak self] held in
             withAnimation(Motion.quick) { self?.commandHeld = held }
         }

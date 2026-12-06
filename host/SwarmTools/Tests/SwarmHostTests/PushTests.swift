@@ -116,6 +116,20 @@ struct PushTests {
         #expect(PushText.lastReply(transcriptTail: Data("{\"type\":\"user\"}".utf8)) == nil)
     }
 
+    /// A push names the entry it's about: Claude's last words for a reply, its last step for a question.
+    @Test func messageIsTheEntryThePushIsAbout() throws {
+        let transcript = """
+        {"type":"user","uuid":"u1","message":{"content":"hi"}}
+        {"type":"assistant","uuid":"a1","message":{"content":[{"type":"text","text":"Reply"}]}}
+        {"type":"assistant","uuid":"a2","message":{"content":[{"type":"tool_use","name":"AskUserQuestion"}]}}
+        """
+        #expect(PushText.lastEntry(transcriptTail: Data(transcript.utf8), withText: true) == "a1")
+        #expect(PushText.lastEntry(transcriptTail: Data(transcript.utf8), withText: false) == "a2")
+        let push = OutgoingPush.make(for: Self.phone(), session: Self.session, kind: .done, title: "api", body: "Reply", sound: true, message: "a1")
+        let payload = try #require(JSONSerialization.jsonObject(with: push.payload) as? [String: Any])
+        #expect(payload["message"] as? String == "a1")
+    }
+
     /// Signed with a key made for the test, then checked with its public half.
     @Test func providerTokenIsES256() throws {
         let key = P256.Signing.PrivateKey()

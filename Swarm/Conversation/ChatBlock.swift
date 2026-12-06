@@ -103,6 +103,14 @@ struct ChatBlocks: Equatable, Sendable {
         version += 1
     }
 
+    /// The block that shows a transcript entry: an entry's items are its id, or its id and a
+    /// block number. Nil until the entry is read.
+    static func block(showing entry: String, items: [ChatItem], blocks: [ChatBlock]) -> String? {
+        guard let index = items.lastIndex(where: { $0.id == entry || $0.id.hasPrefix(entry + "-") }) else { return nil }
+        let starts = Dictionary(items.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { a, _ in a })
+        return blocks.last { (starts[$0.id] ?? .max) <= index }?.id
+    }
+
     /// The first block recorded after `readTo`, and how many messages came from there on. A
     /// second's grace, since tmux keeps activity in whole seconds.
     static func unread(in blocks: [ChatBlock], after readTo: Double) -> (id: String, count: Int)? {

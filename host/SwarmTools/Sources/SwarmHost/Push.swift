@@ -139,8 +139,9 @@ public struct OutgoingPush: Codable, Equatable, Sendable {
 
     /// A session needing you comes as a banner, with sound unless another push just made one. A finished
     /// one comes quietly unless the phone asks for a banner. Needing you sorts above finished in the stack.
+    /// `message` is the transcript entry the push is about, so a tap opens the conversation there.
     public static func make(for phone: Phone, session: PushSession, kind: PushKind, title: String, body: String,
-                            sound: Bool) -> OutgoingPush {
+                            sound: Bool, message: String? = nil) -> OutgoingPush {
         let id = session.id(onHost: phone.host)
         let quiet = kind == .done && phone.finishedStyle != "banner"
         var aps: [String: Any] = [
@@ -154,6 +155,7 @@ public struct OutgoingPush: Codable, Equatable, Sendable {
             aps["thread-id"] = id
             payload["aps"] = aps
             payload["session"] = id
+            if let message, !message.isEmpty { payload["message"] = message }
         }
         let data = (try? JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys, .withoutEscapingSlashes])) ?? Data()
         return OutgoingPush(token: phone.token, env: phone.env, topic: phone.topic, collapse: collapseID("needs-\(id)"), payload: data)
@@ -213,6 +215,21 @@ public enum PushText {
     }
 
     /// The start of Claude's last reply, from the end of its transcript: Markdown marks dropped, 180 characters.
+    /// The id of Claude's last entry in the transcript, or of its last with words in it: the
+    /// message a push is about.
+    public static func lastEntry(transcriptTail data: Data, withText: Bool) -> String? {
+        var id: String?
+        for line in data.split(separator: 0x0A) {
+            guard line.count > 20, String(decoding: line, as: UTF8.self).contains("\"type\":\"assistant\""),
+                  let entry = try? JSONSerialization.jsonObject(with: Data(line)) as? [String: Any],
+                  entry["type"] as? String == "assistant", let uuid = entry["uuid"] as? String,
+                  let content = (entry["message"] as? [String: Any])?["content"] as? [[String: Any]] else { continue }
+            let words = content.contains { $0["type"] as? String == "text" && ($0["text"] as? String)?.contains(where: { !$0.isWhitespace }) == true }
+            if words || !withText { id = uuid }
+        }
+        return id
+    }
+
     public static func lastReply(transcriptTail data: Data) -> String? {
         var reply: String?
         for line in data.split(separator: 0x0A) {

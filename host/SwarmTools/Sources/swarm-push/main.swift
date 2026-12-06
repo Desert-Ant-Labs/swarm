@@ -37,6 +37,8 @@ struct Job: Codable {
     var body: String
     var mark: String
     var tokens: [String]
+    /// The transcript entry the push is about.
+    var message: String?
 }
 
 /// A push for the event, sent from a detached copy of this program so Claude Code never waits on it.
@@ -74,7 +76,10 @@ func hook() {
     // Each phone's own settings, and its rule for this session, say whether it wants this.
     all = all.filter { $0.wants(kind, session) && !$0.isLooking(at: session, now: now()) }
     guard !all.isEmpty else { return }
-    let job = Job(kind: kind, session: session, title: session.name, body: body, mark: mark, tokens: all.map(\.token))
+    // The message it's about: Claude's reply, or for a question its latest step, which asks it.
+    let message = (event["transcript_path"] as? String).flatMap { transcriptTail($0) }
+        .flatMap { PushText.lastEntry(transcriptTail: $0, withText: kind == .done) }
+    let job = Job(kind: kind, session: session, title: session.name, body: body, mark: mark, tokens: all.map(\.token), message: message)
     let file = paths.pushState + "/job-" + UUID().uuidString
     guard let data = try? JSONEncoder().encode(job), (try? Files.write(data, to: file)) != nil else { return }
     if !spawnDetached(["--queued", file]) { unlink(file) }
@@ -93,7 +98,8 @@ func queued(_ file: String) {
     let targets = phones().filter { job.tokens.contains($0.token) && !$0.isLooking(at: job.session, now: now()) }
     guard !targets.isEmpty else { return }
     let sound = soundTurn()
-    _ = sendAll(targets.map { OutgoingPush.make(for: $0, session: job.session, kind: job.kind, title: job.title, body: job.body, sound: sound) })
+    _ = sendAll(targets.map { OutgoingPush.make(for: $0, session: job.session, kind: job.kind, title: job.title, body: job.body, sound: sound,
+                                                    message: job.message) })
 }
 
 /// Runs this program again in its own session, with no terminal or pipes of the hook's, and doesn't wait.
@@ -241,11 +247,16 @@ func tmuxSession() -> PushSession? {
 
 /// The first lines of Claude's last reply, from the last 256 KB of the transcript.
 func lastReply(_ path: String) -> String? {
+    transcriptTail(path).flatMap { PushText.lastReply(transcriptTail: $0) }
+}
+
+/// The last 256 KB of the transcript.
+func transcriptTail(_ path: String) -> Data? {
     guard let handle = FileHandle(forReadingAtPath: path) else { return nil }
     defer { try? handle.close() }
     let size = (try? handle.seekToEnd()) ?? 0
     try? handle.seek(toOffset: size > 262_144 ? size - 262_144 : 0)
-    return PushText.lastReply(transcriptTail: handle.readDataToEndOfFile())
+    return handle.readDataToEndOfFile()
 }
 
 func shortHost() -> String {

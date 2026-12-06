@@ -82,6 +82,8 @@ sub hook {
     }
     # Each phone's own settings, and its rule for this session, say whether it wants this.
     @phones = grep { wants($_, $kind, $tmux) && !looking($_, $tmux) } @phones or return;
+    # The message it's about: Claude's reply, or for a question its latest step, which asks it.
+    my $message = last_entry($event->{transcript_path}, $kind eq 'done');
 
     defined(my $pid = fork) or return;
     return if $pid;
@@ -97,7 +99,7 @@ sub hook {
     my %asked = map { $_->{token} => 1 } @phones;
     @phones = grep { $asked{$_->{token}} && !looking($_, $tmux) } phones() or exit 0;
     my $sound = sound_turn();
-    send_all([map { push_for($_, $tmux, $kind, $title, $body, $sound) } @phones]);
+    send_all([map { push_for($_, $tmux, $kind, $title, $body, $sound, $message) } @phones]);
     exit 0;
 }
 
@@ -338,6 +340,27 @@ sub tmux_session {
     return { name => $name, key => "$socket/$name", typing => $typing, session => sub { "$_[0]/$socket/$name" } };
 }
 
+# The id of Claude's last entry in the transcript, or of its last with words in it.
+sub last_entry {
+    my ($path, $with_text) = @_;
+    $path or return;
+    open(my $in, '<', $path) or return;
+    my $size = -s $in;
+    seek $in, $size > 262144 ? $size - 262144 : 0, 0;
+    my $id;
+    while (my $line = <$in>) {
+        next unless $line =~ /"type":"assistant"/;
+        my $entry = eval { decode_json($line) } or next;
+        next unless ($entry->{type} // '') eq 'assistant' && defined $entry->{uuid};
+        my $content = $entry->{message}{content};
+        next unless ref $content eq 'ARRAY';
+        my $words = grep { ($_->{type} // '') eq 'text' && ($_->{text} // '') =~ /\S/ } @$content;
+        $id = $entry->{uuid} if $words || !$with_text;
+    }
+    close $in;
+    return $id;
+}
+
 # The first lines of Claude's last reply, from the end of the transcript.
 sub last_reply {
     my $path = shift or return;
@@ -368,7 +391,7 @@ sub last_reply {
 # finished one comes quietly unless the phone asks for a banner (a session's own Everything
 # rule with finished off also comes quietly). Needing you sorts above finished in the stack.
 sub push_for {
-    my ($phone, $tmux, $kind, $title, $body, $sound) = @_;
+    my ($phone, $tmux, $kind, $title, $body, $sound, $message) = @_;
     my $session = $tmux->{session}->($phone->{HOST});
     my $quiet = $kind eq 'done' && finished_style($phone) ne 'banner';
     my %payload = (aps => { alert => { title => $title, body => $body },
@@ -378,6 +401,7 @@ sub push_for {
     if (length $session) {
         $payload{aps}{'thread-id'} = $session;
         $payload{session} = $session;
+        $payload{message} = $message if defined $message && length $message;
     }
     my $collapse = collapse_id("needs-$session");
     return { token => $phone->{token}, env => $phone->{ENV}, topic => $phone->{TOPIC},

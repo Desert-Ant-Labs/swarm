@@ -128,12 +128,31 @@ struct ThreadList: View {
             }
         }
         .onChange(of: conversation.blocksVersion) { if find.shown { find.refresh(in: conversation.blocks) } }
+        .task(id: model.jumps[conversation.session.id]) { await jumpToTapped() }
         .scrollDismissesKeyboard(.interactively)
         .floatingChrome()
         #if os(macOS)
         .scrollTopFade()
         #endif
         .canvasBackground()
+    }
+
+    /// Scrolls to the message a tapped notification is about, once it's read: the push can
+    /// come before the transcript reaches the app. After the first load, which scrolls to the end.
+    private func jumpToTapped() async {
+        let id = conversation.session.id
+        guard let entry = model.jumps[id] else { return }
+        for _ in 0..<40 {
+            if !conversation.items.isEmpty, let block = ChatBlocks.block(showing: entry, items: conversation.items, blocks: conversation.blocks) {
+                try? await Task.sleep(for: .milliseconds(450))
+                guard !Task.isCancelled else { return }
+                scroll.jump(to: block, in: conversation.blocks, anchor: .top)
+                break
+            }
+            try? await Task.sleep(for: .milliseconds(250))
+            guard !Task.isCancelled else { return }
+        }
+        if model.jumps[id] == entry { model.jumps[id] = nil }
     }
 
     #if DEBUG && targetEnvironment(simulator)
