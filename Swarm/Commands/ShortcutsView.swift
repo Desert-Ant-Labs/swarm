@@ -33,7 +33,7 @@ struct ShortcutsView: View {
         ]),
         ("Writing to the agent", [
             Item(keys: "⌘↩", what: "Send"),
-            Item(keys: "⇧⌘↩", what: "Send queued messages now"),
+            Item(keys: "⌘S", what: "Send the oldest queued message now"),
             Item(keys: "⇥", what: "Use the agent's suggested reply"),
             Item(keys: "esc", what: "Stop the agent"),
         ]),

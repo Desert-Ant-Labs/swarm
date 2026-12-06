@@ -133,11 +133,32 @@ final class AgentInput {
 
     func interrupt() async { await press(source.interruptKey) }
 
+    /// Sends one queued message now, the oldest without `message`, and leaves the rest queued.
+    /// Interrupting the agent makes it take its whole queue, so with more than one queued, the
+    /// queue comes back first, as Delete takes it, then the agent is interrupted, the message
+    /// goes in on its own and the rest are queued again, in order.
+    func sendQueuedNow(_ message: PendingMessage? = nil) async {
+        let queued = pending.all.filter(\.queued)
+        guard !sendingQueued, let chosen = message ?? queued.first else { return }
+        guard queued.count > 1, source.recallQueue(length: 1) != nil else { return await sendAllQueuedNow() }
+        sendingQueued = true
+        defer { sendingQueued = false }
+        let length = queued.map(\.text.count).reduce(0, +) + max(queued.count - 1, 0) + 2
+        var recalled = false
+        guard await runKeys({ recalled = try await $0.recallQueue(length: length) }), recalled else { return }
+        for m in queued { pending.remove(m.id) }
+        guard await runKeys({ try await $0.press([source.interruptKey], pause: 0) }) else { return }
+        try? await Task.sleep(for: .seconds(Timing.interruptToEnter))
+        await readScreen()
+        try? await send(chosen.text)
+        for m in queued where m.id != chosen.id { try? await send(m.text) }
+    }
+
     /// Interrupts the agent so it takes up the queue, then Enter in case it put the queue back
     /// in its input box.
     /// Both keys go in one command, the pause on the host: two round trips and a wait here
     /// made it feel stuck over a phone link.
-    func sendQueuedNow() async {
+    private func sendAllQueuedNow() async {
         guard !sendingQueued else { return }
         sendingQueued = true
         guard await runKeys({ try await $0.press([source.interruptKey, "Enter"], pause: Timing.interruptToEnter) }) else {

@@ -56,8 +56,13 @@ struct ThreadList: View {
             .animation(Motion.quick, value: state)
             // Behind the thread, not in it: a hidden view in the stack still took a gap of spacing,
             // and the thread moved a line when it came with the agent starting, and again when it went.
+            // ⌘S, or ⇧⌘↩, sends the oldest queued message, whatever the agent's state reads.
             .background {
-                if state == .working, conversation.pending.contains(where: \.queued) {
+                if conversation.pending.contains(where: \.queued) {
+                    Button("Send Now") { Task { await conversation.sendQueuedNow() } }
+                        .keyboardShortcut("s", modifiers: .command)
+                        .opacity(0)
+                        .accessibilityHidden(true)
                     Button("Send Now") { Task { await conversation.sendQueuedNow() } }
                         .keyboardShortcut(.return, modifiers: [.command, .shift])
                         .opacity(0)

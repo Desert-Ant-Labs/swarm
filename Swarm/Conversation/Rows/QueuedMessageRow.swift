@@ -44,7 +44,7 @@ struct QueuedMessageRow: View {
             var items = MessageCopy.items(message.text)
             if waits {
                 items.append(MenuAction("Send Now", symbol: "arrow.up.circle") {
-                    Task { await conversation.sendQueuedNow() }
+                    Task { await conversation.sendQueuedNow(message) }
                 })
             }
             items.append(MenuAction("Delete", symbol: "trash", destructive: true) { delete() })
@@ -62,7 +62,7 @@ struct QueuedMessageRow: View {
             guard waits else { return }
             if sendNow == message {
                 sendNow = nil
-                Task { await conversation.sendQueuedNow() }
+                Task { await conversation.sendQueuedNow(message) }
             } else {
                 sendNow = message
                 Task {
