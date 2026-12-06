@@ -28,7 +28,7 @@ struct NewSessionView: View {
                         Spacer(minLength: Space.m)
                         Menu {
                             Picker("Machine", selection: $hostName) {
-                                ForEach(model.hosts.hosts) { h in
+                                ForEach(model.hosts.thisMacFirst) { h in
                                     Label(h.name, systemImage: symbol(h.name)).tag(h.name)
                                 }
                             }
@@ -53,7 +53,7 @@ struct NewSessionView: View {
                         Menu {
                             Picker("Run", selection: $agentKind) {
                                 Label("Terminal", systemImage: "terminal").tag("")
-                                Label("Shell outside tmux", systemImage: "apple.terminal").tag(Self.shellKind)
+                                Label("Temporary Shell", systemImage: "apple.terminal").tag(Self.shellKind)
                                 ForEach(agents, id: \.kind) { a in
                                     Label { Text(a.name) } icon: { a.mark.image(size: 15) }
                                         .tag(a.kind.rawValue)
@@ -68,7 +68,7 @@ struct NewSessionView: View {
                                     else { Image(systemName: isShell ? "apple.terminal" : "terminal").font(.system(size: 15)) }
                                 }
                                 .frame(width: Size.rowIcon)
-                                Text(agent?.name ?? (isShell ? "Shell outside tmux" : "Terminal"))
+                                Text(agent?.name ?? (isShell ? "Temporary Shell" : "Terminal"))
                                 Image(systemName: "chevron.up.chevron.down")
                                     .font(.caption.weight(.semibold))
                                     .foregroundStyle(.tertiary)
@@ -91,7 +91,7 @@ struct NewSessionView: View {
                 } footer: {
                     if isShell {
                         VStack(alignment: .leading, spacing: Space.xs) {
-                            Text("Not in tmux. It ends when you close it or quit Swarm.")
+                            Text("Ends when you close it or quit Swarm, and only this device shows it.")
                             if folderExists == false { Text("New folder. Start creates it.") }
                         }
                     } else if taken {
@@ -133,7 +133,7 @@ struct NewSessionView: View {
                 hostName = preset.host
                 directory = preset.folder
             } else {
-                if hostName.isEmpty { hostName = model.hosts.defaultHost?.name ?? "" }
+                if hostName.isEmpty { hostName = model.hosts.newSessionHost?.name ?? "" }
                 directory = startFolder(on: hostName)
             }
             suggestName()

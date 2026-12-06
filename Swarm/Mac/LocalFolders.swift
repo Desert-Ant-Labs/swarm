@@ -5,11 +5,11 @@ import AppKit
 enum LocalFolders {
     /// Whether the host is this Mac or has a share mounted here.
     static func reachable(_ host: Host) -> Bool {
-        isThisMac(host) || !shares(of: host).isEmpty
+        host.isThisMac || !shares(of: host).isEmpty
     }
 
     static func local(_ path: String, on host: Host, home: String, isDirectory: Bool = true) -> URL? {
-        if isThisMac(host) { return URL(fileURLWithPath: path, isDirectory: isDirectory) }
+        if host.isThisMac { return URL(fileURLWithPath: path, isDirectory: isDirectory) }
         for share in shares(of: host) {
             guard share.name == host.user else { continue }
             let root = home.hasSuffix("/") ? String(home.dropLast()) : home
@@ -31,32 +31,21 @@ enum LocalFolders {
         NSWorkspace.shared.activateFileViewerSelecting([url])
     }
 
-    /// Matches the host against localhost and this Mac's network name, which is also its tailnet name.
-    private static func isThisMac(_ host: Host) -> Bool {
-        let names = [host.name, host.address].map { firstLabel($0) }
-        if names.contains("localhost") || host.address == "127.0.0.1" { return true }
-        let mine = [firstLabel(ProcessInfo.processInfo.hostName)]
-        return !Set(names).isDisjoint(with: mine)
-    }
-
     private struct Share { let name: String; let mount: URL }
 
     /// The host's network shares mounted here, matched by each volume's remount URL.
     private static func shares(of host: Host) -> [Share] {
-        let wanted = Set([host.name, host.address].map(firstLabel))
+        let wanted = Set([host.name, host.address].map(Host.firstLabel))
         let volumes = FileManager.default.mountedVolumeURLs(includingResourceValuesForKeys: [.volumeURLForRemountingKey],
                                                             options: [.skipHiddenVolumes]) ?? []
         return volumes.compactMap { volume in
             guard let remote = try? volume.resourceValues(forKeys: [.volumeURLForRemountingKey]).volumeURLForRemounting,
-                  let server = remote.host, wanted.contains(firstLabel(server)) else { return nil }
+                  let server = remote.host, wanted.contains(Host.firstLabel(server)) else { return nil }
             let name = remote.path.split(separator: "/").first.map { String($0).removingPercentEncoding ?? String($0) } ?? ""
             return Share(name: name, mount: volume)
         }
     }
 
-    private static func firstLabel(_ name: String) -> String {
-        String(name.lowercased().split(separator: ".").first ?? "")
-    }
 }
 
 /// The code editor folders open in, from Settings: VS Code, Cursor or Zed, whichever are

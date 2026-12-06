@@ -28,6 +28,23 @@ struct Host: Codable, Hashable, Identifiable, Sendable {
 extension Host {
     /// The hosts from SWARM_HOSTS in .env; the first is the default for new sessions.
     static var defaults: [Host] { AppConfig.hosts }
+
+    /// Whether this is the Mac the app runs on: localhost, or this Mac's network name, which is
+    /// also its tailnet name. Never on iPhone and iPad.
+    var isThisMac: Bool {
+        #if os(macOS)
+        let names = [name, address].map(Self.firstLabel)
+        if names.contains("localhost") || address == "127.0.0.1" { return true }
+        return names.contains(Self.firstLabel(ProcessInfo.processInfo.hostName))
+        #else
+        false
+        #endif
+    }
+
+    /// `pv-mb` from `pv-mb.tail1234.ts.net` or `pv-mb.local`, lowercased.
+    static func firstLabel(_ name: String) -> String {
+        name.split(separator: ".").first.map { $0.lowercased() } ?? ""
+    }
 }
 
 @Observable
@@ -50,6 +67,12 @@ final class HostStore {
     }
 
     var defaultHost: Host? { hosts.first { $0.name == defaultHostName } ?? hosts.first }
+
+    /// Where a new session starts: this Mac when it's one of the machines, else the default.
+    var newSessionHost: Host? { hosts.first(where: \.isThisMac) ?? defaultHost }
+
+    /// The machines for picking one, this Mac first.
+    var thisMacFirst: [Host] { hosts.filter(\.isThisMac) + hosts.filter { !$0.isThisMac } }
 
     func host(named name: String) -> Host? { hosts.first { $0.name == name } }
 
