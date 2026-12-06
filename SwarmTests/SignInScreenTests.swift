@@ -26,6 +26,19 @@ struct SignInScreenTests {
         #expect(signIn.asksForCode)
     }
 
+    /// Claude Code's newer wording, "the URL", with the code box under the prompt.
+    @Test func theNewerScreenStillAsksForTheCode() throws {
+        let link = "https://claude.ai/oauth/authorize?code=true&state=STATE0123456789"
+        let lines = [String(repeating: "▔", count: 100), "   Login", "",
+                     "   Browser didn't open? Use the URL below to sign in (c to copy)", "", link, "",
+                     "   Hold Shift (Option in iTerm2, Fn in Terminal.app) while selecting to use your", "   terminal's native copy", "",
+                     "   Paste code here if prompted", "  ╭" + String(repeating: "─", count: 94) + "╮",
+                     "  │ ▯" + String(repeating: " ", count: 92) + "│", "  ╰" + String(repeating: "─", count: 94) + "╯", "", "   Esc to cancel"]
+        let signIn = try #require(ClaudeScreen.signIn(in: lines))
+        #expect(signIn.url?.absoluteString == link)
+        #expect(signIn.asksForCode)
+    }
+
     @Test func aShortLinkKeepsTheCodeBelowItApart() {
         let lines = [String(repeating: "─", count: 80), "  Enter this one-time code", "  https://auth.openai.com/codex/device", "  ABCD-EFGHI"]
         let signIn = ScreenText.signIn(in: lines, marker: "Enter this one-time code", message: "Sign in to Codex")

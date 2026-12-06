@@ -217,9 +217,13 @@ enum ScreenText {
     /// A sign-in flow in the screen's last lines, once `marker` starts or ends a line:
     /// a bare URL, a bare one-time code line, and whether `pastePrompt` shows.
     static func signIn(in lines: [String], marker: String, pastePrompt: String? = nil, message: String) -> AgentSignIn? {
+        // Without case: Claude Code's "use the url below" became "use the URL below", and the
+        // sign-in went unseen.
         let recent = lines.suffix(30).map { $0.trimmingCharacters(in: .whitespaces) }
-        guard recent.contains(where: { $0.hasPrefix(marker) || $0.hasSuffix(marker) }) else { return nil }
-        let asks = pastePrompt.map { p in recent.contains { $0.hasPrefix(p) } } ?? false
+        let lower = recent.map { $0.lowercased() }
+        let mark = marker.lowercased()
+        guard lower.contains(where: { $0.hasPrefix(mark) || $0.hasSuffix(mark) }) else { return nil }
+        let asks = pastePrompt.map { p in lower.contains { $0.hasPrefix(p.lowercased()) } } ?? false
         let code = recent.first { $0.wholeMatch(of: #/[A-Z0-9]{4}-[A-Z0-9]{4,5}/#) != nil }
         return AgentSignIn(message: message, url: wrappedURL(in: lines.suffix(30).map { $0 }), code: code, asksForCode: asks)
     }
