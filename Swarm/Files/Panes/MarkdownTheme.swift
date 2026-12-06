@@ -197,7 +197,7 @@ extension MarkdownUI.Theme {
                 Rectangle()
                     .fill(rule)
                     .frame(height: 1)
-                    .markdownMargin(top: .em(2.2), bottom: .em(2.2))
+                    .markdownMargin(top: .em(3), bottom: .em(3))
             }
             .image { configuration in
                 configuration.label
