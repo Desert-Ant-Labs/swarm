@@ -29,7 +29,7 @@ extension View {
     /// the ones around it, under a Copy for the selected text when there is any.
     func menu(_ items: @escaping () -> [MenuAction]) -> some View {
         #if os(macOS)
-        modifier(MenuRegionModifier(items: items))
+        modifier(MenuRegionModifier(items: items, highlights: true))
         #else
         contextMenu {
             ForEach(items()) { item in
@@ -44,7 +44,7 @@ extension View {
     @ViewBuilder
     func macMenu(_ items: @escaping () -> [MenuAction]) -> some View {
         #if os(macOS)
-        modifier(MenuRegionModifier(items: items))
+        modifier(MenuRegionModifier(items: items, highlights: false))
         #else
         self
         #endif
@@ -88,13 +88,27 @@ enum MessageCopy {
 /// see-through or behind another, which a menu region's bounds alone can't tell.
 private final class Hovered { var isOn = false }
 
+/// Whether the view's menu is open, for its highlight.
+@MainActor @Observable private final class MenuOpen { var isOn = false }
+
 private struct MenuRegionModifier: ViewModifier {
     let items: () -> [MenuAction]
+    /// A soft ground behind the view while its menu is open, so you see what the menu is for.
+    let highlights: Bool
     @State private var hovered = Hovered()
+    @State private var open = MenuOpen()
 
     func body(content: Content) -> some View {
         content
-            .background(MenuRegion(items: items, hovered: hovered))
+            .background {
+                if highlights {
+                    RoundedRectangle.rounded(Radius.s)
+                        .fill(Color.primary.opacity(open.isOn ? 0.06 : 0))
+                        .padding(-Space.s)
+                        .animation(Motion.quick, value: open.isOn)
+                }
+            }
+            .background(MenuRegion(items: items, hovered: hovered, open: highlights ? open : nil))
             .onHover { hovered.isOn = $0 }
     }
 }
@@ -103,22 +117,26 @@ private struct MenuRegionModifier: ViewModifier {
 private struct MenuRegion: NSViewRepresentable {
     let items: () -> [MenuAction]
     let hovered: Hovered
+    let open: MenuOpen?
 
     func makeNSView(context: Context) -> RegionView {
         let view = RegionView()
         view.items = items
         view.hovered = hovered
+        view.open = open
         return view
     }
 
     func updateNSView(_ view: RegionView, context: Context) {
         view.items = items
         view.hovered = hovered
+        view.open = open
     }
 
     final class RegionView: NSView {
         var items: () -> [MenuAction] = { [] }
         fileprivate var hovered = Hovered()
+        fileprivate var open: MenuOpen?
         override var isFlipped: Bool { true }
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
@@ -172,7 +190,14 @@ private struct MenuRegion: NSViewRepresentable {
             if i > 0 { menu.addItem(.separator()) }
             for item in section { menu.addItem(MenuItem(item)) }
         }
-        NSMenu.popUpContextMenu(menu, with: event, for: innermost)
+        // The innermost view that highlights, such as the message around a table or code block.
+        let lit = hits.first { $0.open != nil }?.open
+        lit?.isOn = true
+        // Next turn of the run loop, so the highlight draws before the menu takes over.
+        DispatchQueue.main.async {
+            NSMenu.popUpContextMenu(menu, with: event, for: innermost)
+            lit?.isOn = false
+        }
         return true
     }
 
