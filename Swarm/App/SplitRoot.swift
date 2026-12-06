@@ -13,6 +13,8 @@ struct SplitRoot<Session: View, Panel: View>: View {
     @State private var windowWidth: CGFloat = 0
     /// The panel just closed, still drawn while its column slides away. Dragged shut, the column
     /// otherwise lost its content mid-collapse and sometimes stopped there as an empty strip.
+    /// Let go once the column is gone: a hidden panel kept its toolbar items in the window's toolbar,
+    /// such as after switching from a session with files open to one without.
     @State private var closingPanel: String?
     /// The saved panel width, read only on open or session change so the column never chases its own size.
     @State private var panelOpenWidth: CGFloat = PanelWidth.saved(for: nil)
@@ -69,8 +71,18 @@ struct SplitRoot<Session: View, Panel: View>: View {
         }
         #endif
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { windowWidth = $0 }
+        // A session switch shows or hides the panel at once: sliding it shut on the way to a session
+        // without files made switching feel slow. The panel's own button still slides it.
+        .transaction(value: window.selectedID) { $0.animation = nil }
         .onChange(of: openFiles) { old, new in
-            closingPanel = new == nil ? old : nil
+            // Kept to slide away only when the panel itself closed, not when the session changed.
+            closingPanel = new == nil && old == window.selectedID ? old : nil
+            if new == nil, let old, closingPanel == old {
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(500))
+                    if closingPanel == old, openFiles == nil { closingPanel = nil }
+                }
+            }
             panelOpenWidth = PanelWidth.saved(for: new)
             #if os(macOS)
             guard old != nil, new != nil, old != new else { return }
