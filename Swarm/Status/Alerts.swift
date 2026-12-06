@@ -50,16 +50,30 @@ final class Alerts: NSObject, UNUserNotificationCenterDelegate {
         if !answered.isEmpty { UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: answered) }
     }
 
+    // The completion-handler forms, called back on the main thread: with the async forms, Swift
+    // called the system's handler from a background thread once they returned, and UIKit's
+    // assertion that it runs on the main thread ended the app when a notification was tapped.
+
     /// The app shows its own notifications while it's open; a push arriving then repeats what
     /// the list already shows, so it stays quiet.
-    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
-        notification.request.trigger is UNPushNotificationTrigger ? [] : [.banner, .sound]
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+                                            withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+        let options: UNNotificationPresentationOptions = notification.request.trigger is UNPushNotificationTrigger ? [] : [.banner, .sound]
+        nonisolated(unsafe) let completion = completionHandler
+        DispatchQueue.main.async { completion(options) }
     }
 
-    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+                                            withCompletionHandler completionHandler: @escaping () -> Void) {
         let info = response.notification.request.content.userInfo
-        guard let id = info["session"] as? String else { return }
+        let id = info["session"] as? String
         let message = info["message"] as? String
-        await MainActor.run { Alerts.shared.open?(id, message) }
+        nonisolated(unsafe) let completion = completionHandler
+        DispatchQueue.main.async {
+            MainActor.assumeIsolated {
+                if let id { Alerts.shared.open?(id, message) }
+            }
+            completion()
+        }
     }
 }
