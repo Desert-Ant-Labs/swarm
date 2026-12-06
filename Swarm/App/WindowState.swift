@@ -38,6 +38,10 @@ final class WindowState {
     var findInConversation = 0
     var showShortcuts = false
     var showCommands = false
+    #if os(iOS)
+    /// The window's trailing edge is the Duo's rail, where the trailing column's toolbar stands.
+    var onRail = false
+    #endif
     /// The session ⌘W asks to end.
     var confirmEnd: TmuxSession?
     var fullImage: RemoteDocument?

@@ -32,6 +32,7 @@ extension View {
 /// rebuilt the items on every focus change and the app hung.
 struct PaneBar<Accessory: View, Actions: View>: ViewModifier {
     @Environment(\.panelShowsClose) private var hasClose
+    @Environment(\.railSession) private var railSession
     @Environment(\.panelBack) private var panelBack
     let title: String
     let subtitle: String
@@ -92,6 +93,12 @@ struct PaneBar<Accessory: View, Actions: View>: ViewModifier {
                     if let back = panelBack { PanelBackButton(back: back) }
                     actions
                 }
+                #if os(iOS)
+                if let railSession {
+                    ToolbarSpacer(.fixed, placement: .primaryAction)
+                    RailSessionToolbar(id: railSession)
+                }
+                #endif
             }
         #endif
     }

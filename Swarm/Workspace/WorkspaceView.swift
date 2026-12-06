@@ -11,15 +11,16 @@ struct WorkspaceView: View {
     @Environment(AppModel.self) private var model
     @Environment(WindowState.self) private var window
     #if os(iOS)
-    @State private var keyboardUp = false
     /// The toolbar is the Duo's vertical rail, detected as a trailing inset much larger than the leading one.
     @State private var onRail = false
     @State private var width: CGFloat = 1000
     #endif
     @Environment(\.listFillsWindow) private var listFillsWindow
-    @State private var photos: [PhotosPickerItem] = []
-    @State private var uploading = false
-    @State private var newTerminalName: String?
+    @Environment(\.isRegularWidth) private var isRegularWidth
+    private var chrome: WorkspaceChrome { model.chrome(id) }
+    #if os(iOS)
+    private var keyboardUp: Bool { chrome.keyboardUp }
+    #endif
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// Which session the id is, not what it's doing: reading the session itself would redraw
@@ -105,16 +106,20 @@ struct WorkspaceView: View {
         .toolbarBackgroundVisibility(mode == .terminal ? .visible : .hidden, for: .navigationBar)
         #endif
         .toolbar {
-            WorkspaceToolbar(id: id, terminal: terminal, isToolbarCrowded: isToolbarCrowded, isMinimal: isToolbarMinimal, transcriptBlocked: transcriptBlocked,
-                             photos: $photos, uploading: $uploading, newTerminalName: $newTerminalName)
+            // On the Duo with files or pins open, the panel stands at the rail and carries these.
+            if !model.panelHasRail(id, in: window, regular: isRegularWidth) {
+                WorkspaceToolbar(id: id, terminal: terminal, isToolbarCrowded: isToolbarCrowded, isMinimal: isToolbarMinimal, transcriptBlocked: transcriptBlocked,
+                                 photos: Bindable(chrome).photos, uploading: Bindable(chrome).uploading,
+                                 newTerminalName: Bindable(chrome).newTerminalName)
+            }
         }
-        .newTerminalAlert(name: $newTerminalName, id: id, terminal: terminal)
+        .newTerminalAlert(name: Bindable(chrome).newTerminalName, id: id, terminal: terminal)
         .background { ScreenShortcut(id: id, host: terminal.host) }
         #if os(iOS)
         .onGeometryChange(for: Bool.self) { $0.safeAreaInsets.trailing - $0.safeAreaInsets.leading > 40 } action: { onRail = $0 }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in keyboardUp = true }
-        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in keyboardUp = false }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in chrome.keyboardUp = true }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in chrome.keyboardUp = false }
         #endif
         .onChange(of: model.files.topDocuments[id]?.id) { _, new in
             if new != nil { _ = terminal.view.resignFirstResponder() }

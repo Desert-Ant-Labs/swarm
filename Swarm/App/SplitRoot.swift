@@ -71,6 +71,9 @@ struct SplitRoot<Session: View, Panel: View>: View {
         }
         #endif
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { windowWidth = $0 }
+        #if os(iOS)
+        .onGeometryChange(for: Bool.self) { $0.safeAreaInsets.trailing - $0.safeAreaInsets.leading > 40 } action: { window.onRail = $0 }
+        #endif
         // A session switch shows or hides the panel at once: sliding it shut on the way to a session
         // without files made switching feel slow. The panel's own button still slides it.
         .transaction(value: window.selectedID) { $0.animation = nil }

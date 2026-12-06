@@ -393,6 +393,15 @@ final class AppModel {
     /// Sessions whose side panel shows their host's screen.
     var screenInPanel: [String: Host] = [:]
 
+    /// Each session's toolbar state, by session.
+    @ObservationIgnored private var chromes: [String: WorkspaceChrome] = [:]
+    func chrome(_ id: String) -> WorkspaceChrome {
+        if let c = chromes[id] { return c }
+        let c = WorkspaceChrome()
+        chromes[id] = c
+        return c
+    }
+
     /// Sessions whose side panel shows the pinned messages, over their files.
     var pinsInPanel: Set<String> = []
 

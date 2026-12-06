@@ -111,10 +111,15 @@ struct RootView: View {
                            model.screenHost = host
                            model.screenInPanel[id] = nil
                        })
-        } else if model.pinsInPanel.contains(id) {
-            PinsPanel(id: id)
         } else {
-            FileInspector(id: id)
+            Group {
+                if model.pinsInPanel.contains(id) {
+                    PinsPanel(id: id)
+                } else {
+                    FileInspector(id: id)
+                }
+            }
+            .environment(\.railSession, model.panelHasRail(id, in: window, regular: isRegularWidth) ? id : nil)
         }
     }
 
