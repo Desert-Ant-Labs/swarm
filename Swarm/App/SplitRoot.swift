@@ -59,7 +59,7 @@ struct SplitRoot<Session: View, Panel: View>: View {
         #if os(iOS)
         .toolbar(removing: .sidebarToggle)
         .overlay(alignment: .leading) { SidebarDragGuide(width: sidebarDragWidth) }
-        .withPanelColumn(inspectorShown.wrappedValue ? openFiles : nil, selection: window.selectedID) { id in
+        .withPanelColumn(inspectorShown.wrappedValue && !panelStepsAside ? openFiles : nil, selection: window.selectedID) { id in
             if showsPins {
                 ResizablePanel(width: $pinsWidth, limit: panelWidthLimit, minimum: ColumnLayout.pinsMinWidth) { panel(id) }
             } else {
@@ -104,6 +104,16 @@ struct SplitRoot<Session: View, Panel: View>: View {
             }
             #endif
         }
+        #if os(iOS)
+        .onChange(of: openFiles != nil && panelStepsAside, initial: true) { _, aside in window.panelAside = aside }
+        #endif
+        .onChange(of: panelContent) { old, new in
+            // Pins or the screen opened over files: the sidebar makes room as for a panel opening.
+            guard isRegularWidth, old != nil, new != nil, old != new, window.columns != .detailOnly,
+                  windowWidth < ColumnLayout.sidebarTuckBreakpoint else { return }
+            sidebarTuckedAway = true
+            withAnimation(Motion.gentle) { window.columns = .detailOnly }
+        }
         .onChange(of: openFiles != nil) { _, open in
             guard isRegularWidth else { return }
             if open, window.columns != .detailOnly, windowWidth < ColumnLayout.sidebarTuckBreakpoint {
@@ -125,6 +135,24 @@ struct SplitRoot<Session: View, Panel: View>: View {
     }
 
     private var panelMinWidth: CGFloat { showsPins ? ColumnLayout.pinsMinWidth : ColumnLayout.panelMinWidth }
+
+    /// A window too narrow for the sidebar, the session and the panel at once: while the sidebar
+    /// shows, the panel steps aside, and it comes back when the sidebar goes. Three columns
+    /// squeezed the session to a strip, its text cut off and its toolbar over the sidebar's.
+    private var panelStepsAside: Bool {
+        #if os(iOS)
+        window.columns != .detailOnly && windowWidth < ColumnLayout.sidebarTuckBreakpoint
+        #else
+        false
+        #endif
+    }
+
+    /// What the open panel shows, so a change from files to pins or the screen can make room too.
+    private var panelContent: String? {
+        openFiles.map { id in
+            model.screenInPanel[id] != nil ? "screen" : model.pinsInPanel.contains(id) ? "pins" : "files"
+        }
+    }
 
     /// The widest the panel drags to: the session keeps its least width beside it.
     private var panelWidthLimit: CGFloat {

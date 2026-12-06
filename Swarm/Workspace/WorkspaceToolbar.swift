@@ -198,7 +198,19 @@ struct WorkspaceToolbar: ToolbarContent {
         filesShown ? "Close Files" : "Open Files"
     }
 
+    /// The panel is open but stepped aside for the sidebar: its button brings it back, hiding the sidebar.
+    private func bringBackPanel() -> Bool {
+        #if os(iOS)
+        guard window.panelAside else { return false }
+        withAnimation(Motion.gentle) { window.columns = .detailOnly }
+        return true
+        #else
+        return false
+        #endif
+    }
+
     private func toggleFiles(_ terminal: TerminalSession) {
+        if filesShown, bringBackPanel() { return }
         if model.screenInPanel[id] != nil || pinsOpen {
             withAnimation(Motion.gentle) {
                 model.screenInPanel[id] = nil
@@ -214,6 +226,7 @@ struct WorkspaceToolbar: ToolbarContent {
 
     /// The pins beside the session, over its files; on a phone, in a sheet.
     private func togglePins() {
+        if pinsOpen, bringBackPanel() { return }
         guard isRegularWidth else {
             model.showPinned = true
             return

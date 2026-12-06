@@ -41,6 +41,8 @@ final class WindowState {
     #if os(iOS)
     /// The window's trailing edge is the Duo's rail, where the trailing column's toolbar stands.
     var onRail = false
+    /// The side panel is open but stepped aside for the sidebar, in a window too narrow for both.
+    var panelAside = false
     #endif
     /// The session ⌘W asks to end.
     var confirmEnd: TmuxSession?
