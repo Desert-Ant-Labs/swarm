@@ -5,7 +5,7 @@ import UserNotifications
 import os
 
 /// Push notifications from your machines. The phone registers with Apple, then leaves its
-/// token on each host, with what it wants to be told about, in ~/.cache/swarm/push. The
+/// token on each host, with what it wants to be told about, in ~/.local/state/swarm/push. The
 /// host's swarm-push, run by Claude Code's hooks, sends from there with your APNs key.
 @MainActor @Observable
 final class Push {
@@ -58,7 +58,7 @@ final class Push {
     func hostCommand(host: String) -> RemoteCommand<Void>? {
         guard let token, token.allSatisfy(\.isHexDigit) else { return nil }
         let settings = NotifySettings.shared
-        let dir = "\"$HOME/.cache/swarm/push\""
+        let dir = "\"\(HostPaths.state)/push\""
         let olds = (UserDefaults.standard.stringArray(forKey: DefaultsKey.pushOldTokens) ?? [])
             .filter { $0.allSatisfy(\.isHexDigit) }
         var lines = ["umask 077", "mkdir -p \(dir)"]
@@ -87,7 +87,7 @@ final class Push {
     /// the host's clock; nil clears it. Nil when the host has no file for this phone to change.
     func focusCommand(key: String?) -> RemoteCommand<Void>? {
         guard let token, token.allSatisfy(\.isHexDigit), NotifySettings.shared.enabled else { return nil }
-        let file = "\"$HOME/.cache/swarm/push/\(token)\""
+        let file = "\"\(HostPaths.state)/push/\(token)\""
         var script = "[ -f \(file) ] || exit 0\numask 077\ngrep -v '^FOCUS=' \(file) > \(file).focus\n"
         if let key {
             let clean = key.components(separatedBy: .newlines).joined(separator: " ")

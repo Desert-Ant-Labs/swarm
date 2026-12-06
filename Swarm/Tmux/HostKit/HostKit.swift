@@ -5,13 +5,41 @@ import NIOCore
 /// The `swarm` command and the skill that teaches agents to use it, put on each host
 /// once per launch: ~/.cache/swarm/bin/swarm, and the skill where Claude, Codex or Pi live.
 /// Also swarm-push, which Claude Code's hooks run to push to your phone (scripts/install-host.sh
-/// adds the hooks), and ~/.cache/swarm/host, the name the app gives the host, so `swarm` can tell
+/// adds the hooks), and ~/.local/state/swarm/host, the name the app gives the host, so `swarm` can tell
 /// `host/name` for its own host from another one.
 ///
 /// A Mac gets the Swift build of both commands (host/SwarmTools, built universal by scripts/build.sh
 /// into Resources/HostTools). Any other host, such as Linux, has no Swift runtime, so it gets
 /// swarm-command.sh and swarm-push.pl, which do the same. So does a Mac the binary doesn't run on.
 /// Keep the two in step.
+/// Where Swarm keeps its files on a host. The cache holds what can be lost: the commands, images,
+/// usage reports, replies. What can't be rebuilt, the state log, each phone's push file and the
+/// host's name, lives in the state folder, since cleanup tools treat ~/.cache as safe to delete.
+/// The Swift tools (`Paths` in host/SwarmTools) and the scripts use the same folders.
+enum HostPaths {
+    static let cache = "$HOME/.cache/swarm"
+    static let state = "$HOME/.local/state/swarm"
+    /// What moved from the cache to the state folder.
+    static let moved = ["state.log", "push", "host"]
+
+    /// Moves what an older Swarm kept in the cache to the state folder, once, and leaves a link
+    /// behind for older Swarm builds on other devices. An old copy made again since (by such a
+    /// build after a cleanup) is merged in: its log lines appended, its phone files moved over.
+    static let migrate = #"""
+    s="$HOME/.local/state/swarm"; c="$HOME/.cache/swarm"
+    mkdir -p "$s" "$c" && chmod 700 "$s" "$c"
+    for f in state.log push host; do
+      if [ -e "$c/$f" ] && [ ! -L "$c/$f" ]; then
+        if [ ! -e "$s/$f" ]; then mv "$c/$f" "$s/$f"
+        elif [ "$f" = state.log ]; then cat "$c/$f" >> "$s/$f" && rm -f "$c/$f"
+        elif [ "$f" = push ]; then mv "$c/push/"* "$s/push/" 2>/dev/null; rm -rf "$c/push"
+        else rm -f "$c/$f"; fi
+      fi
+      [ -e "$c/$f" ] || [ -L "$c/$f" ] || ln -s "$s/$f" "$c/$f"
+    done
+    """#
+}
+
 enum HostKit {
     /// What a host has: its system, and the hash of each installed command, to upload only what changed.
     struct Probe: Equatable, Sendable {
@@ -52,7 +80,7 @@ enum HostKit {
               let push = resource("swarm-push", "pl") else { return }
         let pool = ConnectionPool.shared
         let scripts = ["swarm": command, "swarm-push": push]
-        var lines = ["umask 077"]
+        var lines = ["umask 077", HostPaths.migrate]
         let probe = try await pool.run(probe, on: host)
         if probe.runsSwiftTools, let tools = tools() {
             let stale = tools.filter { probe.hashes[$0.name] != $0.sha256 }
@@ -74,7 +102,7 @@ enum HostKit {
             lines.append(put(push, "$HOME/.cache/swarm/bin/swarm-push", mode: "700"))
         }
         lines += [
-            put(host.name + "\n", "$HOME/.cache/swarm/host", mode: "600"),
+            put(host.name + "\n", "\(HostPaths.state)/host", mode: "600"),
             "[ -d \"$HOME/.claude\" ] && \(put(skill, "$HOME/.claude/skills/swarm/SKILL.md", mode: "644"))",
             "{ [ -d \"$HOME/.codex\" ] || [ -d \"$HOME/.pi\" ]; } && \(put(skill, "$HOME/.agents/skills/swarm/SKILL.md", mode: "644"))",
             "true",

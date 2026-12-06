@@ -2,7 +2,7 @@ import Foundation
 
 /// Tells the session's host which session this phone shows, so swarm-push skips "needs you" and
 /// "finished" pushes for a session you're looking at. A `FOCUS=<time> <socket/name>` line in this
-/// phone's file in ~/.cache/swarm/push, with the host's own clock: written when the session comes
+/// phone's file in ~/.local/state/swarm/push, with the host's own clock: written when the session comes
 /// on screen, again every 10 seconds while it stays, and cleared when the app leaves the front.
 /// swarm-push trusts it for 20 seconds, so a phone that locks without a word stops counting soon.
 @MainActor

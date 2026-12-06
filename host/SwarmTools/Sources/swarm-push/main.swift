@@ -1,6 +1,6 @@
 // swarm-push: pushes to the phones running Swarm when Claude Code needs you or finishes, run as
 // Claude Code's Notification, Stop and UserPromptSubmit hook. The app writes each phone's token to
-// ~/.cache/swarm/push. Sending takes the APNs key in ~/.config/swarm/apns: on this machine, or on
+// ~/.local/state/swarm/push. Sending takes the APNs key in ~/.config/swarm/apns: on this machine, or on
 // the one its config names as RELAY. With neither, nothing is sent.
 //
 //   swarm-push            the hook: reads Claude Code's event on stdin

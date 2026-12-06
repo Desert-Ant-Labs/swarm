@@ -9,17 +9,20 @@ public struct Paths: Sendable {
     }
 
     public var cache: String { home + "/.cache/swarm" }
+    /// What can't be rebuilt, outside the cache, since cleanup tools treat ~/.cache as safe to
+    /// delete. The app's HostKit moves an older install's files here (`HostPaths` in the app).
+    public var state: String { home + "/.local/state/swarm" }
     /// Marks shared across devices, read by the app on each scan.
-    public var stateLog: String { cache + "/state.log" }
+    public var stateLog: String { state + "/state.log" }
     /// What agents ask of the app, followed live by every device with Swarm open.
     public var commands: String { cache + "/commands" }
     /// Answers to requests the app ran on another host, one file per request id.
     public var replies: String { cache + "/replies" }
     public var bin: String { cache + "/bin" }
     /// The name the app gives this host, written by HostKit, so `host/name` can tell a local session.
-    public var hostName: String { cache + "/host" }
+    public var hostName: String { state + "/host" }
     /// One file per phone, named by its push token.
-    public var push: String { cache + "/push" }
+    public var push: String { state + "/push" }
     /// What the push hook keeps between events: each session's latest event, the last sound.
     public var pushState: String { cache + "/push-state" }
     public var pushLog: String { cache + "/push.log" }

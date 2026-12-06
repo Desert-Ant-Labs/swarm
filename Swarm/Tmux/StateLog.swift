@@ -280,7 +280,7 @@ final class StateLog {
     /// twice toward folding.
     nonisolated static func append(_ lines: [String]) -> RemoteCommand<Void> {
         let quoted = lines.map(shellQuoted).joined(separator: " ")
-        return RemoteCommand(.line("umask 077; mkdir -p ~/.cache/swarm && chmod 700 ~/.cache/swarm && printf '%s\\n' \(quoted) >> \(path)"),
+        return RemoteCommand(.line("umask 077; mkdir -p ~/.local/state/swarm && chmod 700 ~/.local/state/swarm && printf '%s\\n' \(quoted) >> \(path)"),
                              timeout: RemoteTimeout.short, retry: .unsent)
     }
 
@@ -288,9 +288,10 @@ final class StateLog {
     /// replace lines it never read.
     nonisolated static func rewrite(_ lines: [String], replacing count: Int) -> RemoteCommand<Void> {
         let b64 = Data((lines.joined(separator: "\n") + "\n").utf8).base64EncodedString()
-        return RemoteCommand(.line("mkdir -p ~/.cache/swarm && { echo \(b64) | base64 -d; tail -n +\(count + 1) \(path); } > \(path).new && mv \(path).new \(path)"),
+        return RemoteCommand(.line("mkdir -p ~/.local/state/swarm && { echo \(b64) | base64 -d; tail -n +\(count + 1) \(path); } > \(path).new && mv \(path).new \(path)"),
                              timeout: RemoteTimeout.short, retry: .unsent)
     }
 
-    nonisolated private static let path = "~/.cache/swarm/state.log"
+    /// In the state folder (`HostPaths`), so cleaning the cache doesn't lose it.
+    nonisolated private static let path = "~/.local/state/swarm/state.log"
 }

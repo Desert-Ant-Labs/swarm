@@ -36,7 +36,7 @@ func now() -> Int { Int(Date().timeIntervalSince1970) }
 func stateLog() -> String { Files.read(paths.stateLog) ?? "" }
 
 func note(_ line: String) {
-    Files.ensurePrivateDirectory(paths.cache)
+    Files.ensurePrivateDirectory(paths.state)
     try? Files.append(line, to: paths.stateLog)
 }
 

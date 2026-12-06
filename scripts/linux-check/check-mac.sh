@@ -11,8 +11,8 @@ bad() { echo "  FAIL  $*"; fail=1; }
 H=$(mktemp -d "${TMPDIR:-/tmp}/swarm-check-home.XXXXXX") || exit 1
 trap 'rm -rf "$H"' EXIT
 for d in .claude .codex .pi; do [ -e "$HOME/$d" ] && ln -s "$HOME/$d" "$H/$d"; done
-mkdir -p "$H/.cache/swarm"
-[ -f "$HOME/.cache/swarm/state.log" ] && cp "$HOME/.cache/swarm/state.log" "$H/.cache/swarm/state.log"
+mkdir -p "$H/.cache/swarm" "$H/.local/state/swarm"
+[ -f "$HOME/.local/state/swarm/state.log" ] && cp "$HOME/.local/state/swarm/state.log" "$H/.local/state/swarm/state.log"
 LOGIN=$(dscl . -read "/Users/$(id -un)" UserShell 2>/dev/null | awk '{ print $2 }')
 [ -x "$LOGIN" ] || LOGIN=/bin/zsh
 # The login shell as sshd starts it: a bare environment, BSD tools only.
@@ -39,7 +39,7 @@ n=$(grep -cv '^@' "$O/scan.out")
 quiet scan-skip run_script "$S/scan-skip.sh"
 
 # The state log, on the scratch copy.
-f="$H/.cache/swarm/state.log"
+f="$H/.local/state/swarm/state.log"
 echo 'seen~|~/check~|~1~|~x' >> "$f"
 quiet log-whole run_script "$S/scan.sh"
 L=$(grep '^@L' "$O/log-whole.out"); ino=$(field "$L" 2); end=$(field "$L" 3)

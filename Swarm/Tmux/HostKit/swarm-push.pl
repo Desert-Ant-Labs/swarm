@@ -1,7 +1,7 @@
 #!/usr/bin/perl
 # Pushes to the phones running Swarm when Claude Code needs you or finishes, run as
 # Claude Code's Notification and Stop hook. The app writes each phone's token to
-# ~/.cache/swarm/push. Sending takes the APNs key in ~/.config/swarm/apns: on this
+# ~/.local/state/swarm/push. Sending takes the APNs key in ~/.config/swarm/apns: on this
 # machine, or on the one its config names as RELAY. With neither, nothing is sent.
 #
 #   swarm-push            the hook: reads Claude Code's event on stdin
@@ -21,7 +21,7 @@ use POSIX qw(setsid);
 use Time::HiRes ();
 
 my $home = $ENV{HOME};
-my $tokens = "$home/.cache/swarm/push";
+my $tokens = "$home/.local/state/swarm/push";
 my $apns = "$home/.config/swarm/apns";
 my $log = "$home/.cache/swarm/push.log";
 my $jwt_cache = "$home/.cache/swarm/apns.jwt";

@@ -260,7 +260,7 @@ final class SessionStore {
             for (id, anchor) in chunk.from where !known.contains(id) && now - anchor.at < 300 { startedFrom[id] = anchor.value }
         }
         let found = snapshot.sessions
-        provisioner.prepare(host)
+        provisioner.prepare(host, kitMissing: snapshot.kitMissing)
         for id in marks.noteScan(found, host: name) { onNewUnderOldName(id) }
         failingSince[name] = nil
         // One write, and none when nothing changed: every write redraws the list and the open session.

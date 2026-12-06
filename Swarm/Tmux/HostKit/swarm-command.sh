@@ -3,7 +3,7 @@
 # macOS hosts get the Swift build of this command (host/SwarmTools); this script is for hosts that
 # can't run it, such as Linux, and does the same. Keep the two in step.
 PATH=/opt/homebrew/bin:/usr/local/bin:$PATH
-log="$HOME/.cache/swarm/state.log"
+log="$HOME/.local/state/swarm/state.log"
 S='~|~'
 # Always -u: run from the app over SSH there's no UTF-8 locale, and tmux then prints a tab or
 # any non-ASCII character as _, which breaks list's columns.
@@ -36,7 +36,7 @@ socket() {
 
 note() {
   umask 077
-  mkdir -p "$HOME/.cache/swarm" && chmod 700 "$HOME/.cache/swarm"
+  mkdir -p "${log%/*}" && chmod 700 "${log%/*}"
   printf '%s\n' "$1" >> "$log"
 }
 
@@ -118,7 +118,7 @@ case $cmd in
     fi
     ;;
 esac
-[ -n "$host" ] && [ "$host" = "$(cat "$HOME/.cache/swarm/host" 2>/dev/null)" ] && host=""
+[ -n "$host" ] && [ "$host" = "$(cat "$HOME/.local/state/swarm/host" 2>/dev/null)" ] && host=""
 
 case $cmd in
   new)

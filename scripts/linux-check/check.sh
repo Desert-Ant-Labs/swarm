@@ -35,7 +35,7 @@ echo "== $(. /etc/os-release; echo "$PRETTY_NAME"), sh is $(readlink -f /bin/sh)
 
 # ---- Fixtures ----------------------------------------------------------------------------------
 P="$HOME/proj"
-mkdir -p "$P" "$HOME/.cache/swarm" "$HOME/.claude/sessions" "$HOME/.claude/projects/-home-swarm-proj"
+mkdir -p "$P" "$HOME/.cache/swarm" "$HOME/.local/state/swarm" "$HOME/.claude/sessions" "$HOME/.claude/projects/-home-swarm-proj"
 (cd "$P" && git init -q 2>/dev/null && git checkout -q -b feature 2>/dev/null)
 tmux new-session -d -s agent -c "$P" "sh -c 'sleep 100000 & echo \$! > $HOME/agent.pid; wait'"
 tmux new-session -d -s loop 'echo started; while :; do sleep 1; done'
@@ -73,20 +73,20 @@ grep -q '^@L' "$O/scan-skip.out" && bad "scan-skip read the log" || pass "scan-s
 quiet statelog-append run_line "$S/statelog-append.line"
 quiet log-whole run_script "$S/scan.sh"
 L=$(grep '^@L' "$O/log-whole.out"); ino=$(field "$L" 2); end=$(field "$L" 3)
-[ "$(field "$L" 4)" = 0 ] && [ "$end" = "$(wc -c < "$HOME/.cache/swarm/state.log" | tr -d ' ')" ] \
+[ "$(field "$L" 4)" = 0 ] && [ "$end" = "$(wc -c < "$HOME/.local/state/swarm/state.log" | tr -d ' ')" ] \
   && pass "log read whole: $L" || bad "log read whole: $L"
 # A line being written: no newline yet, so the read stops before it.
-printf 'tag~|~/agent~|~red~|~300' >> "$HOME/.cache/swarm/state.log"
+printf 'tag~|~/agent~|~red~|~300' >> "$HOME/.local/state/swarm/state.log"
 quiet log-partial run_script "$(fill scan-cursor.sh x "$ino" "$end" 0 0)"
 [ "$(grep '^@L' "$O/log-partial.out")" = "@L~|~$ino~|~$end~|~$end" ] && ! grep -q '^@S' "$O/log-partial.out" \
   && pass "log stops before a partial line" || bad "partial line: $(grep '^@[LS]' "$O/log-partial.out" | tr '\n' ' ')"
-printf '\n' >> "$HOME/.cache/swarm/state.log"
+printf '\n' >> "$HOME/.local/state/swarm/state.log"
 quiet log-next run_script "$(fill scan-cursor.sh x "$ino" "$end" 0 0)"
 [ "$(grep -c '^@S' "$O/log-next.out")" = 1 ] && grep -q '^@S~|~tag~|~/agent~|~red~|~300$' "$O/log-next.out" \
   && pass "log reads only the new line" || bad "new line: $(grep '^@[LS]' "$O/log-next.out" | tr '\n' ' ')"
 L=$(grep '^@L' "$O/log-next.out"); end=$(field "$L" 3)
 # Shrunk in place: same inode, so the read starts over.
-: > "$HOME/.cache/swarm/state.log"; echo 'seen~|~/loop~|~1~|~x' >> "$HOME/.cache/swarm/state.log"
+: > "$HOME/.local/state/swarm/state.log"; echo 'seen~|~/loop~|~1~|~x' >> "$HOME/.local/state/swarm/state.log"
 quiet log-shrunk run_script "$(fill scan-cursor.sh x "$ino" "$end" 0 0)"
 [ "$(field "$(grep '^@L' "$O/log-shrunk.out")" 4)" = 0 ] && pass "log read whole after it shrank" || bad "shrunk: $(grep '^@L' "$O/log-shrunk.out")"
 # Folded: a new file, a new inode.
@@ -101,7 +101,7 @@ L2=$(grep '^@L' "$O/log-folded.out")
 sleep 4
 tmux new-session -d -s late
 sleep 3
-echo 'icon~|~/late~|~star~|~400' >> "$HOME/.cache/swarm/state.log"
+echo 'icon~|~/late~|~star~|~400' >> "$HOME/.local/state/swarm/state.log"
 sleep 19
 frames=$(grep -c '^@F' "$O/stream.out"); beats=$(grep -c '^@H' "$O/stream.out")
 [ "$frames" -ge 3 ] && pass "stream sent $frames frames" || bad "stream sent $frames frames, wanted 3: first, new session, log line"

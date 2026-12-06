@@ -191,7 +191,7 @@ scripts/install-host.sh you@machine   # adds the hooks that report Claude's usag
 scripts/check-host.sh you@machine     # checks a machine and changes nothing
 ```
 
-Swarm keeps its files on each machine in `~/.cache/swarm`: the sessions you've read and tagged, Claude's usage reports, the images you send, the commands agents send the app and Swarm's answers in `replies`, your phones' push tokens in `push` and what the push hooks keep between events in `push-state`, and the `swarm` and `swarm-push` commands in `bin` (see [Agent commands](#agent-commands) and [Push notifications](#push-notifications)). Swarm deletes images and usage reports after 30 days.
+Swarm keeps what it can't rebuild in `~/.local/state/swarm` on each machine: the sessions you've read and tagged and the groups agents set in `state.log`, your phones' push tokens and settings in `push`, and the machine's name in `host`. Everything else is in `~/.cache/swarm`, safe to delete: Claude's usage reports, the images you send, the commands agents send the app and Swarm's answers in `replies`, what the push hooks keep between events in `push-state`, and the `swarm` and `swarm-push` commands in `bin` (see [Agent commands](#agent-commands) and [Push notifications](#push-notifications)). When the cache is cleaned, Swarm puts the commands back within seconds of its next scan. Swarm deletes images and usage reports after 30 days.
 
 To preview 3MF files, install `unzip` on the machine. To preview `.scad` files, install OpenSCAD.
 
@@ -247,7 +247,7 @@ Choose what you get in Settings › Notifications. Notify on This iPhone covers 
 
 On iPhone, the Live Activity shows the sessions that wait for you, replies you haven't read, and what working sessions wrote in the last 10 minutes, each with its latest reply. A session with nothing new stays off it. Pick what it shows in Settings › Notifications. If you closed it, Show Live Activity there brings it back.
 
-On each machine, `~/.cache/swarm/push` holds one file per phone, with that phone's settings and the session it shows. `~/.cache/swarm/push.log` lists the pushes that failed. When Apple reports an app gone from a phone, the machine deletes that phone's file.
+On each machine, `~/.local/state/swarm/push` holds one file per phone, with that phone's settings and the session it shows. `~/.cache/swarm/push.log` lists the pushes that failed. When Apple reports an app gone from a phone, the machine deletes that phone's file.
 
 ## Troubleshooting
 

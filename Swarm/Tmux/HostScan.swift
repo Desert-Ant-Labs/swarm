@@ -23,12 +23,15 @@ enum HostScan {
     struct Snapshot: Sendable {
         var sessions: [TmuxSession]
         var log: StateLog.SharedState?
+        /// The `swarm` command or the host's name file is gone, so `HostProvisioner` installs again.
+        var kitMissing: Bool
 
         /// Both parses, and the screen hashes, run where this is called, off the main actor: the
         /// output holds every session's screen and, on a first scan, the host's whole state log.
         init(parsing out: String, host: String, readLog: Bool) {
             sessions = HostScan.parse(out, host: host)
             log = readLog ? StateLog.parse(out, host: host) : nil
+            kitMissing = out.hasPrefix("@K~|~") || out.contains("\n@K~|~")
         }
     }
 
@@ -169,6 +172,8 @@ enum HostScan {
         }
         scan() {
           rm -f "$tmp"/list-* "$tmp"/session-*
+          # Swarm's kit gone, such as after a cleanup of ~/.cache: the app puts it back.
+          [ -x "$HOME/.cache/swarm/bin/swarm" ] && [ -e "$HOME/.local/state/swarm/host" ] || echo "@K~|~missing"
           PS=$(procs pid=,ppid=,comm=)
           PANES=""
           k=0
@@ -204,7 +209,8 @@ enum HostScan {
         # last full line, so a line being written isn't read half, and moves lino and lfrom to
         # where the next read starts. Nothing without a log.
         read_log() {
-          f="$HOME/.cache/swarm/state.log"
+          f="$HOME/.local/state/swarm/state.log"
+          [ -e "$f" ] || f="$HOME/.cache/swarm/state.log"
           [ -f "$f" ] || { lino=""; lfrom=0; return; }
           ino=$(ls -di "$f" | awk '{ print $1 }')
           end=$(wc -c < "$f" | tr -d ' ')
