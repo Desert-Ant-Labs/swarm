@@ -30,6 +30,7 @@ final class ComposerModel {
 
     /// Where the draft is kept per session, across switching and relaunching.
     private var draftKey: String { DefaultsKey.draft(sessionID: conversation.session.id) }
+    private var sentKey: String { DefaultsKey.sentDraft(sessionID: conversation.session.id) }
     var isEmpty: Bool { ComposerDraft.isBlank(draft) }
     /// Claude Code's suggested next message, while nothing is typed.
     var suggestion: String? { isEmpty && attachments.uploadedPaths.isEmpty ? offered : nil }
@@ -64,7 +65,13 @@ final class ComposerModel {
     }
 
     func restoreDraft() {
-        if draft.isEmpty, let saved = UserDefaults.standard.string(forKey: draftKey) { draft = saved }
+        if draft.isEmpty, let saved = UserDefaults.standard.string(forKey: draftKey) {
+            if ComposerDraft.isStale(saved, sent: UserDefaults.standard.string(forKey: sentKey)) {
+                UserDefaults.standard.removeObject(forKey: draftKey)
+            } else {
+                draft = saved
+            }
+        }
         draftRestored = true
     }
 
@@ -187,6 +194,7 @@ final class ComposerModel {
         draft = ""
         // Written to disk now: a relaunch right after sending brought the sent text back.
         UserDefaults.standard.removeObject(forKey: draftKey)
+        UserDefaults.standard.set(typed, forKey: sentKey)
         UserDefaults.standard.synchronize()
         sendError = nil
         Task {

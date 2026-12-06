@@ -10,6 +10,8 @@ enum DefaultsKey {
     static let gitWrap = "git.wrap"
     static let filePanels = "files.panels"
     static func draft(sessionID: String) -> String { "draft.\(sessionID)" }
+    /// The last message sent from the composer, so a stale copy of its draft isn't restored.
+    static func sentDraft(sessionID: String) -> String { "draft.sent.\(sessionID)" }
     /// Every session's marks, the list order and the session opened last, as one `SavedMarks`.
     static let sessionsMarks = "sessions.marks"
     // The marks before they were one value, read once by `SavedMarks.legacy`. Kept one release

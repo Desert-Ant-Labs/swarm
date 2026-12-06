@@ -11,6 +11,13 @@ enum ComposerDraft {
         draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
+    /// A saved draft that is the start of the message sent last: saved while it was typed and
+    /// written back after it went, it came back on relaunch, and the next message went out joined to it.
+    static func isStale(_ saved: String, sent: String?) -> Bool {
+        guard let sent, !isBlank(saved) else { return false }
+        return sent.hasPrefix(saved.trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+
     /// The draft with `text` quoted at its end, as Markdown, and a blank line to reply under.
     static func quoting(_ text: String, into draft: String) -> String {
         let quote = text.trimmingCharacters(in: .whitespacesAndNewlines)

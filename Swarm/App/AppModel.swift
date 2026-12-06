@@ -253,6 +253,7 @@ final class AppModel {
             self?.discardState(for: id)
             NotifySettings.shared.setRule(nil, for: id)
             UserDefaults.standard.removeObject(forKey: DefaultsKey.draft(sessionID: id))
+            UserDefaults.standard.removeObject(forKey: DefaultsKey.sentDraft(sessionID: id))
         }
         #if os(iOS)
         sessions.onPublish = { [weak self] store in

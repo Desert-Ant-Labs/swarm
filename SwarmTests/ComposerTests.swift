@@ -63,4 +63,13 @@ struct ComposerTests {
         #expect(ComposerDraft.restoring("sent", into: "") == "sent")
         #expect(ComposerDraft.restoring("sent", into: "new") == "sent new")
     }
+
+    /// A draft saved halfway through a message that has since gone isn't brought back.
+    @Test func aDraftOfTheSentMessageIsStale() {
+        let sent = "Do you continue to work on the CUDA implementation?"
+        #expect(ComposerDraft.isStale("Do you continue to work on the CUDA impleme", sent: sent))
+        #expect(ComposerDraft.isStale(sent, sent: sent))
+        #expect(!ComposerDraft.isStale("Something else", sent: sent))
+        #expect(!ComposerDraft.isStale("Do you", sent: nil))
+    }
 }
