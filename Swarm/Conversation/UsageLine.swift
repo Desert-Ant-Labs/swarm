@@ -8,6 +8,14 @@ struct UsageLine: View {
     /// The agent's words for billing an API key, shown while `usage` says it does.
     var apiKeyNote: APIKeyNote? = nil
     @State private var showing = false
+    /// On the Mac, the pointer over the ring: its percentage shows beside it.
+    @State private var hovering = false
+
+    /// The ring's window and how full it is: the plan window closest to its cap, else the context.
+    private var shown: (label: String, percent: Int) {
+        if let limit = usage.tightest { return (limit.label, limit.percent) }
+        return ("Context", usage.contextPercent ?? 0)
+    }
 
     var body: some View {
         HStack(spacing: Space.s) {
@@ -19,13 +27,25 @@ struct UsageLine: View {
                     .accessibilityLabel(apiKeyNote.accessibilityLabel)
             }
             Button { showing = true } label: {
-                UsageRing(percent: usage.tightest?.percent ?? usage.contextPercent ?? 0)
-                    .frame(width: ChatStyle.size(14), height: ChatStyle.size(14))
-                    .padding(Space.xs)
-                    .contentShape(Rectangle())
+                HStack(spacing: Space.xs) {
+                    if hovering {
+                        Text("\(shown.percent)%")
+                            .monospacedDigit()
+                            .foregroundStyle(Theme.usage(shown.percent) ?? .secondary)
+                            .transition(.opacity)
+                    }
+                    UsageRing(percent: shown.percent)
+                        .frame(width: ChatStyle.size(14), height: ChatStyle.size(14))
+                }
+                .padding(Space.xs)
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            #if os(macOS)
+            .onHover { over in withAnimation(Motion.quick) { hovering = over } }
+            #endif
             .accessibilityLabel("Usage")
+            .accessibilityValue("\(shown.label) \(shown.percent)%")
             .popover(isPresented: $showing) {
                 UsageDetail(usage: usage, account: account, apiKeyNote: apiKeyNote)
                     .presentationCompactAdaptation(.popover)
