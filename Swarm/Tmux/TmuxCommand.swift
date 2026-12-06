@@ -50,9 +50,15 @@ struct TmuxCommand {
     }
 
     /// The pane's screen with wrapped lines joined, optionally styled and limited to the last lines.
+    /// With `last`, the last lines that show something: a menu drawn near the top of a tall pane,
+    /// such as Claude's folder trust check, has rows of blank screen under it, and a plain tail
+    /// read only those. A row counts as blank with only spaces and style codes.
     func capturePane(styled: Bool = false, last: Int? = nil) -> String {
         "\(homebrewPATH) \(tmux)capture-pane\(styled ? " -e" : "") -p -J -t \(shellQuoted(target)) 2>/dev/null"
-            + (last.map { " | tail -n \($0)" } ?? "")
+            + (last.map { n in
+                " | awk '{ l[NR] = $0 } END { n = NR; while (n > 0 && l[n] ~ /^([[:space:]]|\\033\\[[0-9;]*m)*$/) n--; "
+                    + "for (i = (n > \(n) ? n - \(n) + 1 : 1); i <= n; i++) print l[i] }'"
+            } ?? "")
     }
 
     /// Ends the session. Run twice, the second finds no session and fails, so it isn't retried.

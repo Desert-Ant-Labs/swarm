@@ -106,7 +106,23 @@ enum ClaudeScreen {
         }
         let text = question.joined(separator: " ")
         guard !text.isEmpty else { return nil }
-        return AgentPrompt(question: text, options: labels.map { .init(key: "", label: $0) }, selected: cursor)
+        var prompt = AgentPrompt(question: text, options: labels.map { .init(key: "", label: $0) }, selected: cursor)
+        if question.first?.hasPrefix("Accessing workspace") == true { trustCheck(&prompt, lines: question) }
+        return prompt
+    }
+
+    /// The folder trust check Claude Code asks before it starts in a folder, and again on a new
+    /// login: the folder and any warning about its hooks as context, and its one question, in
+    /// place of the whole screen run together.
+    static func trustCheck(_ prompt: inout AgentPrompt, lines: [String]) {
+        let text = lines.joined(separator: " ")
+        prompt.context = ["Accessing workspace"] + lines.dropFirst().prefix(1) + lines.filter { $0.hasPrefix("⚠") }
+        if let check = text.range(of: "Quick safety check:"),
+           let mark = text[check.upperBound...].firstIndex(of: "?") {
+            prompt.question = text[check.upperBound...mark].trimmingCharacters(in: .whitespaces)
+        } else {
+            prompt.question = "Do you trust this folder?"
+        }
     }
 
     private static func numberedPrompt(in screen: [String]) -> AgentPrompt? {

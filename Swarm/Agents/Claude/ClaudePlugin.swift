@@ -70,6 +70,16 @@ struct ClaudePlugin: AgentPlugin {
           done
           printf '@A~|~claude~|~%s~|~%s~|~%s~|~%s~|~%s~|~%s~|~%s~|~%s~|~%s\n' "$pid" "$ppid" "$st" "$sid" "$tm" "$nm" "$title" "$last" "$reply"
         done
+        # Claude Code before it's in the registry, such as at the folder trust check a new login
+        # asks for first: so the session opens in the conversation, with the check as its prompt.
+        # The process is "claude", or its version (2.1.337) where the name comes from the binary.
+        printf '%s\n' "$PS" | awk '{ n = $3; sub(/.*\//, "", n) } n == "claude" || n ~ /^[0-9]+\.[0-9]+\.[0-9]+$/ { print $1, $2 }' |
+        while read -r pid ppid; do
+          [ -e "$HOME/.claude/sessions/$pid.json" ] && continue
+          tm=$(pane_of "$pid")
+          [ -n "$tm" ] || continue
+          printf '@A~|~claude~|~%s~|~%s~|~~|~~|~%s~|~~|~~|~~|~\n' "$pid" "$ppid" "$tm"
+        done
         """#
     }
 

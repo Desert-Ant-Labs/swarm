@@ -56,6 +56,18 @@ struct HostScanTests {
         #expect(HostScan.parse(out, host: "mini").isEmpty)
     }
 
+    /// Claude Code at the folder trust check, before it's in its registry: the scan's line has
+    /// no status or conversation, and the session still has Claude, for the conversation view.
+    @Test func readsAClaudeRunNotRegisteredYet() {
+        let out = [Self.sessionLine(name: "web", command: "2.1.337"),
+                   Self.paneLine(pane: "%20", session: "web", pid: 400),
+                   "@A~|~claude~|~401~|~400~|~~|~~|~web:@20.%20~|~~|~~|~~|~"].joined(separator: "\n")
+        let web = HostScan.parse(out, host: "mini").first
+        #expect(web?.run?.kind == AgentKind("claude"))
+        #expect(web?.run?.conversation == "")
+        #expect(web?.hasConversation == true)
+    }
+
     @Test func joinsAnAgentRunToThePaneWhoseShellIsItsParent() {
         let title = Self.b64(#""Fix the login bug""#)
         let reply = Self.b64(#""**Done.** The tests pass now\nand more"#)
