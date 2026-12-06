@@ -76,6 +76,7 @@ enum DefaultsKey {
     static let notifySound = "notify.sound"
     static let notifyQuietWhileTyping = "notify.quietWhileTyping"
     static let notifyLive = "notify.live"
+    static let notifyPlanUsage = "notify.planUsage"
     static let notifySessions = "notify.sessions"
     /// This phone's push token, and the ones it had before, to take off the hosts.
     static let pushToken = "push.token"

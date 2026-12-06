@@ -47,6 +47,23 @@ struct AgentRequestTests {
         }
     }
 
+    @Test func usageIsAReadAsJSON() throws {
+        let all = try Self.parse(Self.request(verb: "usage", host: nil, args: ["--json"])).get()
+        #expect(all.host == nil && !all.writes)
+        #expect((try? Self.parse(Self.request(verb: "usage", host: "studio", args: ["--json"])).get()) != nil)
+        #expect((try? Self.parse(Self.request(verb: "usage", host: nil, args: [])).get()) == nil)
+        #expect((try? Self.parse(Self.request(verb: "usage", host: nil, args: ["--json", "x"])).get()) == nil)
+    }
+
+    @Test func usageAcrossHostsKeepsEachReportAndNamesTheSilentOnes() throws {
+        let report = #"{"agents":[{"agent":"Claude","windows":[{"key":"seven_day","label":"Weekly","percent":90}]}]}"#
+        let reply = AgentRequest.usageAllReply([("mini", .init(code: 0, out: report, err: "")), ("pi", nil)])
+        let object = try #require(try JSONSerialization.jsonObject(with: Data(reply.out.utf8)) as? [String: Any])
+        let hosts = try #require(object["hosts"] as? [[String: Any]])
+        #expect(hosts.map { $0["host"] as? String } == ["mini", "pi"])
+        #expect(hosts[0]["report"] != nil && hosts[1]["report"] == nil)
+    }
+
     @Test func refusesWhatTheCLINeverSends() {
         let bad: [(String, String?, [String], AgentRequest.Invalid)] = [
             ("sh", "studio", ["-c", "rm -rf ~"], .badVerb),

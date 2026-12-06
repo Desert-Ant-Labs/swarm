@@ -18,7 +18,7 @@ func fail(_ message: String) -> Never {
 
 func usage(_ code: Int32, _ message: String? = nil) -> Never {
     if let message { printError("swarm: " + message) }
-    print(SwarmCommand.usage)
+    print(SwarmCommand.usageText)
     exit(code)
 }
 
@@ -66,7 +66,66 @@ func throughApp(_ command: SwarmCommand) -> Never {
     }
 }
 
+// MARK: - Usage
+
+/// This host's usage, from the files the agents leave: Claude's status line hook writes
+/// limits.json; Codex's newest rollout ends with its rate limits.
+func localUsage() -> UsageReport {
+    var agents: [UsageReport.AgentUsage] = []
+    if let claude = UsageReport.claude(paths: paths) { agents.append(claude) }
+    if let codex = newestCodexUsage() { agents.append(codex) }
+    return UsageReport(agents: agents)
+}
+
+/// The last rate limits in the newest of the past week's Codex rollouts.
+func newestCodexUsage() -> UsageReport.AgentUsage? {
+    let root = paths.home + "/.codex/sessions"
+    let fm = FileManager.default
+    guard let walker = fm.enumerator(at: URL(fileURLWithPath: root), includingPropertiesForKeys: [.contentModificationDateKey]) else { return nil }
+    var newest: (URL, Date)?
+    let since = Date().addingTimeInterval(-8 * 86_400)
+    for case let url as URL in walker where url.lastPathComponent.hasPrefix("rollout-") && url.pathExtension == "jsonl" {
+        guard let date = try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate, date > since else { continue }
+        if newest == nil || date > newest!.1 { newest = (url, date) }
+    }
+    guard let (url, date) = newest, let handle = try? FileHandle(forReadingFrom: url) else { return nil }
+    defer { try? handle.close() }
+    let size = (try? handle.seekToEnd()) ?? 0
+    try? handle.seek(toOffset: size > 400_000 ? size - 400_000 : 0)
+    let tail = String(decoding: handle.readDataToEndOfFile(), as: UTF8.self)
+    guard let line = tail.split(separator: "\n").last(where: { $0.contains("\"type\":\"token_count\"") && $0.contains("rate_limits") }) else { return nil }
+    return UsageReport.codex(tokenCount: Data(line.utf8), reportedAt: date.timeIntervalSince1970)
+}
+
+/// Colored only for a person at a terminal, and never with NO_COLOR set.
+let colorOut = isatty(STDOUT_FILENO) == 1 && environment["NO_COLOR"] == nil
+
+/// Another host's usage, or every host's, through the app, printed here so it can be in color.
+func usageThroughApp(_ command: SwarmCommand, json: Bool) -> Never {
+    guard let request = Request(command) else { fail("that command runs only on this host") }
+    switch RequestClient.send(request, session: mySession.map(key) ?? "", paths: paths) {
+    case .success(let reply):
+        if !reply.err.isEmpty { printError(reply.err) }
+        guard reply.code == 0 else { exit(reply.code) }
+        if json { print(reply.out); exit(0) }
+        let data = Data(reply.out.utf8)
+        if let all = try? JSONDecoder().decode(HostsUsage.self, from: data) {
+            UsageReport.lines(hosts: all.hosts.map { ($0.host, $0.report) }, color: colorOut).forEach { print($0) }
+        } else if let one = try? JSONDecoder().decode(UsageReport.self, from: data) {
+            let lines = one.lines(color: colorOut)
+            print(lines.isEmpty ? "no usage reported on \(command.host ?? "that host")" : lines.joined(separator: "\n"))
+        } else {
+            fail("the app's answer wasn't usage")
+        }
+        exit(0)
+    case .failure(let failure):
+        fail(RequestClient.message(failure))
+    }
+}
+
 switch command {
+case let .usage(all, host, json) where all || (host != nil && host != thisHost):
+    usageThroughApp(command, json: json)
 case .hosts, .list(all: true, _):
     throughApp(command)
 default:
@@ -146,6 +205,15 @@ case .notify(let text):
     execv(push, argv)
     fail("can't run swarm-push")
 
+case let .usage(_, _, json):
+    let report = localUsage()
+    if json {
+        print(report.json)
+    } else {
+        let lines = report.lines(color: colorOut)
+        print(lines.isEmpty ? "no usage reported on this machine yet: Claude Code reports it once a session replies" : lines.joined(separator: "\n"))
+    }
+
 case .clipboard(let watch):
     if watch { Clipboard.watch() } else { Clipboard.set() }
 
@@ -153,7 +221,7 @@ case .version:
     print("swarm \(SwarmTools.version)")
 
 case .help:
-    print(SwarmCommand.usage)
+    print(SwarmCommand.usageText)
 
 case .hosts:
     exit(1)

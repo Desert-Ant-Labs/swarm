@@ -38,6 +38,8 @@ struct Palette: Sendable {
     var textSelection: Pair
     /// The one warm signal, for agents waiting on you.
     var attention: Pair
+    /// Amber, for something filling up, such as a plan window past 80%.
+    var warning: Pair
     /// For actions that delete or end something.
     var destructive: Pair
     /// Text and icons on a destructive fill.
@@ -119,6 +121,7 @@ extension Palette {
         sidebarGroupEdge: 0.1,
         textSelection: Pair(light: 0x9CC3EE, dark: 0x3D6A9E),
         attention: Pair(light: SharedColors.attentionLight, dark: SharedColors.attentionDark),
+        warning: Pair(light: 0xB86E00, dark: 0xF2A33A),
         destructive: Pair(light: 0xD93025, dark: 0xFF6B60),
         onDestructive: Pair(light: 0xFFFFFF, dark: 0x0E1113),
         neutral: Pair(light: 0x8C8A84, dark: 0x6E6C67),

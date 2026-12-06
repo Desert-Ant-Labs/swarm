@@ -73,6 +73,9 @@ struct NotificationRows: View {
                 ForEach(NotifySettings.FinishedMode.allCases) { Text($0.title).tag($0) }
             }
             Toggle("Not While You're Typing", isOn: $settings.quietWhileTyping)
+            Picker("When Claude's Plan Reaches", selection: $settings.planUsage) {
+                ForEach(NotifySettings.planUsageChoices, id: \.self) { Text($0 == 0 ? "Off" : "\($0)%").tag($0) }
+            }
             #endif
             Toggle("Sound", isOn: $settings.sound)
         }
@@ -165,7 +168,7 @@ private struct PushStatusRow: View {
 
 enum NotificationFooter {
     static let main = "Each session's menu can change this for that session."
-    static let push = "Your machines push when Claude Code needs you while Swarm is closed, and when a session finishes if you choose. Not While You're Typing skips a session someone typed in during the last 45 seconds. Setup is in the README."
+    static let push = "Your machines push when Claude Code needs you while Swarm is closed, when a session finishes if you choose, and when a Claude plan window reaches the share you pick, once until it resets. Not While You're Typing skips a session someone typed in during the last 45 seconds. Setup is in the README."
 }
 
 #if os(macOS)

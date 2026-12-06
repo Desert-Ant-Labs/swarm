@@ -64,6 +64,9 @@ final class NotifySettings {
     /// No push for a session someone typed in during the last 45 seconds: you're at it.
     var quietWhileTyping: Bool { didSet { save(quietWhileTyping, DefaultsKey.notifyQuietWhileTyping) } }
     var live: LiveMode { didSet { UserDefaults.standard.set(live.rawValue, forKey: DefaultsKey.notifyLive) } }
+    /// The share of a Claude plan window at which your machines push, once until it resets; 0 for never.
+    var planUsage: Int { didSet { UserDefaults.standard.set(planUsage, forKey: DefaultsKey.notifyPlanUsage) } }
+    static let planUsageChoices = [0, 80, 90, 95]
     /// Session id to its own rule; a session without one follows the settings above.
     private(set) var rules: [String: SessionRule] {
         didSet { UserDefaults.standard.set(rules.mapValues(\.rawValue), forKey: DefaultsKey.notifySessions) }
@@ -83,6 +86,7 @@ final class NotifySettings {
         sound = flag(DefaultsKey.notifySound, true)
         quietWhileTyping = flag(DefaultsKey.notifyQuietWhileTyping, true)
         live = d.string(forKey: DefaultsKey.notifyLive).flatMap(LiveMode.init) ?? .all
+        planUsage = d.object(forKey: DefaultsKey.notifyPlanUsage) == nil ? 95 : d.integer(forKey: DefaultsKey.notifyPlanUsage)
         rules = (d.dictionary(forKey: DefaultsKey.notifySessions) as? [String: String] ?? [:]).compactMapValues(SessionRule.init)
     }
 

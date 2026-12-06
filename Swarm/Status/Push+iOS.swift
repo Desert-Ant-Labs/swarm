@@ -75,6 +75,7 @@ final class Push {
             "DONE=\(settings.finished.rawValue)",
             "SOUND=\(bit(settings.sound))",
             "QUIET=\(bit(settings.quietWhileTyping))",
+            "USAGE=\(settings.planUsage)",
         ] + settings.rules(onHost: host).map { "S\t\($0.rule.rawValue)\t\($0.key)" }
         lines.append("printf '%s\\n' \(fields.map(shellQuoted).joined(separator: " ")) > \(dir)/\(token).new")
         // The session on screen (`PushFocus`) stays when the settings change.

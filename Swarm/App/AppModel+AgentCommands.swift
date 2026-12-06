@@ -49,7 +49,9 @@ extension AppModel {
             case ("hosts", _):
                 reply = AgentRequest.hostsReply(states, from: request.from)
             case ("list", nil):
-                reply = await Self.listAll(configured)
+                reply = AgentRequest.listAllReply(await Self.everyHost(configured, ["list"]))
+            case ("usage", nil):
+                reply = AgentRequest.usageAllReply(await Self.everyHost(configured, ["usage", "--json"]))
             case (_, let name?):
                 if let target = configured.first(where: { $0.name == name }) {
                     let ran = try? await pool.run(AgentRequest.run([request.verb] + request.args, writes: request.writes), on: target)
@@ -64,17 +66,17 @@ extension AppModel {
         }
     }
 
-    /// Every host's `swarm list` at once, each given 8 seconds, so one slow host can't stall the rest.
-    private static func listAll(_ hosts: [Host]) async -> AgentRequest.Reply {
+    /// A read-only `swarm` command on every host at once, each given 8 seconds, so one slow host
+    /// can't stall the rest. In the hosts' order; nil for a host that didn't answer.
+    private static func everyHost(_ hosts: [Host], _ args: [String]) async -> [(host: String, reply: AgentRequest.Reply?)] {
         let pool = ConnectionPool.shared
-        let lists = await withTaskGroup(of: (Int, AgentRequest.Reply?).self) { group in
+        return await withTaskGroup(of: (Int, AgentRequest.Reply?).self) { group in
             for (i, host) in hosts.enumerated() {
-                group.addTask { (i, try? await pool.run(AgentRequest.run(["list"], writes: false, timeout: 8), on: host)) }
+                group.addTask { (i, try? await pool.run(AgentRequest.run(args, writes: false, timeout: 8), on: host)) }
             }
             var found: [Int: AgentRequest.Reply?] = [:]
             for await (i, reply) in group { found[i] = reply }
             return hosts.indices.map { (host: hosts[$0].name, reply: found[$0] ?? nil) }
         }
-        return AgentRequest.listAllReply(lists)
     }
 }

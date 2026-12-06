@@ -8,7 +8,7 @@ import Foundation
 public struct Request: Codable, Equatable, Sendable {
     public static let verb = "request"
     /// The verbs the app runs; anything else it ignores.
-    public static let verbs: Set<String> = ["hosts", "list", "read", "send", "group", "close", "new"]
+    public static let verbs: Set<String> = ["hosts", "list", "read", "send", "group", "close", "new", "usage"]
 
     public var id: String
     /// What the remote `swarm` gets, as `swarm <verb> <args...>` on the target host.
@@ -48,6 +48,9 @@ public struct Request: Codable, Equatable, Sendable {
         switch command {
         case .hosts: self.init(verb: "hosts", host: nil, args: [])
         case .list(true, _): self.init(verb: "list", host: nil, args: [])
+        // Always as JSON: the asking command prints it, in color when it's a terminal.
+        case .usage(true, _, _): self.init(verb: "usage", host: nil, args: ["--json"])
+        case let .usage(false, host?, _): self.init(verb: "usage", host: host, args: ["--json"])
         default:
             guard let host = command.host else { return nil }
             let args = command.onTargetHost.localArguments

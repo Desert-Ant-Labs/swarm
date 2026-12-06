@@ -37,7 +37,15 @@ struct UsageLine: View {
     }
 }
 
-/// A thin ring filled to the percentage, in the attention color from 80%.
+extension Theme {
+    /// A plan window's color by how full it is: amber from 80%, red from 95%, nil below. `swarm
+    /// usage` colors a terminal the same (`UsageReport.Level` in host/SwarmTools).
+    static func usage(_ percent: Int) -> Color? {
+        percent >= 95 ? destructive : percent >= 80 ? warning : nil
+    }
+}
+
+/// A thin ring filled to the percentage: orange from 80%, red from 95%.
 struct UsageRing: View {
     let percent: Int
     var body: some View {
@@ -45,7 +53,7 @@ struct UsageRing: View {
             Circle().stroke(Theme.track, lineWidth: 2)
             Circle()
                 .trim(from: 0, to: CGFloat(min(max(percent, 0), 100)) / 100)
-                .stroke(percent >= 80 ? Theme.attention : Color.secondary,
+                .stroke(Theme.usage(percent) ?? Color.secondary,
                         style: StrokeStyle(lineWidth: 2, lineCap: .round))
                 .rotationEffect(.degrees(-90))
         }
@@ -108,12 +116,13 @@ private struct UsageDetail: View {
                 Spacer()
                 if let detail { Text(detail).foregroundStyle(.secondary) }
                 Text("\(percent)%").monospacedDigit()
+                    .foregroundStyle(Theme.usage(percent) ?? .primary)
             }
             .font(.subheadline)
             GeometryReader { geo in
                 ZStack(alignment: .leading) {
                     Capsule().fill(Theme.track)
-                    Capsule().fill(percent >= 80 ? Theme.attention : Theme.accent)
+                    Capsule().fill(Theme.usage(percent) ?? Theme.accent)
                         .frame(width: geo.size.width * CGFloat(min(percent, 100)) / 100)
                 }
             }

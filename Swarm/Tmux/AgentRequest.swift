@@ -19,7 +19,7 @@ struct AgentRequest: Equatable, Sendable {
     let from: String
 
     static let commandVerb = "request"
-    static let verbs: Set<String> = ["hosts", "list", "read", "send", "group", "close", "new"]
+    static let verbs: Set<String> = ["hosts", "list", "read", "send", "group", "close", "new", "usage"]
     /// The command gives up after 15 seconds, so an older request is for no one.
     static let maxAge: Double = 20
     /// Values arrive in one SSH command line on the target host, which Linux caps at 128 KB.
@@ -78,6 +78,8 @@ struct AgentRequest: Equatable, Sendable {
         switch verb {
         case "hosts": return host == nil && args.isEmpty
         case "list": return args.isEmpty
+        // Always as JSON: the asking command prints it, in color at a terminal.
+        case "usage": return args == ["--json"]
         default: guard host != nil, let name = args.first, isName(name) else { return false }
         }
         let rest = args.dropFirst()
@@ -107,7 +109,7 @@ struct AgentRequest: Equatable, Sendable {
     }
 
     /// Whether running it twice would do something twice: then a dropped connection isn't retried.
-    var writes: Bool { !["hosts", "list", "read"].contains(verb) }
+    var writes: Bool { !["hosts", "list", "read", "usage"].contains(verb) }
 
     // MARK: - Commands
 
@@ -191,6 +193,20 @@ struct AgentRequest: Equatable, Sendable {
             return [host.name, state, count].joined(separator: "\t") + (host.name == from ? "\tthis machine" : "")
         }
         return Reply(code: 0, out: lines.joined(separator: "\n"), err: "")
+    }
+
+    /// `swarm usage --all`: each host's report as `swarm usage --json` printed it, or none for a host
+    /// that didn't answer, in the form `HostsUsage` in host/SwarmTools reads.
+    nonisolated static func usageAllReply(_ reports: [(host: String, reply: Reply?)]) -> Reply {
+        let hosts: [[String: Any]] = reports.map { host, reply in
+            var entry: [String: Any] = ["host": host]
+            if let reply, reply.code == 0, let report = try? JSONSerialization.jsonObject(with: Data(reply.out.utf8)) {
+                entry["report"] = report
+            }
+            return entry
+        }
+        let data = (try? JSONSerialization.data(withJSONObject: ["hosts": hosts], options: [.sortedKeys])) ?? Data()
+        return Reply(code: 0, out: String(decoding: data, as: UTF8.self), err: "")
     }
 
     /// `swarm list --all`: each host's list, names as host/name, and the hosts that didn't answer.

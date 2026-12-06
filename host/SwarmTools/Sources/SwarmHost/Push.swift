@@ -84,6 +84,12 @@ public struct Phone: Codable, Equatable, Sendable {
         return done == "quiet" || done == "banner" ? done : "off"
     }
 
+    /// The plan usage, in percent, at which the phone wants a push; nil when it wants none.
+    public var usageThreshold: Int? {
+        guard let share = Int(settings["USAGE"] ?? ""), (1...100).contains(share) else { return nil }
+        return share
+    }
+
     /// Whether the phone wants this push, by its settings and its rule for the session.
     public func wants(_ kind: PushKind, _ session: PushSession) -> Bool {
         let rule = rules[session.key] ?? ""
@@ -153,11 +159,22 @@ public struct OutgoingPush: Codable, Equatable, Sendable {
         return OutgoingPush(token: phone.token, env: phone.env, topic: phone.topic, collapse: collapseID("needs-\(id)"), payload: data)
     }
 
-    /// The id that lets a push replace the app's own notification, when it's plain enough for a header:
-    /// a session name can hold anything, and Apple takes at most 64 bytes.
+    /// A plan window reaching the phone's share: a banner with no session to open. Its id replaces the
+    /// push about the same window from another host signed in to the same account.
+    public static func usage(for phone: Phone, agent: String, window: String, title: String, body: String,
+                             sound: Bool) -> OutgoingPush {
+        var aps: [String: Any] = ["alert": ["title": title, "body": body], "interruption-level": "active", "relevance-score": 0.8]
+        if sound && (phone.settings["SOUND"] ?? "1") != "0" { aps["sound"] = "default" }
+        let data = (try? JSONSerialization.data(withJSONObject: ["aps": aps], options: [.sortedKeys, .withoutEscapingSlashes])) ?? Data()
+        return OutgoingPush(token: phone.token, env: phone.env, topic: phone.topic, collapse: collapseID("usage-\(agent)-\(window)"),
+                            payload: data)
+    }
+
+    /// The id that lets a push replace an earlier one, when it's plain enough for a header: a session
+    /// name can hold anything, and Apple takes at most 64 bytes.
     public static func collapseID(_ id: String) -> String {
-        guard id.hasPrefix("needs-"), id.utf8.count <= 64, id.count > "needs-".count else { return "" }
-        let ok = id.dropFirst("needs-".count).allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || "._/-".contains($0)) }
+        guard let prefix = ["needs-", "usage-"].first(where: id.hasPrefix), id.utf8.count <= 64, id.count > prefix.count else { return "" }
+        let ok = id.dropFirst(prefix.count).allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || "._/-".contains($0)) }
         return ok ? id : ""
     }
 

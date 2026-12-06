@@ -1,6 +1,6 @@
 #!/usr/bin/perl
-# Pushes to the phones running Swarm when Claude Code needs you or finishes, run as
-# Claude Code's Notification and Stop hook. The app writes each phone's token to
+# Pushes to the phones running Swarm when Claude Code needs you or finishes, or a plan window
+# reaches the share a phone set, run as Claude Code's Notification, Stop and UserPromptSubmit hook. The app writes each phone's token to
 # ~/.local/state/swarm/push. Sending takes the APNs key in ~/.config/swarm/apns: on this
 # machine, or on the one its config names as RELAY. With neither, nothing is sent.
 #
@@ -8,6 +8,7 @@
 #   swarm-push --test     sends a test push to every phone, and says how it went
 #   swarm-push --message <text>   sends text from this session, for `swarm notify`
 #   swarm-push --deliver  for a relay: sends the pushes another machine hands it on stdin
+#   swarm-push --usage    sends the plan usage pushes that are due, started by the hook
 #
 # The Swarm app installs this as ~/.cache/swarm/bin/swarm-push on hosts that can't run the Swift
 # build (host/SwarmTools), such as Linux. Keep the two in step. Edits here are overwritten.
@@ -17,7 +18,7 @@ use JSON::PP;
 use MIME::Base64 qw(encode_base64 decode_base64);
 use File::Temp qw(tempdir);
 use IPC::Open2;
-use POSIX qw(setsid);
+use POSIX qw(setsid strftime);
 use Time::HiRes ();
 
 my $home = $ENV{HOME};
@@ -37,6 +38,7 @@ my $mode = shift @ARGV // '';
 if ($mode eq '--deliver') { relayed(); exit 0 }
 if ($mode eq '--test') { exit test() }
 if ($mode eq '--message') { exit message(join ' ', @ARGV) }
+if ($mode eq '--usage') { usage_pushes(); exit 0 }
 hook();
 exit 0;
 
@@ -45,6 +47,19 @@ exit 0;
 sub hook {
     my $event = eval { decode_json(do { local $/; <STDIN> } // '') } or return;
     my @phones = phones() or return;
+    # Any event can be the first after a plan window reached a phone's share.
+    if (due_usage(@phones)) {
+        if (defined(my $pid = fork)) {
+            unless ($pid) {
+                setsid();
+                open STDIN, '<', '/dev/null';
+                open STDOUT, '>>', $log;
+                open STDERR, '>&', \*STDOUT;
+                usage_pushes();
+                exit 0;
+            }
+        }
+    }
     my $tmux = tmux_session() or return;    # Swarm shows tmux sessions; others have no row to open
     my $name = $event->{hook_event_name} // '';
     my $mark = mark($tmux);
@@ -141,6 +156,113 @@ sub looking {
 sub finished_style {
     my $done = shift->{DONE} // '';
     return $done =~ /^(quiet|banner)$/ ? $done : 'off';
+}
+
+# Plan usage: a phone's USAGE=<percent> asks for a push when a window reaches it, once until the
+# window resets. The windows told about are `token agent key reset` lines in usage-alerts.
+sub usage_marks_path { "$state/usage-alerts" }
+
+sub usage_marks {
+    open(my $in, '<', usage_marks_path()) or return ();
+    my @marks = grep { split(/ /) == 4 } map { chomp; $_ } <$in>;
+    close $in;
+    return @marks;
+}
+
+sub usage_threshold {
+    my $share = shift->{USAGE} // '';
+    return $share =~ /^\d+$/ && $share >= 1 && $share <= 100 ? $share : undef;
+}
+
+# The names the app shows. A sub, since the script exits before code down here runs.
+sub usage_label {
+    my $key = shift;
+    my %labels = (five_hour => '5-hour', seven_day => 'Weekly', seven_day_opus => "Weekly \x{b7} Opus",
+                  seven_day_sonnet => "Weekly \x{b7} Sonnet");
+    return $labels{$key} // join ' ', map { ucfirst } split /_/, $key;
+}
+
+# Claude's windows, from the limits.json its status line hook writes.
+sub claude_windows {
+    open(my $in, '<', "$home/.cache/swarm/usage/limits.json") or return ();
+    my $d = eval { decode_json(do { local $/; <$in> }) };
+    close $in;
+    my $rates = ref $d eq 'HASH' && ref $d->{rate_limits} eq 'HASH' ? $d->{rate_limits} : return ();
+    my @windows;
+    for my $key (sort keys %$rates) {
+        my $w = $rates->{$key};
+        next unless ref $w eq 'HASH' && defined $w->{used_percentage};
+        push @windows, { key => $key, label => usage_label($key), percent => int($w->{used_percentage} + 0.5), resets => $w->{resets_at} };
+    }
+    return @windows;
+}
+
+sub due_usage {
+    my @phones = grep { defined usage_threshold($_) } @_ or return ();
+    my @windows = claude_windows() or return ();
+    my %sent = map { $_ => 1 } usage_marks();
+    my @due;
+    for my $phone (@phones) {
+        for my $w (@windows) {
+            next if $w->{percent} < usage_threshold($phone);
+            next if defined $w->{resets} && $w->{resets} <= time;
+            my $period = defined $w->{resets} ? int $w->{resets} : -int(time / 86400);
+            my $mark = "$phone->{token} Claude $w->{key} $period";
+            push @due, { phone => $phone, window => $w, mark => $mark } unless $sent{$mark};
+        }
+    }
+    return @due;
+}
+
+# One at a time, so two events close together push once. The marks are written before sending:
+# a push lost on the way is better than one each event.
+sub usage_pushes {
+    mkdir $state, 0700;
+    my $lock = "$state/usage-lock";
+    rmdir $lock if -d $lock && time - (stat $lock)[9] > 120;
+    mkdir $lock, 0700 or return;
+    my @due = due_usage(phones());
+    if (@due) {
+        my @kept = grep {
+            my $period = (split / /)[-1];
+            $period >= 0 ? $period > time : -$period > time / 86400 - 7
+        } usage_marks();
+        write_file(usage_marks_path(), join('', map { "$_\n" } @kept, map { $_->{mark} } @due));
+        my $sound = sound_turn();
+        my $host = short_host();
+        # One push a phone: its windows due, fullest first.
+        my (@order, %by);
+        for (@due) { push @order, $_->{phone}{token} unless $by{$_->{phone}{token}}; push @{$by{$_->{phone}{token}}}, $_ }
+        send_all([map {
+            my @mine = sort { $b->{window}{percent} <=> $a->{window}{percent} } @{$by{$_}};
+            usage_push($mine[0]{phone}, [map { $_->{window} } @mine], $host, $sound)
+        } @order]);
+    }
+    rmdir $lock;
+}
+
+# "Claude at 95%", then the window, the host and when it resets, and any other window due. Its id
+# replaces the push about the same window from another host signed in to the same account.
+sub usage_push {
+    my ($phone, $windows, $host, $sound) = @_;
+    my ($w, @more) = @$windows;
+    my $body = "$w->{label} window on $host";
+    $body .= ', resets ' . usage_when($w->{resets}) if defined $w->{resets};
+    $body .= '.' . join '', map { " $_->{label} is at $_->{percent}%." } @more;
+    my %payload = (aps => { alert => { title => "Claude at $w->{percent}%", body => $body },
+                            'interruption-level' => 'active', 'relevance-score' => 0.8 });
+    $payload{aps}{sound} = 'default' if $sound && ($phone->{SOUND} // '1') ne '0';
+    return { token => $phone->{token}, env => $phone->{ENV}, topic => $phone->{TOPIC},
+             collapse => collapse_id("usage-Claude-$w->{key}"), payload => $json->encode(\%payload) };
+}
+
+# "14:00" today, "Sat 14:00" this week, "Dec 20 14:00" later.
+sub usage_when {
+    my $t = shift;
+    my $same_day = strftime('%Y%m%d', localtime $t) eq strftime('%Y%m%d', localtime);
+    my $format = $same_day ? '%H:%M' : abs($t - time) / 86400 < 6 ? '%a %H:%M' : '%b %e %H:%M';
+    (my $when = strftime($format, localtime $t)) =~ s/  +/ /g;
+    return $when;
 }
 
 # A push an agent sends because you asked for one: it goes whatever the settings say about
@@ -387,11 +509,11 @@ sub raw_signature {
     return $raw;
 }
 
-# The id that lets a push replace the app's own notification, when it's plain enough to put in
+# The id that lets a push replace an earlier one, when it's plain enough to put in
 # a header as is: a session name can hold anything, and Apple takes at most 64 bytes.
 sub collapse_id {
     my $id = shift // '';
-    return $id =~ m{^needs-[A-Za-z0-9._/\-]+$} && length $id <= 64 ? $id : '';
+    return $id =~ m{^(?:needs|usage)-[A-Za-z0-9._/\-]+$} && length $id <= 64 ? $id : '';
 }
 
 # A value for curl's config file, inside double quotes, where \ and " are special.

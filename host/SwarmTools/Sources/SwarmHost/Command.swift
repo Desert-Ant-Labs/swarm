@@ -36,6 +36,8 @@ public enum SwarmCommand: Equatable, Sendable {
     case open(path: String)
     case notify(text: String)
     case hosts
+    /// Plan usage: this host's, another's, or every host's (`all`); `json` for scripts and the app.
+    case usage(all: Bool, host: String?, json: Bool)
     /// For the Swarm app, not in the usage: follows or sets this Mac's clipboard while its screen is shared.
     case clipboard(watch: Bool)
     case help
@@ -46,7 +48,7 @@ public enum SwarmCommand: Equatable, Sendable {
         public init(_ message: String? = nil) { self.message = message }
     }
 
-    public static let usage = """
+    public static let usageText = """
     swarm new <name> [-d dir] [-g group] [command...]
                              start a session next to this one, in its group unless -g
     swarm close <name>       end a session started with swarm new
@@ -57,9 +59,10 @@ public enum SwarmCommand: Equatable, Sendable {
     swarm open <path>        show a file or folder in this session's Files panel
     swarm notify <text>      push text to the user's phone, from this session
     swarm hosts              the machines Swarm reaches, and whether each answers
+    swarm usage [--all] [--json] Claude's and Codex's plan usage, and when each window resets
 
     A name can carry its host, host/name, or take --host <host>, to act on another machine
-    through the Swarm app: new, close, group, read, send and list.
+    through the Swarm app: new, close, group, read, send, list and usage.
     """
 
     public static func parse(_ arguments: [String]) throws(UsageError) -> SwarmCommand {
@@ -146,6 +149,10 @@ public enum SwarmCommand: Equatable, Sendable {
             return .notify(text: rest.joined(separator: " "))
         case "hosts":
             return .hosts
+        case "usage":
+            try takeHost()
+            let all = rest.contains("--all") || rest.contains("-a")
+            return .usage(all: all, host: all ? nil : host, json: rest.contains("--json"))
         case "clipboard":
             switch rest.first {
             case "watch": return .clipboard(watch: true)
@@ -166,6 +173,7 @@ public enum SwarmCommand: Equatable, Sendable {
         switch self {
         case .new(let t, _, _, _), .close(let t), .group(let t, _), .read(let t, _), .send(let t, _): t.host
         case .list(_, let host): host
+        case .usage(_, let host, _): host
         default: nil
         }
     }
@@ -186,6 +194,7 @@ public enum SwarmCommand: Equatable, Sendable {
         case .open(let path): return ["open", path]
         case .notify(let text): return ["notify", text]
         case .hosts: return ["hosts"]
+        case let .usage(_, _, json): return ["usage"] + (json ? ["--json"] : [])
         case .clipboard(let watch): return ["clipboard", watch ? "watch" : "set"]
         case .help: return ["help"]
         case .version: return ["--version"]
@@ -201,6 +210,7 @@ public enum SwarmCommand: Equatable, Sendable {
         case let .read(t, lines): .read(Target(name: t.name), lines: lines)
         case let .send(t, text): .send(Target(name: t.name), text: text)
         case .list(let all, _): .list(all: all, host: nil)
+        case let .usage(all, _, json): .usage(all: all, host: nil, json: json)
         default: self
         }
     }

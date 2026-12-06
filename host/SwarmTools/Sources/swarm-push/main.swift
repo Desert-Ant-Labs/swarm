@@ -1,5 +1,6 @@
-// swarm-push: pushes to the phones running Swarm when Claude Code needs you or finishes, run as
-// Claude Code's Notification, Stop and UserPromptSubmit hook. The app writes each phone's token to
+// swarm-push: pushes to the phones running Swarm when Claude Code needs you or finishes, or a plan
+// window reaches the share a phone set, run as Claude Code's Notification, Stop and UserPromptSubmit
+// hook. The app writes each phone's token to
 // ~/.local/state/swarm/push. Sending takes the APNs key in ~/.config/swarm/apns: on this machine, or on
 // the one its config names as RELAY. With neither, nothing is sent.
 //
@@ -7,6 +8,7 @@
 //   swarm-push --test     sends a test push to every phone, and says how it went
 //   swarm-push --message <text>   sends text from this session, for `swarm notify`
 //   swarm-push --deliver  for a relay: sends the pushes another machine hands it on stdin
+//   swarm-push --usage    sends the plan usage pushes that are due, started by the hook
 //
 // Swarm installs this as ~/.cache/swarm/bin/swarm-push on macOS hosts. Other hosts get
 // Swarm/Tmux/HostKit/swarm-push.pl, since a Linux host has no Swift runtime or CryptoKit:
@@ -44,6 +46,8 @@ func hook() {
     guard let event = (try? JSONSerialization.jsonObject(with: input)) as? [String: Any] else { return }
     var all = phones()
     guard !all.isEmpty else { return }
+    // Any event can be the first after a plan window reached a phone's share.
+    if !dueUsage(all).isEmpty { _ = spawnDetached(["--usage"]) }
     // Swarm shows tmux sessions; others have no row to open.
     guard let session = tmuxSession() else { return }
     let name = event["hook_event_name"] as? String ?? ""
@@ -137,6 +141,40 @@ func soundTurn() -> Bool {
     if now() - last < soundGap { return false }
     try? Files.write(Data(), to: path)
     return true
+}
+
+// MARK: - Plan usage
+
+var usageMarks: String { paths.pushState + "/usage-alerts" }
+
+func dueUsage(_ phones: [Phone]) -> [UsageAlert.Due] {
+    guard phones.contains(where: { $0.usageThreshold != nil }), let claude = UsageReport.claude(paths: paths) else { return [] }
+    let sent = Set(UsageAlert.parseMarks(Files.read(usageMarks) ?? ""))
+    return UsageAlert.due(phones: phones, report: UsageReport(agents: [claude]), sent: sent, now: now())
+}
+
+/// `--usage`: one at a time, so two events close together push once. The marks are written before
+/// sending: a push lost on the way is better than one each event.
+func usagePushes() {
+    Files.ensurePrivateDirectory(paths.pushState)
+    let lock = paths.pushState + "/usage-lock"
+    if let made = (try? FileManager.default.attributesOfItem(atPath: lock)[.modificationDate] as? Date), now() - made.timeIntervalSince1970 > 120 {
+        rmdir(lock)
+    }
+    guard mkdir(lock, 0o700) == 0 else { return }
+    defer { rmdir(lock) }
+    let all = phones()
+    let due = dueUsage(all)
+    guard !due.isEmpty else { return }
+    let marks = UsageAlert.kept(UsageAlert.parseMarks(Files.read(usageMarks) ?? ""), now: now()) + due.map(\.mark)
+    try? Files.write(Data((marks.joined(separator: "\n") + "\n").utf8), to: usageMarks)
+    let sound = soundTurn()
+    let host = shortHost()
+    _ = sendAll(UsageAlert.byPhone(due).compactMap { token, due in
+        guard let phone = all.first(where: { $0.token == token }), let first = due.first else { return nil }
+        let text = UsageAlert.text(due, host: host, now: Date())
+        return OutgoingPush.usage(for: phone, agent: first.agent, window: first.window.key, title: text.title, body: text.body, sound: sound)
+    })
 }
 
 // MARK: - Messages and tests
@@ -334,6 +372,7 @@ case "--deliver": relayed()
 case "--test": exit(test())
 case "--message": exit(message(arguments.dropFirst().joined(separator: " ")))
 case "--queued": if arguments.count > 1 { queued(arguments[1]) }
+case "--usage": usagePushes()
 case "--version": print("swarm-push \(SwarmTools.version)")
 default: hook()
 }

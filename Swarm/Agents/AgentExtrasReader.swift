@@ -9,7 +9,8 @@ import Observation
 final class AgentExtrasReader {
     private enum Timing {
         static let usage: TimeInterval = 10
-        static let account: TimeInterval = 600
+        /// Often enough that a /login to another account shows within half a minute.
+        static let account: TimeInterval = 30
         static let commands: TimeInterval = 60
     }
 
@@ -17,9 +18,10 @@ final class AgentExtrasReader {
     private(set) var account: AgentAccount?
     private(set) var slashCommands: [SlashCommand] = []
 
-    /// The latest plan limits per agent. Limits belong to the account, so a host without fresh
-    /// ones shows the latest read from any host.
-    private static var planLimits: [AgentKind: [SessionUsage.Limit]] = [:]
+    /// The latest plan limits per agent and account. Limits belong to the account, so a host
+    /// without fresh ones shows the latest read from any host signed in to the same one.
+    private static var planLimits: [String: [SessionUsage.Limit]] = [:]
+    private var limitsKey: String? { account.map { "\(agent)|\($0.email)" } }
 
     private let host: Host
     private let project: String
@@ -47,8 +49,8 @@ final class AgentExtrasReader {
         async let commands: Void = lastCommandsRead == .distantPast ? readCommands(olderThan: 0) : ()
         async let usage = usageDue ? readUsage(conversationID: conversationID) : nil
         async let account = accountDue ? source.account(on: host) : nil
-        if let usage = await usage, usage != self.usage { self.usage = usage }
         if let account = await account, account != self.account { self.account = account }
+        if let usage = await usage, usage != self.usage { self.usage = usage }
         await commands
     }
 
@@ -64,9 +66,10 @@ final class AgentExtrasReader {
 
     private func readUsage(conversationID: String?) async -> SessionUsage? {
         guard let conversationID, var found = await source.usage(conversation: conversationID, on: host) else { return nil }
+        guard let key = limitsKey else { return found }
         if !found.limits.isEmpty {
-            Self.planLimits[agent] = found.limits
-        } else if !found.onAPIKey, let shared = Self.planLimits[agent] {
+            Self.planLimits[key] = found.limits
+        } else if !found.onAPIKey, let shared = Self.planLimits[key] {
             found = found.withLimits(shared)
         }
         return found

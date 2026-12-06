@@ -33,6 +33,9 @@ enum Theme {
     static let textSelection = color(palette.textSelection)
     /// The one warm signal, terracotta, used only for agents waiting on you.
     static let attention = color(palette.attention)
+    /// Amber: something filling up, such as a plan window past 80%. Not terracotta, which means
+    /// an agent waits on you.
+    static let warning = color(palette.warning)
     /// Actions that delete or end something.
     static let destructive = color(palette.destructive)
     static let onDestructive = color(palette.onDestructive)

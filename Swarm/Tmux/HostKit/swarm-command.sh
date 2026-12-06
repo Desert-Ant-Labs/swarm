@@ -21,9 +21,10 @@ swarm send <name> <text>     type text into the session and press Enter
 swarm open <path>        show a file or folder in this session's Files panel
 swarm notify <text>      push text to the user's phone, from this session
 swarm hosts              the machines Swarm reaches, and whether each answers
+swarm usage [--all] [--json] Claude's and Codex's plan usage, and when each window resets
 
 A name can carry its host, host/name, or take --host <host>, to act on another machine
-through the Swarm app: new, close, group, read, send and list.
+through the Swarm app: new, close, group, read, send, list and usage.
 EOF
 }
 
@@ -99,6 +100,76 @@ through_app() {
   fi
   rmdir "$r/$id.claim" 2>/dev/null
   exit 1
+}
+
+# This host's plan usage as JSON, the form the Swift tool prints (UsageReport in host/SwarmTools):
+# Claude's from the limits.json its status line hook writes, Codex's from its newest rollout.
+usage_json() {
+  perl -MJSON::PP -MPOSIX=floor -e '
+    my %labels = (five_hour => "5-hour", seven_day => "Weekly", seven_day_opus => "Weekly · Opus", seven_day_sonnet => "Weekly · Sonnet");
+    my %order = (five_hour => 0, seven_day => 1, seven_day_opus => 2, seven_day_sonnet => 3);
+    sub label { my $k = shift; $labels{$k} // join " ", map { ucfirst } split /_/, $k }
+    sub sorted { sort { ($order{$a->{key}} // 99) <=> ($order{$b->{key}} // 99) || $a->{key} cmp $b->{key} } @_ }
+    my @agents; my $home = $ENV{HOME};
+    my $f = "$home/.cache/swarm/usage/limits.json";
+    if (open my $h, "<", $f) {
+      local $/; my $d = eval { decode_json(<$h>) } || {};
+      my $r = $d->{rate_limits} || {};
+      my @w = map { { key => $_, label => label($_), percent => floor($r->{$_}{used_percentage} + 0.5),
+                      ($r->{$_}{resets_at} ? (resetsAt => $r->{$_}{resets_at} + 0) : ()) } }
+              grep { ref $r->{$_} eq "HASH" && defined $r->{$_}{used_percentage} } keys %$r;
+      push @agents, { agent => "Claude", reportedAt => (stat $f)[9], windows => [sorted @w] } if @w;
+    }
+    my ($newest, $t) = ("", 0);
+    for (glob "$home/.codex/sessions/*/*/*/rollout-*.jsonl") { my $m = (stat)[9]; ($newest, $t) = ($_, $m) if $m > $t && $m > time - 8 * 86400 }
+    if ($newest && open my $h, "<", $newest) {
+      seek $h, -400000, 2 or seek $h, 0, 0;
+      my $line; while (<$h>) { $line = $_ if /"type":"token_count"/ && /rate_limits/ }
+      my $p = $line ? eval { decode_json($line)->{payload}{rate_limits} } : undef;
+      my @w;
+      for my $n ("primary", "secondary") {
+        my $r = $p && $p->{$n}; next unless ref $r eq "HASH" && defined $r->{used_percent};
+        my $min = $r->{window_minutes} // 0;
+        my $k = $min == 300 ? "five_hour" : $min == 10080 ? "seven_day" : int($min / 60) . "_hours";
+        push @w, { key => $k, label => label($k), percent => floor($r->{used_percent} + 0.5), ($r->{resets_at} ? (resetsAt => $r->{resets_at} + 0) : ()) };
+      }
+      push @agents, { agent => "Codex", reportedAt => $t, windows => [sorted @w] } if @w;
+    }
+    print JSON::PP->new->canonical->encode({ agents => \@agents }), "\n"'
+}
+
+# Prints usage JSON, one host's or every host's ({"hosts": [...]}), as the Swift tool does: in
+# columns, orange from 80% and red from 95% at a terminal.
+usage_print() {
+  perl -Mutf8 -MJSON::PP -MPOSIX=strftime -e '
+    binmode STDOUT, ":encoding(UTF-8)";
+    my $color = -t STDOUT && !exists $ENV{NO_COLOR};
+    local $/; my $d = eval { JSON::PP->new->utf8->decode(<STDIN>) } or do { print STDERR "swarm: that wasn'"'"'t usage\n"; exit 1 };
+    my @hosts = $d->{hosts} ? @{$d->{hosts}} : ({ report => $d });
+    my (@rows, @notes);
+    for my $h (@hosts) {
+      push @notes, "$h->{host}: didn'"'"'t answer" and next unless $h->{report};
+      push @notes, "$h->{host}: no usage reported" unless @{$h->{report}{agents}};
+      for my $a (@{$h->{report}{agents}}) { push @rows, [$h->{host}, $a, $_] for @{$a->{windows}} }
+    }
+    sub width { my $m = 0; for (@_) { $m = length if defined && length > $m } $m }
+    my ($hw, $aw, $lw) = (width(map { $_->[0] } @rows), width(map { $_->[1]{agent} } @rows), width(map { $_->[2]{label} } @rows));
+    my $now = time;
+    sub when { my $t = shift; my @a = localtime $t; my @n = localtime;
+      return strftime("%H:%M", @a) if $a[5] == $n[5] && $a[7] == $n[7];
+      return strftime(abs($t - time) < 6 * 86400 ? "%a %H:%M" : "%b %-d %H:%M", @a) }
+    sub ago { my $m = int(shift() / 60); $m < 60 ? "$m min ago" : $m < 2880 ? int($m / 60) . " h ago" : int($m / 1440) . " days ago" }
+    for (@rows) {
+      my ($host, $a, $w) = @$_;
+      my $pct = sprintf "%4s", "$w->{percent}%"; my $tail = $w->{resetsAt} ? "resets " . when($w->{resetsAt}) : "";
+      if ($w->{resetsAt} && $w->{resetsAt} < $now) { $pct = sprintf "%4s", "  –"; $tail = "reset " . when($w->{resetsAt}) . ", nothing reported since" }
+      elsif ($color && $w->{percent} >= 95) { $pct = "\e[1;38;5;196m$pct\e[0m" }
+      elsif ($color && $w->{percent} >= 80) { $pct = "\e[1;38;5;214m$pct\e[0m" }
+      $tail .= ($tail ? ", " : "") . "as of " . ago($now - $a->{reportedAt}) if $a->{reportedAt} && $now - $a->{reportedAt} > 900;
+      print +(defined $host ? sprintf("%-${hw}s  ", $host) : ""), sprintf("%-${aw}s  %-${lw}s  ", $a->{agent}, $w->{label}), $pct, ($tail ? "  $tail" : ""), "\n";
+    }
+    print "$_\n" for @notes;
+    print "no usage reported on this machine yet: Claude Code reports it once a session replies\n" if !@rows && !@notes'
 }
 
 cmd=$1; [ $# -gt 0 ] && shift
@@ -184,6 +255,17 @@ case $cmd in
     ;;
   hosts)
     through_app "" hosts
+    ;;
+  usage)
+    json=0; all=0
+    for a in "$@"; do case $a in --json) json=1 ;; --all|-a) all=1 ;; esac; done
+    if [ $all = 1 ] || [ -n "$host" ]; then
+      [ $all = 1 ] && host=""
+      out=$(through_app "$host" usage --json) || exit $?
+    else
+      out=$(usage_json) || exit 1
+    fi
+    if [ $json = 1 ]; then printf '%s\n' "$out"; else printf '%s\n' "$out" | usage_print; fi
     ;;
   open)
     path=$1; [ -n "$path" ] || { usage; exit 2; }
