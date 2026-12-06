@@ -62,12 +62,13 @@ struct ColumnResizeHandle: View {
             .frame(width: 24)
             .frame(maxHeight: .infinity)
             .contentShape(Rectangle())
-            // Always shown, faintly, so the edge reads as something to drag.
+            // Only while dragging: at rest the grip sat on the edge for good, and the edge drags without it.
             .overlay(alignment: edge == .leading ? .leading : .trailing) {
                 Capsule()
-                    .fill(start == nil ? AnyShapeStyle(.tertiary) : AnyShapeStyle(.secondary))
-                    .frame(width: start == nil ? 4 : 6, height: start == nil ? 36 : 48)
-                    .offset(x: sign * (start == nil ? 2 : 3))
+                    .fill(.secondary)
+                    .frame(width: 6, height: 48)
+                    .offset(x: sign * 3)
+                    .opacity(start == nil ? 0 : 1)
                     .animation(Motion.quick, value: start == nil)
             }
             .gesture(DragGesture(minimumDistance: 2, coordinateSpace: .global)

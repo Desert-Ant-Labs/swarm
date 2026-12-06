@@ -4,14 +4,21 @@ extension View {
     /// The files or screen panel beside the split view, in place of the inspector: iOS gives the
     /// inspector no width to drag, and in a narrow window turns it into a sheet, which a fold of
     /// the Duo left behind, empty, over the session.
-    func withPanelColumn<Panel: View>(_ id: String?, @ViewBuilder panel: @escaping (String) -> Panel) -> some View {
+    /// The session takes its new width at once while the panel slides in or out over the edge:
+    /// animating the session's width reflowed the whole thread on every frame, and it stuttered.
+    /// A session switch shows or hides the panel at once.
+    func withPanelColumn<Panel: View>(_ id: String?, selection: String?,
+                                      @ViewBuilder panel: @escaping (String) -> Panel) -> some View {
         HStack(spacing: 0) {
-            self
+            self.transaction(value: id != nil) { $0.animation = nil }
             if let id {
-                panel(id).transition(.move(edge: .trailing))
+                panel(id)
+                    .transition(.move(edge: .trailing))
+                    .zIndex(1)
             }
         }
-        .animation(Motion.gentle, value: id)
+        .transaction(value: selection) { $0.animation = nil }
+        .animation(Motion.gentle, value: id != nil)
     }
 }
 

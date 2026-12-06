@@ -163,7 +163,9 @@ struct RootView: View {
                     .transition(.opacity)
                 }
             }
-            .animation(Motion.quick, value: window.selectedID)
+            // Fades only to and from no session: between sessions a crossfade drew two whole
+            // conversations at once, and switching stuttered.
+            .animation(Motion.quick, value: window.selectedID == nil)
         }
         .sheet(isPresented: Binding(
             get: { !isRegularWidth && openFiles != nil },

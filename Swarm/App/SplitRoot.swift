@@ -57,7 +57,7 @@ struct SplitRoot<Session: View, Panel: View>: View {
         #if os(iOS)
         .toolbar(removing: .sidebarToggle)
         .overlay(alignment: .leading) { SidebarDragGuide(width: sidebarDragWidth) }
-        .withPanelColumn(inspectorShown.wrappedValue ? openFiles : nil) { id in
+        .withPanelColumn(inspectorShown.wrappedValue ? openFiles : nil, selection: window.selectedID) { id in
             ResizablePanel(width: $panelOpenWidth, limit: panelWidthLimit) { panel(id) }
         }
         #else
