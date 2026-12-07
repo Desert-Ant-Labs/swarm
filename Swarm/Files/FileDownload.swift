@@ -45,6 +45,26 @@ enum FileDownload {
     }
 
     #if os(macOS)
+    /// Several files into Downloads, shown together in Finder once they're all in.
+    static func start(_ paths: [String], on host: Host) async {
+        guard paths.count > 1 else {
+            if let path = paths.first { await start(path, on: host) }
+            return
+        }
+        guard let folder = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first else { return NSSound.beep() }
+        var saved: [URL] = []
+        for path in paths {
+            let url = free((path as NSString).lastPathComponent, in: folder.resolvingSymlinksInPath())
+            do {
+                try await RemoteFiles.download(path, on: host, to: url)
+                saved.append(url)
+            } catch {
+                NSSound.beep()
+            }
+        }
+        if !saved.isEmpty { NSWorkspace.shared.activateFileViewerSelecting(saved) }
+    }
+
     /// `name` in `folder`, or "name 2.ext", "name 3.ext" and so on when it's taken, as Safari names downloads.
     private static func free(_ name: String, in folder: URL) -> URL {
         let base = (name as NSString).deletingPathExtension, ext = (name as NSString).pathExtension

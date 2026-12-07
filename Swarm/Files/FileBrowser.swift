@@ -34,7 +34,11 @@ struct FileBrowser: View {
     @State private var searchingBelow = false
     #if os(macOS)
     @FocusState private var searchFocused: Bool
+    /// Files and folders picked with Command or Shift, by path, and where a Shift range starts.
+    @State private var selected: Set<String> = []
+    @State private var anchor: String?
     #endif
+    @Environment(\.scenePhase) private var scenePhase
     @AppStorage(DefaultsKey.filesShowHidden) private var showHidden = false
     @Environment(\.panelShowsClose) private var hasClose
     #if os(macOS)
@@ -50,24 +54,34 @@ struct FileBrowser: View {
             }
             ForEach(visible) { entry in
             Button {
+                #if os(macOS)
+                if select(entry) { return }
+                #endif
                 if entry.isDirectory { onOpenFolder(entry.path) }
                 else if change(entry)?.kind == .deleted { showChanges(entry) }
                 else { onOpen(entry.path) }
             } label: {
                 row(entry)
+                    #if os(macOS)
+                    .background {
+                        if selected.contains(entry.path) {
+                            RoundedRectangle(cornerRadius: Radius.xs).fill(Color.accentColor.opacity(0.2))
+                                .padding(.horizontal, -Space.s)
+                        }
+                    }
+                    #endif
             }
             .buttonStyle(.plain)
             .plainListRow()
             .contextMenu {
-                if change(entry) != nil {
-                    Button("Show Changes", systemImage: "plus.forwardslash.minus") { showChanges(entry) }
-                }
-                if let git, !git.root.isEmpty, change(entry)?.kind != .new {
-                    Button("History", systemImage: "clock.arrow.circlepath") { showHistory(entry) }
-                }
                 #if os(macOS)
-                Divider()
-                entryActions(entry)
+                if selected.count > 1, selected.contains(entry.path) {
+                    selectionActions
+                } else {
+                    entryMenu(entry)
+                }
+                #else
+                entryMenu(entry)
                 #endif
             }
             }
@@ -159,8 +173,13 @@ struct FileBrowser: View {
         }
         .safeAreaInset(edge: .top, spacing: 0) { if filtering { macSearchField } }
         #endif
-        .refreshable { await load() }
+        .refreshable { await reload() }
         .task(id: path) { await load() }
+        .task(id: "\(path) \(scenePhase)") { await follow() }
+        #if os(macOS)
+        .onChange(of: path) { selected = []; anchor = nil }
+        .onExitCommand { selected = [] }
+        #endif
         #if DEBUG
         .onAppear { if let q = DebugFlag.fileSearch.value { filtering = true; query = q } }
         #endif
@@ -357,7 +376,7 @@ struct FileBrowser: View {
             if loading && entries.isEmpty {
                 Loading()
             } else if let error {
-                LoadFailedState(name: "this folder", symbol: "folder.badge.questionmark", error: error) { await load() }
+                LoadFailedState(name: "this folder", host: host, symbol: "folder.badge.questionmark", error: error) { await load() }
             } else if !loading && visible.isEmpty && !query.isEmpty {
                 if !searchingBelow && below.isEmpty && contentHits.isEmpty { EmptyState.search(query) }
             } else if !loading && visible.isEmpty {
@@ -404,8 +423,62 @@ struct FileBrowser: View {
     }
     #endif
 
+    /// A row's menu: its git changes and history, and on the Mac what it opens in.
+    @ViewBuilder private func entryMenu(_ entry: RemoteEntry) -> some View {
+        if change(entry) != nil {
+            Button("Show Changes", systemImage: "plus.forwardslash.minus") { showChanges(entry) }
+        }
+        if let git, !git.root.isEmpty, change(entry)?.kind != .new {
+            Button("History", systemImage: "clock.arrow.circlepath") { showHistory(entry) }
+        }
+        #if os(macOS)
+        Divider()
+        entryActions(entry)
+        #endif
+    }
+
+    #if os(macOS)
+    /// Command-click adds or removes a row, Shift-click selects from the last one picked;
+    /// a plain click clears the selection and opens the row. True when the click selected.
+    private func select(_ entry: RemoteEntry) -> Bool {
+        let mods = NSEvent.modifierFlags.intersection([.command, .shift])
+        if mods.contains(.command) {
+            if selected.remove(entry.path) == nil { selected.insert(entry.path) }
+            anchor = entry.path
+            return true
+        }
+        if mods.contains(.shift) {
+            let rows = visible.map(\.path)
+            if let anchor, let a = rows.firstIndex(of: anchor), let b = rows.firstIndex(of: entry.path) {
+                selected = Set(rows[min(a, b)...max(a, b)])
+            } else {
+                selected = [entry.path]
+                anchor = entry.path
+            }
+            return true
+        }
+        selected = []
+        anchor = entry.path
+        return false
+    }
+
+    /// The menu for several selected rows: their files downloaded at once, their paths copied.
+    @ViewBuilder private var selectionActions: some View {
+        let rows = visible.filter { selected.contains($0.path) }
+        let files = rows.filter { !$0.isDirectory && change($0)?.kind != .deleted }.map(\.path)
+        if !files.isEmpty {
+            Button(files.count == 1 ? "Download" : "Download \(files.count) Files", systemImage: "arrow.down.circle") {
+                Task { await FileDownload.start(files, on: host) }
+            }
+        }
+        Button("Copy Paths", systemImage: "doc.on.doc") { Pasteboard.string = rows.map(\.path).joined(separator: "\n") }
+    }
+    #endif
+
     @ViewBuilder private var folderActions: some View {
             Button("Search", systemImage: "magnifyingglass") { startSearch() }
+            Button("Reload", systemImage: "arrow.clockwise") { Task { await reload() } }
+                .keyboardShortcut("r", modifiers: .command)
             Toggle("Hidden Files", systemImage: "eye", isOn: $showHidden)
             Divider()
             Button("Session Folder", systemImage: "terminal") { onGo(startPath) }
@@ -549,6 +622,28 @@ struct FileBrowser: View {
             (showHidden || !e.isHidden)
                 && (query.isEmpty || e.name.localizedCaseInsensitiveContains(query))
         }
+    }
+
+    /// Lists the folder again every few seconds while the app is in front, so files an agent
+    /// adds, changes or removes show without pulling to refresh. Quiet: a failed check keeps the list.
+    private func follow() async {
+        guard scenePhase == .active else { return }
+        while !Task.isCancelled {
+            try? await Task.sleep(for: .seconds(3))
+            guard !Task.isCancelled, !loading, error == nil else { continue }
+            let listed = path
+            guard let new = try? await RemoteFiles.list(listed, on: host), listed == path, !Task.isCancelled else { continue }
+            let status = await GitStatus.folder(listed, on: host)
+            guard listed == path, !Task.isCancelled else { continue }
+            if new != entries { withAnimation(Motion.quick) { entries = new } }
+            if status != git { git = status }
+        }
+    }
+
+    /// Lists the folder again on a new connection, for when the old one stopped answering.
+    private func reload() async {
+        await RemoteFiles.reconnect(host)
+        await load()
     }
 
     private func load() async {
