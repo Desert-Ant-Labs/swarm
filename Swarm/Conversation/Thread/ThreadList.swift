@@ -113,6 +113,12 @@ struct ThreadList: View {
             geo.visibleRect.maxY >= geo.contentSize.height - 80
         } action: { _, isAtBottom in
             scroll.atBottom = isAtBottom
+            // Back at the end, the stretch read above goes again: the stack isn't lazy, so every
+            // message laid out once stayed laid out, and each arrival cost more the longer you read.
+            if isAtBottom, scroll.shownBlocks > ThreadScroll.blockPage, !scroll.prepending {
+                var quiet = Transaction(); quiet.disablesAnimations = true
+                withTransaction(quiet) { scroll.shownBlocks = ThreadScroll.blockPage }
+            }
         }
         .onChange(of: conversation.items.count) { old, _ in
             guard old == 0 else { return }

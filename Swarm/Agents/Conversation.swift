@@ -108,17 +108,19 @@ final class Conversation: ScreenShowing {
 
     // MARK: - Following
 
-    /// The views showing the conversation. SwiftUI can show a new view before the old one goes,
-    /// so the old one's stop came after the new one's start and left nothing following.
-    @ObservationIgnored private var watchers = 0
+    /// The views showing the conversation, each once. SwiftUI can show a new view before the old
+    /// one goes, so the old one's stop came after the new one's start and left nothing following;
+    /// and a view can appear twice without going, which a plain count kept as a watcher forever,
+    /// so the session went on following in the background and the app slowed the longer it ran.
+    @ObservationIgnored private var watchers: Set<UUID> = []
     @ObservationIgnored private var following: Task<Void, Never>?
 
     /// Follows the conversation while any view shows it.
-    func start() {
+    func start(for watcher: UUID) {
         #if DEBUG
         if DemoMode.isOn { return }
         #endif
-        watchers += 1
+        watchers.insert(watcher)
         guard following == nil else { return }
         let updates = reader.updates()
         following = Task { [weak self] in
@@ -130,14 +132,14 @@ final class Conversation: ScreenShowing {
     }
 
     /// A view showing the conversation went: following stops with the last one.
-    func stop() {
-        watchers = max(watchers - 1, 0)
-        if watchers == 0 { end() }
+    func stop(for watcher: UUID) {
+        watchers.remove(watcher)
+        if watchers.isEmpty { end() }
     }
 
     /// Stops following it, whoever shows it: the session ended or changed.
     func end() {
-        watchers = 0
+        watchers = []
         following?.cancel()
         following = nil
     }

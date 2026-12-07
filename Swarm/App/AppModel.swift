@@ -156,8 +156,13 @@ final class AppModel {
         set { keyWindow?.isSessionDrawerOpen = newValue }
     }
     let files = FilePanels()
-    /// Agents' conversations, kept while the app runs so switching back is instant.
+    /// Agents' conversations, the recent ones kept so switching back is instant.
     private var conversations: [String: Conversation] = [:]
+    /// Their ids, the most recently opened last.
+    private var conversationOrder: [String] = []
+    /// How many conversations stay in memory besides the ones a window shows. All of them were
+    /// kept, each with its whole history, and the app slowed the longer it ran.
+    private static let keptConversations = 4
 
     /// Creates a session's terminal and conversation before the view draws them, since
     /// creating observed objects during a SwiftUI update is a mutation mid-update.
@@ -183,9 +188,12 @@ final class AppModel {
 
     /// The session's agent conversation, kept only while it's the same tmux session by creation time.
     func conversation(for session: TmuxSession, host: Host) -> Conversation? {
+        conversationOrder.removeAll { $0 == session.id }
+        conversationOrder.append(session.id)
         if let kept = conversations[session.id], kept.agent.kind == session.agent?.kind,
            abs(kept.session.created.timeIntervalSince(session.created)) < Self.sameSessionTolerance { return kept }
         conversations[session.id]?.end()
+        trimConversations()
         guard let made = Conversation(host: host, session: session) else { return nil }
         #if DEBUG
         if DemoMode.isOn { made.loadDemo(transcript: DemoMode.transcript(for: session), screen: DemoMode.screen(for: session)) }
@@ -193,6 +201,17 @@ final class AppModel {
         conversations[session.id] = made
         return made
     }
+    /// Lets go of conversations opened longest ago, keeping every one a window shows.
+    private func trimConversations() {
+        let shown = Set(windows.compactMap(\.selectedID))
+        let old = conversationOrder.dropLast(Self.keptConversations).filter { !shown.contains($0) }
+        for id in old {
+            conversations[id]?.end()
+            conversations[id] = nil
+        }
+        conversationOrder.removeAll { old.contains($0) }
+    }
+
     enum WorkspaceMode { case conversation, terminal }
     /// Modes picked by hand; until then agent sessions show the conversation, the rest the terminal.
     var chosenModes: [String: WorkspaceMode] = [:]

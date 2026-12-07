@@ -12,6 +12,8 @@ struct ConversationView: View {
     @State private var area = CreaseFit.Area()
     @State private var scroll = ThreadScroll()
     @State private var find = ThreadFind()
+    /// This view, to the conversation it follows.
+    @State private var watcher = UUID()
     @State private var media: ThreadMediaSource
 
     init(conversation: Conversation) {
@@ -48,10 +50,10 @@ struct ConversationView: View {
             #endif
             .onAppear {
                 Logger.conversation.notice("view shown for \(conversation.session.id, privacy: .public), \(conversation.items.count) items")
-                conversation.start()
+                conversation.start(for: watcher)
                 if !conversation.items.isEmpty { scroll.animateArrivalsSoon() }
             }
-            .onDisappear { conversation.stop() }
+            .onDisappear { conversation.stop(for: watcher) }
             .overlay(alignment: .top) { UnreadJumpOverlay(conversation: conversation, scroll: scroll, find: find) }
             .overlay(alignment: .top) { ThreadFindOverlay(find: find, conversation: conversation, scroll: scroll) }
             #if os(iOS)
