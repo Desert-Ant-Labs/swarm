@@ -19,6 +19,8 @@ struct ComposerTextView: NSViewRepresentable {
     var completion: String? = nil
     /// The arrow keys and Return for a list shown over the field, such as slash commands. True when the list took the key.
     var onListKey: ((ComposerListKey) -> Bool)? = nil
+    /// Read by the iOS field; the Mac's asks `onListKey` on every Return.
+    var returnSends = false
     /// Ranges to mark, such as personal data, and their color.
     var marks: [NSRange] = []
     var markColor: NSColor = .systemYellow

@@ -7,9 +7,11 @@ final class ComposerUITextView: UITextView {
     var suggestion: String?
     var completion: String?
     var onListKey: ((ComposerListKey) -> Bool)?
+    var returnSends = false
 
     /// Command-Return sends, as in Messages and Mail on iPad; Tab takes Claude's suggestion.
-    /// With a hardware keyboard and the slash-command list showing, the arrows and Return work it.
+    /// With a hardware keyboard and the slash-command list showing, the arrows work it and Return
+    /// completes; Return sends a command typed in full.
     override var keyCommands: [UIKeyCommand]? {
         let send = UIKeyCommand(title: "Send", action: #selector(submit), input: "\r", modifierFlags: .command)
         send.wantsPriorityOverSystemBehavior = true
@@ -19,9 +21,11 @@ final class ComposerUITextView: UITextView {
             take.wantsPriorityOverSystemBehavior = true
             commands.append(take)
         }
-        if completion != nil, onListKey != nil {
-            for (input, action) in [(UIKeyCommand.inputUpArrow, #selector(listUp)), (UIKeyCommand.inputDownArrow, #selector(listDown)),
-                                    ("\r", #selector(listPick))] {
+        if onListKey != nil {
+            var keys: [(String, Selector)] = []
+            if completion != nil { keys += [(UIKeyCommand.inputUpArrow, #selector(listUp)), (UIKeyCommand.inputDownArrow, #selector(listDown))] }
+            if completion != nil || returnSends { keys.append(("\r", #selector(listPick))) }
+            for (input, action) in keys {
                 let command = UIKeyCommand(input: input, modifierFlags: [], action: action)
                 command.wantsPriorityOverSystemBehavior = true
                 commands.append(command)

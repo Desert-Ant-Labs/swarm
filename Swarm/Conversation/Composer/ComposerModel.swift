@@ -114,8 +114,16 @@ final class ComposerModel {
         focused = true
     }
 
-    /// The arrow keys move through the commands, wrapping at the ends; Return takes one.
-    func commandKey(_ key: ComposerListKey) -> Bool {
+    /// The draft is one of the agent's commands, so Return sends it.
+    var returnSends: Bool { ComposerDraft.returnSends(draft, commands: conversation.slashCommands.map(\.name)) }
+
+    /// The arrow keys move through the commands, wrapping at the ends. Return sends a command
+    /// typed in full, or completes the highlighted one for the next Return to send.
+    func commandKey(_ key: ComposerListKey, send: () -> Void) -> Bool {
+        if key == .pick, returnSends {
+            if canSend { send() }
+            return true
+        }
         guard !commands.matches.isEmpty else { return false }
         if key == .pick {
             if let command = commands.highlighted { complete(command) }

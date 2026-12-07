@@ -11,6 +11,23 @@ enum ComposerDraft {
         draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
+    /// Dropped files and folders as text for the draft: their paths, quoted for the shell when
+    /// they hold spaces or other special characters, separated by spaces.
+    static func droppedPaths(_ paths: [String]) -> String {
+        let plain = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/._-+~@:,=")
+        return paths.map { path in
+            path.unicodeScalars.allSatisfy(plain.contains) ? path : shellQuoted(path)
+        }.joined(separator: " ")
+    }
+
+    /// One of the agent's slash commands on one line: Return sends it, as in Claude Code, instead
+    /// of breaking the line. A path or anything else starting with a slash still breaks the line.
+    static func returnSends(_ draft: String, commands: [String]) -> Bool {
+        guard draft.hasPrefix("/"), !draft.contains(where: \.isNewline) else { return false }
+        let name = draft.dropFirst().prefix { !$0.isWhitespace }.lowercased()
+        return !name.isEmpty && commands.contains { $0.lowercased() == name }
+    }
+
     /// A saved draft that is the start of the message sent last: saved while it was typed and
     /// written back after it went, it came back on relaunch, and the next message went out joined to it.
     static func isStale(_ saved: String, sent: String?) -> Bool {

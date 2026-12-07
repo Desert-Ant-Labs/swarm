@@ -83,8 +83,15 @@ enum Pasteboard {
             if let data = pb.data(forPasteboardType: type.identifier) { return (data, ext) }
         }
         if let data = pb.image?.pngData() { return (data, "png") }
+        return nil
         #else
-        let pb = NSPasteboard.general
+        return image(in: NSPasteboard.general)
+        #endif
+    }
+
+    #if os(macOS)
+    /// The image on a pasteboard, such as a drag's, as file bytes and an extension.
+    static func image(in pb: NSPasteboard) -> (data: Data, ext: String)? {
         for (type, ext) in [(UTType.png, "png"), (.jpeg, "jpg"), (.heic, "heic")] {
             if let data = pb.data(forType: NSPasteboard.PasteboardType(type.identifier)) { return (data, ext) }
         }
@@ -92,7 +99,7 @@ enum Pasteboard {
            let rep = NSBitmapImageRep(data: tiff), let data = rep.representation(using: .png, properties: [:]) {
             return (data, "png")
         }
-        #endif
         return nil
     }
+    #endif
 }

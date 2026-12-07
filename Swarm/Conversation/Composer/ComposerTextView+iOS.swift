@@ -2,7 +2,7 @@ import SwiftUI
 import UIKit
 
 /// The composer's text field: a UITextView, because SwiftUI's TextField can't take a pasted image.
-/// Grows to `maxLines`, then scrolls; Return makes a new line.
+/// Grows to `maxLines`, then scrolls; Return makes a new line, or sends a slash command.
 struct ComposerTextView: UIViewRepresentable {
     @Binding var text: String
     @Binding var focused: Bool
@@ -20,6 +20,8 @@ struct ComposerTextView: UIViewRepresentable {
     var completion: String? = nil
     /// The arrow keys and Return for a list shown over the field, such as slash commands. True when the list took the key.
     var onListKey: ((ComposerListKey) -> Bool)? = nil
+    /// The draft is one of the agent's commands, so Return sends it.
+    var returnSends = false
     /// Ranges to mark, such as personal data, and their color.
     var marks: [NSRange] = []
     var markColor: UIColor = .systemYellow
@@ -52,6 +54,7 @@ struct ComposerTextView: UIViewRepresentable {
         view.suggestion = suggestion
         view.completion = completion
         view.onListKey = onListKey
+        view.returnSends = returnSends
         view.text = text
         view.updatePlaceholder()
         context.coordinator.restyle(view)
@@ -67,6 +70,7 @@ struct ComposerTextView: UIViewRepresentable {
         view.suggestion = suggestion
         view.completion = completion
         view.onListKey = onListKey
+        view.returnSends = returnSends
         // The text size changed: restyle what's typed, and the placeholder.
         let resized = view.font != font
         if resized {
@@ -136,6 +140,8 @@ struct ComposerTextView: UIViewRepresentable {
 
         func textView(_ view: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool {
             if text == " ", let view = view as? ComposerUITextView, view.acceptSuggestion() { return false }
+            // The keyboard's Return on a slash command sends it.
+            if text == "\n", parent.returnSends || parent.completion != nil, parent.onListKey?(.pick) == true { return false }
             return true
         }
 

@@ -72,4 +72,22 @@ struct ComposerTests {
         #expect(!ComposerDraft.isStale("Something else", sent: sent))
         #expect(!ComposerDraft.isStale("Do you", sent: nil))
     }
+
+    @Test func droppedPathsAreQuotedWhenNeeded() {
+        #expect(ComposerDraft.droppedPaths(["/Users/me/Developer/app"]) == "/Users/me/Developer/app")
+        #expect(ComposerDraft.droppedPaths(["/Users/me/My Files", "/tmp/a.txt"]) == "'/Users/me/My Files' /tmp/a.txt")
+        #expect(ComposerDraft.droppedPaths(["/tmp/it's"]) == #"'/tmp/it'\''s'"#)
+    }
+
+    @Test func returnSendsASlashCommand() {
+        let commands = ["compact", "model", "review"]
+        #expect(ComposerDraft.returnSends("/compact", commands: commands))
+        #expect(ComposerDraft.returnSends("/model sonnet", commands: commands))
+        #expect(!ComposerDraft.returnSends("/review\nthe new parser", commands: commands))
+        #expect(!ComposerDraft.returnSends("/Users/me/Developer", commands: commands))
+        #expect(!ComposerDraft.returnSends("/tmp/log.txt", commands: commands))
+        #expect(!ComposerDraft.returnSends("/comp", commands: commands))
+        #expect(!ComposerDraft.returnSends("Look at /tmp", commands: commands))
+        #expect(!ComposerDraft.returnSends("/", commands: commands))
+    }
 }

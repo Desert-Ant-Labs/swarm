@@ -131,7 +131,7 @@ struct Composer: View {
 
     // MARK: - Parts
 
-    /// Return makes a new line; the button or Command-Return sends.
+    /// Return makes a new line, or sends one of the agent's commands; the button or Command-Return sends.
     private var field: some View {
         ComposerTextView(text: $model.draft, focused: $model.focused, placeholder: model.placeholder,
                          font: .systemFont(ofSize: ChatStyle.draftSize),
@@ -139,7 +139,8 @@ struct Composer: View {
                          onSubmit: { if model.canSend { send() } },
                          suggestion: model.suggestion,
                          completion: model.commands.highlighted.map { "/\($0.name) " },
-                         onListKey: model.commandKey,
+                         onListKey: { model.commandKey($0, send: send) },
+                         returnSends: model.returnSends,
                          marks: checksPersonalData ? model.personalData.marks(in: model.draft) : [],
                          markColor: model.personalData.markColor)
             .frame(maxWidth: .infinity, alignment: .topLeading)
