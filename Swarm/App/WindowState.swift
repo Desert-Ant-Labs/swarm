@@ -36,6 +36,8 @@ final class WindowState {
     var newSessionPreset: NewSessionPreset?
     /// Bumped to open the find bar in this window's conversation.
     var findInConversation = 0
+    /// The session whose info sheet shows: its name, tag, group and notifications.
+    var sessionInfo: String?
     var showShortcuts = false
     var showCommands = false
     #if os(iOS)

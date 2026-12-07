@@ -24,6 +24,8 @@ enum DebugFlag: String, CaseIterable {
     case demoSend = "SWARM_DEMO_SEND"
     /// With demo: messages arrive in the open session after a few seconds, none of them sent from here.
     case demoArrive = "SWARM_DEMO_ARRIVE"
+    /// Opens the open session's info sheet.
+    case sessionInfo = "SWARM_SESSION_INFO"
     case sidebarHidden = "SWARM_SIDEBAR_HIDDEN"
     case listOpen = "SWARM_LIST_OPEN"
     case toggleSidebar = "SWARM_TOGGLE_SIDEBAR"

@@ -49,6 +49,10 @@ enum DebugLaunch {
                     try? await Task.sleep(for: .seconds(5))
                     await model.existingConversation(for: s)?.demoSend(text, sent: false)
                 }
+                if DebugFlag.sessionInfo.isSet {
+                    try? await Task.sleep(for: .seconds(3))
+                    model.keyWindow?.sessionInfo = id
+                }
                 if DebugFlag.agentSheet.isSet, let s = model.session(id: id) {
                     try? await Task.sleep(for: .seconds(3))
                     model.existingConversation(for: s)?.sheet = .settings

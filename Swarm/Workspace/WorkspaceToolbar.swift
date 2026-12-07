@@ -133,6 +133,10 @@ struct WorkspaceToolbar: ToolbarContent {
                 if session?.hasConversation == true {
                     Button("Find", systemImage: "magnifyingglass") { window.findInConversation += 1 }
                 }
+                if session != nil {
+                    Button("Session Info…", systemImage: "info.circle") { window.sessionInfo = id }
+                        .keyboardShortcut("i", modifiers: .command)
+                }
                 Button("New Terminal Here", systemImage: "apple.terminal") {
                     newTerminalName = freeName("\(terminal.sessionName)-terminal", on: terminal.host)
                 }
