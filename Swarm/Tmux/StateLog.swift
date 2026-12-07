@@ -125,6 +125,11 @@ final class StateLog {
         "group~|~\(key(id))~|~\(clean(group ?? ""))~|~\(Int(t))"
     }
 
+    /// The session `id` was started from `origin`, on the same host, as `swarm new` notes it.
+    nonisolated static func fromLine(_ id: String, origin: String, at t: Double) -> String {
+        "from~|~\(key(id))~|~\(key(origin))~|~\(Int(t))"
+    }
+
     /// Marked unread from `readTo` on, or nil once opened again.
     nonisolated static func unreadLine(_ id: String, readTo: Double?, at t: Double) -> String {
         "unread~|~\(key(id))~|~\(readTo.map { String(format: "%.3f", $0) } ?? "")~|~\(Int(t))"
@@ -229,11 +234,11 @@ final class StateLog {
 
     /// Merges a host's log into this device's marks. Marks from before syncing are offered
     /// dated 1, so any later change wins; a log over `foldAfter` lines is rewritten folded.
-    func merge(_ remote: SharedState, host: String) {
+    func merge(_ remote: SharedState, host: String, live: Set<String> = []) {
         marks.adopt(remote.sessions)
         let isLayoutHost = host == Self.layoutHost
         if isLayoutHost, let open = remote.open { marks.adoptOpen(open) }
-        if let order = remote.order, marks.adoptOrder(order) { arrange() }
+        if let order = remote.order, marks.adoptOrder(order, live: live) { arrange() }
         if offered.insert(host).inserted {
             marks.offerUntimed(on: host)
             if isLayoutHost, remote.order == nil { marks.offerUntimedOrder() }

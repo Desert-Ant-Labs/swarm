@@ -17,6 +17,16 @@ enum SessionOrdering {
     /// New sessions go under the session they were started from (New Terminal Here, an agent's
     /// `swarm new`), in its group; any other goes on top, below the sessions dragged there.
     /// Sessions gone from hosts that answered leave the order; those of hosts that didn't stay.
+    /// The session each was started from, for the sessions started then: an origin recorded
+    /// within five minutes of the session's creation, the same on every device whenever it looks.
+    static func origins(_ startedFrom: [String: Stamped<String>], of sessions: [TmuxSession]) -> [String: String] {
+        var out: [String: String] = [:]
+        for s in sessions {
+            if let anchor = startedFrom[s.id], abs(anchor.at - s.created.timeIntervalSince1970) < 300 { out[s.id] = anchor.value }
+        }
+        return out
+    }
+
     static func arrange(_ sessions: [TmuxSession], order saved: [String], dragged: Set<String>, groups: [String: String],
                         startedFrom: [String: String], answered: Set<String>) -> Result {
         var order = saved

@@ -136,6 +136,13 @@ final class SessionMarks {
         share(TmuxSession.host(ofID: id), StateLog.unreadLine(id, readTo: readTo, at: now))
     }
 
+    /// Notes where a session started here came from, so other devices list it under the same one.
+    func shareStart(of id: String, from origin: String, at t: Double) {
+        let host = TmuxSession.host(ofID: id)
+        guard host == TmuxSession.host(ofID: origin) else { return }
+        share(host, StateLog.fromLine(id, origin: origin, at: t))
+    }
+
     func setGroup(_ group: String?, for id: String) {
         let name = group.map(StateLog.clean).flatMap { $0.isEmpty ? nil : $0 }
         guard self[id].group.value != name else { return }
@@ -335,13 +342,15 @@ final class SessionMarks {
         share(home, StateLog.orderLine(order, placed: placed, at: 1))
     }
 
-    /// Another device's order, when it's newer: its sessions first, then any it didn't know.
-    /// Returns whether it was taken.
+    /// Another device's order, when it's newer: its sessions first, then any it didn't know that
+    /// aren't running, kept for when their host answers. Running sessions it didn't know are left
+    /// out, so the list places them as new, as every device does: put after the rest, they sank
+    /// to the bottom here and stayed on top elsewhere. Returns whether it was taken.
     @discardableResult
-    func adoptOrder(_ theirs: StateLog.Order) -> Bool {
+    func adoptOrder(_ theirs: StateLog.Order, live: Set<String> = []) -> Bool {
         guard theirs.at > orderAt else { return false }
         let known = Set(theirs.ids)
-        order = theirs.ids + order.filter { !known.contains($0) }
+        order = theirs.ids + order.filter { !known.contains($0) && !live.contains($0) }
         placed = Set(theirs.placed)
         orderAt = theirs.at
         return true

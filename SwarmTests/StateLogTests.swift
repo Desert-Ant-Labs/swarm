@@ -153,4 +153,11 @@ struct StateLogTests {
         #expect(marks.groups["elsewhere//web"] == "Work")
         #expect(marks.hidden == ["elsewhere//api"])
     }
+
+    /// A start noted in the app reads back as the origin, as `swarm new`'s does.
+    @Test func aStartLineReadsBackAsItsOrigin() {
+        let line = StateLog.fromLine("mini//child", origin: "mini//origin", at: 500)
+        let shared = StateLog.parse("@L~|~1~|~10~|~0\n@S~|~" + line, host: "mini")
+        #expect(shared.from["mini//child"] == Stamped("mini//origin", at: 500))
+    }
 }

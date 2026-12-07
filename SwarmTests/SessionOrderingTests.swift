@@ -54,4 +54,31 @@ struct SessionOrderingTests {
         #expect(result.order == Self.ids("a") + Self.ids("away", host: "studio"))
         #expect(result.sessions.map(\.name) == ["a"])
     }
+
+    /// An origin counts for the session started then, whenever a device first sees it, and not
+    /// for an earlier session of the same name.
+    @Test func anOriginCountsByTheSessionsCreationTime() {
+        let child = Self.ids("child")[0], origin = Self.ids("origin")[0]
+        let anchors = [child: Stamped(origin, at: 1_000)]
+        #expect(SessionOrdering.origins(anchors, of: [Self.session("child", created: 1_010)]) == [child: origin])
+        #expect(SessionOrdering.origins(anchors, of: [Self.session("child", created: 90_000)]).isEmpty)
+    }
+
+    /// Another device's order leaves out running sessions it didn't know, so they're placed as
+    /// new, and keeps the ones not running.
+    @MainActor
+    @Test func adoptingAnOrderPlacesUnknownRunningSessionsAsNew() {
+        let name = "swarm.tests.order.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: name)!
+        defaults.removePersistentDomain(forName: name)
+        let marks = SessionMarks(defaults: defaults)
+        marks.order = Self.ids("new", "a", "b", "away")
+        let taken = marks.adoptOrder(StateLog.Order(ids: Self.ids("b", "a"), placed: [], at: 50),
+                                     live: Set(Self.ids("new", "a", "b")))
+        #expect(taken)
+        #expect(marks.order == Self.ids("b", "a", "away"))
+        let result = SessionOrdering.arrange([Self.session("a"), Self.session("b"), Self.session("new", created: 5)],
+                                             order: marks.order, dragged: [], groups: [:], startedFrom: [:], answered: ["mini"])
+        #expect(result.sessions.map(\.name) == ["new", "b", "a"])
+    }
 }

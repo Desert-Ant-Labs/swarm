@@ -321,7 +321,11 @@ final class AppModel {
         let (_, id) = terminals.newSession(name: clean, directory: directory, run: agent?.command,
                                            createFolder: createFolder && !existing,
                                            host: host, fontSize: prefs.fontSize)
-        if let origin, origin != id { sessions.startedFrom[id] = origin }
+        if let origin, origin != id {
+            let now = Date.now.timeIntervalSince1970
+            sessions.startedFrom[id] = Stamped(origin, at: now)
+            sessions.marks.shareStart(of: id, from: origin, at: now)
+        }
         selectedID = id
         Task {
             try? await Task.sleep(for: Timing.newSessionListDelay)

@@ -103,8 +103,9 @@ final class SessionStore {
     @ObservationIgnored private let cache = SessionCache()
     /// Called once a burst of host answers settles, for notifications and the Live Activity.
     @ObservationIgnored var onPublish: ((SessionStore) -> Void)?
-    /// The session each just-started one was started from, to list it right after.
-    @ObservationIgnored var startedFrom: [String: String] = [:]
+    /// The session each started one was started from, and when, to list it right after. Kept
+    /// while the session lives, so a device that sees it late places it as every other device did.
+    @ObservationIgnored var startedFrom: [String: Stamped<String>] = [:]
     /// Called for a session that's new under the name of one that ended, whose marks are gone.
     @ObservationIgnored var onNewUnderOldName: @MainActor (String) -> Void = { _ in }
     /// Called with each command an agent sends, once.
@@ -253,11 +254,12 @@ final class SessionStore {
     private func apply(_ snapshot: HostScan.Snapshot, from name: String) {
         guard let host = hosts.host(named: name) else { return }
         if let chunk = snapshot.log {
-            if let shared = log.absorb(chunk, host: name) { log.merge(shared, host: name) }
+            if let shared = log.absorb(chunk, host: name) { log.merge(shared, host: name, live: Set(sessions.map(\.id))) }
             // A session an agent just started goes under the agent's session.
-            let known = Set(marks.order)
-            let now = Date.now.timeIntervalSince1970
-            for (id, anchor) in chunk.from where !known.contains(id) && now - anchor.at < 300 { startedFrom[id] = anchor.value }
+            // Whether the start is this one, not an earlier session's of the same name, is told by
+            // its creation time in `arrange`: telling by how recent it is placed it under its
+            // origin only on a device that looked within minutes, and on top on the others.
+            for (id, anchor) in chunk.from { startedFrom[id] = anchor }
         }
         let found = snapshot.sessions
         provisioner.prepare(host, kitMissing: snapshot.kitMissing)
@@ -302,8 +304,9 @@ final class SessionStore {
     private func arrange() {
         let answered = Set(hostState.compactMap { if case .ok = $1 { $0 } else { nil } })
         let result = SessionOrdering.arrange(sessions, order: marks.order, dragged: marks.placed, groups: marks.groups,
-                                             startedFrom: startedFrom, answered: answered)
-        for id in result.placed { startedFrom[id] = nil }
+                                             startedFrom: SessionOrdering.origins(startedFrom, of: sessions), answered: answered)
+        let live = Set(result.sessions.map(\.id))
+        startedFrom = startedFrom.filter { live.contains($0.key) || Date.now.timeIntervalSince1970 - $0.value.at < 600 }
         for (id, group) in result.joinGroup { marks.setGroup(group, for: id) }
         if result.sessions != sessions { sessions = result.sessions }
         if result.order != marks.order { marks.order = result.order }
