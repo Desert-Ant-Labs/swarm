@@ -18,7 +18,8 @@ enum ImageMarkup {
     /// The open editor, kept alive while it's up.
     fileprivate static var current: Session?
 
-    /// Quick Look calls its delegate on the main thread, but the protocol isn't marked so.
+    /// Quick Look calls most of its delegate on the main thread, but the protocol isn't marked so.
+    /// The save after editing comes on a background queue: that one hops to the main actor.
     @MainActor
     fileprivate final class Session: NSObject, QLPreviewControllerDataSource, @preconcurrency QLPreviewControllerDelegate {
         let url: URL
@@ -53,9 +54,15 @@ enum ImageMarkup {
         }
 
         /// Quick Look often saves the drawing after it's gone from the screen, so closing waits briefly for this save.
-        func previewController(_ controller: QLPreviewController, didUpdateContentsOf previewItem: QLPreviewItem) {
-            saved = true
-            if dismissed { finish() }
+        nonisolated func previewController(_ controller: QLPreviewController, didUpdateContentsOf previewItem: QLPreviewItem) {
+            // Quick Look's file coordinator calls this off the main thread; checking the main
+            // actor here crashed the app as you confirmed the edit.
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    self.saved = true
+                    if self.dismissed { self.finish() }
+                }
+            }
         }
 
         func previewControllerDidDismiss(_ controller: QLPreviewController) {
