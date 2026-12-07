@@ -84,7 +84,9 @@ final class AgentInput {
 
     /// Sends a message or command through the pane. The message shows as pending at once;
     /// sends go one at a time, in order, so quick messages never paste into each other.
-    func send(_ text: String) async throws {
+    /// `queued` says it waits its turn, for messages put back in the agent's queue: going in
+    /// behind one the agent hasn't started on yet, they read the screen as idle and lost their label.
+    func send(_ text: String, queued: Bool? = nil) async throws {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
         let isCommand = source.isCommand(trimmed)
@@ -95,7 +97,7 @@ final class AgentInput {
             // Still open and not answered, another answer going out: the message goes back in the field.
             if shown.prompt != nil { throw CancellationError() }
         }
-        let echo = PendingMessage(text: trimmed, queued: shown.working)
+        let echo = PendingMessage(text: trimmed, queued: queued ?? shown.working)
         if !isCommand { withAnimation(Motion.quick) { pending.add(echo) } }
         let previous = lastSend
         let (done, finish) = AsyncStream<Void>.makeStream()
@@ -151,7 +153,7 @@ final class AgentInput {
         try? await Task.sleep(for: .seconds(Timing.interruptToEnter))
         await readScreen()
         try? await send(chosen.text)
-        for m in queued where m.id != chosen.id { try? await send(m.text) }
+        for m in queued where m.id != chosen.id { try? await send(m.text, queued: true) }
     }
 
     /// Interrupts the agent so it takes up the queue, then Enter in case it put the queue back
@@ -180,7 +182,7 @@ final class AgentInput {
         var recalled = false
         guard await runKeys({ recalled = try await $0.recallQueue(length: length) }), recalled else { return }
         pending.removeAll()
-        for m in keep { try? await send(m.text) }
+        for m in keep { try? await send(m.text, queued: m.queued || shown.working) }
         await readScreen()
     }
 
