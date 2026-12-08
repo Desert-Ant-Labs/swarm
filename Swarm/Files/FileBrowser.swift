@@ -32,11 +32,16 @@ struct FileBrowser: View {
     /// Files here and below whose contents match, with the first matching line.
     @State private var contentHits: [RemoteFiles.ContentHit] = []
     @State private var searchingBelow = false
+    /// Picked rows, by path: on the Mac with Command or Shift, on iOS after Select in a row's menu.
+    @State private var selected: Set<String> = []
     #if os(macOS)
     @FocusState private var searchFocused: Bool
-    /// Files and folders picked with Command or Shift, by path, and where a Shift range starts.
-    @State private var selected: Set<String> = []
+    /// Where a Shift range starts.
     @State private var anchor: String?
+    #else
+    /// Taps pick files instead of opening them, until Done.
+    @State private var selecting = false
+    @State private var sharing = false
     #endif
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage(DefaultsKey.filesShowHidden) private var showHidden = false
@@ -56,6 +61,8 @@ struct FileBrowser: View {
             Button {
                 #if os(macOS)
                 if select(entry) { return }
+                #else
+                if selecting { return toggle(entry) }
                 #endif
                 if entry.isDirectory { onOpenFolder(entry.path) }
                 else if change(entry)?.kind == .deleted { showChanges(entry) }
@@ -69,6 +76,8 @@ struct FileBrowser: View {
                                 .padding(.horizontal, -Space.s)
                         }
                     }
+                    #else
+                    .modifier(PickMark(shown: selecting, picked: selected.contains(entry.path), pickable: pickable(entry)))
                     #endif
             }
             .buttonStyle(.plain)
@@ -81,7 +90,14 @@ struct FileBrowser: View {
                     entryMenu(entry)
                 }
                 #else
-                entryMenu(entry)
+                if !selecting {
+                    if pickable(entry) {
+                        Button("Select", systemImage: "checkmark.circle") { startSelecting(entry) }
+                        DownloadButton(host: host, path: entry.path)
+                        Divider()
+                    }
+                    entryMenu(entry)
+                }
                 #endif
             }
             }
@@ -151,8 +167,10 @@ struct FileBrowser: View {
         .modifier(FilterField(on: $filtering, query: $query))
         #endif
         #if os(iOS)
-        .paneBar(title: title, isRoot: path == startPath, onClose: onClose) { EmptyView() }
+        .paneBar(title: selecting ? selectionTitle : title, isRoot: path == startPath, onClose: onClose) { EmptyView() }
         .safeAreaInset(edge: .top, spacing: 0) { pathBar }
+        .toolbar { if selecting { selectionBar } }
+        .onChange(of: path) { endSelecting() }
         #else
         // On the Mac the folder takes the panel's part of the window toolbar, as a file does.
         .paneBar(title: title, subtitle: PathText.homeAbbreviated(path), isRoot: path == startPath, onClose: onClose) {
@@ -182,6 +200,14 @@ struct FileBrowser: View {
         #endif
         #if DEBUG
         .onAppear { if let q = DebugFlag.fileSearch.value { filtering = true; query = q } }
+        #if os(iOS)
+        .onChange(of: entries) {
+            guard !selecting, let names = DebugFlag.fileSelect.value else { return }
+            let picked = Set(names.split(separator: ",").map(String.init))
+            selected = Set(entries.filter { picked.contains($0.name) }.map(\.path))
+            selecting = true
+        }
+        #endif
         #endif
     }
 
@@ -339,7 +365,7 @@ struct FileBrowser: View {
                 GitBranchChip(status: git) { showRepository() }
             }
             #if os(iOS)
-            menu
+            if !selecting { menu }
             #endif
         }
         .background { upShortcuts }
@@ -465,13 +491,85 @@ struct FileBrowser: View {
     /// The menu for several selected rows: their files downloaded at once, their paths copied.
     @ViewBuilder private var selectionActions: some View {
         let rows = visible.filter { selected.contains($0.path) }
-        let files = rows.filter { !$0.isDirectory && change($0)?.kind != .deleted }.map(\.path)
+        let files = rows.filter(pickable).map(\.path)
         if !files.isEmpty {
             Button(files.count == 1 ? "Download" : "Download \(files.count) Files", systemImage: "arrow.down.circle") {
                 Task { await FileDownload.start(files, on: host) }
             }
         }
         Button("Copy Paths", systemImage: "doc.on.doc") { Pasteboard.string = rows.map(\.path).joined(separator: "\n") }
+    }
+    #endif
+
+    /// Files that can be downloaded: not folders, and not files removed since the last commit.
+    private func pickable(_ e: RemoteEntry) -> Bool {
+        !e.isDirectory && change(e)?.kind != .deleted
+    }
+
+    #if os(iOS)
+    private var selectionTitle: String {
+        let count = pickedFiles.count
+        return count == 0 ? "Select Files" : "\(count) Selected"
+    }
+
+    /// The picked files still in the folder, in its order, which the share sheet keeps. Not just
+    /// the visible ones: a search narrowed after picking would leave files out.
+    private var pickedFiles: [String] {
+        withRemoved.filter { selected.contains($0.path) && pickable($0) }.map(\.path)
+    }
+
+    private var pickableFiles: [String] { visible.filter(pickable).map(\.path) }
+
+    private func startSelecting(_ entry: RemoteEntry) {
+        withAnimation(Motion.quick) {
+            selecting = true
+            selected = [entry.path]
+        }
+    }
+
+    private func endSelecting() {
+        withAnimation(Motion.quick) {
+            selecting = false
+            selected = []
+        }
+    }
+
+    private func toggle(_ entry: RemoteEntry) {
+        guard pickable(entry) else { return }
+        if selected.remove(entry.path) == nil { selected.insert(entry.path) }
+    }
+
+    /// Done at the top; Select All and Share at the bottom. Share downloads the picked
+    /// files and hands them to one share sheet, to save to Files or send on.
+    @ToolbarContentBuilder private var selectionBar: some ToolbarContent {
+        ToolbarItem(placement: .confirmationAction) {
+            Button("Done") { endSelecting() }
+        }
+        ToolbarItemGroup(placement: .bottomBar) {
+            let all = pickableFiles
+            if !all.isEmpty, Set(all).isSubset(of: selected) {
+                Button("Deselect All") { selected = [] }
+            } else {
+                Button("Select All") { selected.formUnion(all) }
+                    .disabled(all.isEmpty)
+            }
+            Spacer()
+            if sharing {
+                ProgressView()
+            } else {
+                Button("Share", systemImage: "square.and.arrow.up") { shareSelected() }
+                    .disabled(pickedFiles.isEmpty)
+            }
+        }
+    }
+
+    private func shareSelected() {
+        let files = pickedFiles
+        sharing = true
+        Task {
+            await FileDownload.start(files, on: host)
+            sharing = false
+        }
     }
     #endif
 
@@ -688,6 +786,28 @@ struct FileBrowser: View {
 }
 
 #if os(iOS)
+/// A row while picking files: a check circle before it, and folders dimmed since only files are shared.
+private struct PickMark: ViewModifier {
+    let shown: Bool
+    let picked: Bool
+    let pickable: Bool
+
+    func body(content: Content) -> some View {
+        HStack(spacing: Space.m) {
+            if shown {
+                Image(systemName: picked ? "checkmark.circle.fill" : "circle")
+                    .font(.title3)
+                    .foregroundStyle(picked ? AnyShapeStyle(Theme.accent) : AnyShapeStyle(.tertiary))
+                    .opacity(pickable ? 1 : 0)
+                    .transition(.move(edge: .leading).combined(with: .opacity))
+                    .accessibilityHidden(true)
+            }
+            content.opacity(shown && !pickable ? 0.4 : 1)
+        }
+        .accessibilityAddTraits(shown && picked ? .isSelected : [])
+    }
+}
+
 /// A search field present only while searching; Cancel clears and hides it.
 private struct FilterField: ViewModifier {
     @Binding var on: Bool
