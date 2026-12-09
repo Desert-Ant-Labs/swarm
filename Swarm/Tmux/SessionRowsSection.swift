@@ -72,11 +72,24 @@ struct SessionRowsSection: View {
             model.updateShell(shell.id) { $0.place = AppShell.Place(after: above?.id, group: group) }
             return
         }
+        // Shells the row lands above move under it, or they'd stay above: a shell hangs under
+        // the row above it, and one at the very top sits above every session.
+        let landsAbove = list.shells(at: destination, movingFrom: from)
         if case .item(.session) = moving {
             let above = from > 0 ? entries[from - 1].id : nil
             for case .shell(let s) in entries where s.place?.after == moving.id {
                 model.updateShell(s.id) { $0.place?.after = above }
             }
+        }
+        // Under a group, a shell goes below its last row, outside the group.
+        var anchor = moving.id
+        var underGroup = false
+        if case .item(.group(let name, let members)) = moving {
+            if !collapsed.contains(name), let last = members.last { anchor = last.id }
+            underGroup = true
+        }
+        for s in landsAbove {
+            model.updateShell(s.id) { $0.place = AppShell.Place(after: anchor, group: underGroup ? nil : $0.place?.group) }
         }
         let isItem: (SidebarEntry) -> Bool = { if case .item = $0 { true } else { false } }
         let itemFrom = entries[..<from].filter(isItem).count
