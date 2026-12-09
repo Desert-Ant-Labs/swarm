@@ -30,6 +30,15 @@ struct GeneralRows: View {
         #endif
         PersonalDataToggle()
         FollowOpenSessionToggle()
+        LabeledContent("Version", value: Self.version)
+    }
+
+    /// "1.0 (261209.0918)": the version and the build number, when the commit built was made (UTC).
+    static var version: String {
+        let info = Bundle.main.infoDictionary
+        let short = info?["CFBundleShortVersionString"] as? String ?? "?"
+        let build = info?["CFBundleVersion"] as? String ?? "?"
+        return "\(short) (\(build))"
     }
 }
 
