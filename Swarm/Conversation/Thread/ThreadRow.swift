@@ -23,6 +23,9 @@ struct ThreadRow: View {
                         pinAction(text),
                     ] + unreadAction
                 }
+        case .thinking(let text):
+            SummaryRow(text: text, title: SummaryRow.preview(of: text), openTitle: "Thought", symbol: "brain")
+                .menu { MessageCopy.items(text) }
         case .tools(let calls):
             let images = ThreadMedia.tools(calls, sent: sent)
             VStack(alignment: .leading, spacing: ChatStyle.space(Space.s)) {

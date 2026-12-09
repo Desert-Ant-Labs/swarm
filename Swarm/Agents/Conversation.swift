@@ -46,6 +46,8 @@ final class Conversation: ScreenShowing {
     // MARK: - The screen
 
     private(set) var working = false
+    /// What the agent's screen says it is doing right now ("Reading file…").
+    private(set) var status: String?
     private(set) var prompt: AgentPrompt?
     private(set) var signIn: AgentSignIn?
     private(set) var suggestion: String?
@@ -225,7 +227,7 @@ final class Conversation: ScreenShowing {
     private var screenReader: ScreenReader { ScreenReader(host: host, tmux: TmuxCommand(session, pane: pane), agent: agent) }
 
     var screen: ScreenState {
-        ScreenState(working: working, prompt: prompt, signIn: signIn, suggestion: suggestion, tail: screenTail,
+        ScreenState(working: working, status: status, prompt: prompt, signIn: signIn, suggestion: suggestion, tail: screenTail,
                     activeAgents: activeAgents, backgroundCount: backgroundCount, footer: footer, mode: mode,
                     model: screenModel, effort: screenEffort)
     }
@@ -245,6 +247,7 @@ final class Conversation: ScreenShowing {
         let state = read.shown(over: screen)
         let signedIn = signIn != nil && state.signIn == nil
         set(\.working, state.working)
+        set(\.status, state.working ? state.status : nil)
         set(\.prompt, state.prompt)
         set(\.signIn, state.signIn)
         // A sign-in that ended may have changed the account, and with it the plan.

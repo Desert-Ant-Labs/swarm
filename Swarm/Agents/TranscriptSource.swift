@@ -101,6 +101,7 @@ protocol TranscriptBuilder: AnyObject {
     /// match, so its path is what settles the pending copy.
     func imageSource(_ path: String)
     func assistant(_ text: String, id: String)
+    func thinking(_ text: String, id: String)
     func tool(_ call: ToolCall, id: String)
     func toolResult(of toolID: String, text: String, isError: Bool)
     func toolImages(of toolID: String, _ images: [Data])
@@ -132,6 +133,7 @@ enum TranscriptEvent: Equatable, Sendable {
     case user(String, images: [Data], id: String)
     case imageSource(String)
     case assistant(String, id: String)
+    case thinking(String, id: String)
     case tool(ToolCall, id: String)
     case toolResult(String, text: String, isError: Bool)
     case toolImages(String, [Data])
@@ -162,6 +164,7 @@ final class TranscriptRecorder: TranscriptBuilder {
     func user(_ text: String, images: [Data], id: String) { events.append(.user(text, images: images, id: id)) }
     func imageSource(_ path: String) { events.append(.imageSource(path)) }
     func assistant(_ text: String, id: String) { events.append(.assistant(text, id: id)) }
+    func thinking(_ text: String, id: String) { events.append(.thinking(text, id: id)) }
     func tool(_ call: ToolCall, id: String) { events.append(.tool(call, id: id)) }
     func toolResult(of toolID: String, text: String, isError: Bool) { events.append(.toolResult(toolID, text: text, isError: isError)) }
     func toolImages(of toolID: String, _ images: [Data]) { events.append(.toolImages(toolID, images)) }

@@ -72,16 +72,23 @@ enum AntigravityScreen {
         let spinner = above.last { isSpinner($0) }
         screen.working = spinner != nil
         if let spinner {
-            screen.status = String(spinner.trimmingCharacters(in: .whitespaces).dropFirst())
+            let text = String(spinner.trimmingCharacters(in: .whitespaces).dropFirst())
                 .trimmingCharacters(in: .whitespaces)
                 .replacingOccurrences(of: "...", with: "…")
+            if !text.isEmpty { screen.status = text }
         }
         screen.headline = headline(above)
-        if let status = lines.last(where: { !$0.trimmingCharacters(in: .whitespaces).isEmpty }) {
-            let s = settings(statusLine: status)
+        if let statusIndex = lines.lastIndex(where: { !$0.trimmingCharacters(in: .whitespaces).isEmpty }) {
+            let s = settings(statusLine: lines[statusIndex])
             screen.mode = s.mode
             screen.model = s.model
             screen.effort = s.effort
+            screen.backgroundCount = s.backgroundCount
+            if screen.prompt == nil, let box = inputBox(lines), box + 2 < statusIndex {
+                screen.footer = lines[(box + 2)..<statusIndex]
+                    .map { $0.trimmingCharacters(in: .whitespaces) }
+                    .filter { !$0.isEmpty && !isRule($0) }
+            }
         }
         screen.signIn = signIn(in: lines)
         return screen
@@ -126,7 +133,7 @@ enum AntigravityScreen {
     /// The first line of Antigravity's last message: the indented lines after its last step,
     /// thought or your own message.
     static func headline(_ lines: [String]) -> String? {
-        let markers = ["● ", "▸ ", "> ", "└ ", "⎿"]
+        let markers = ["● ", "○ ", "▸ ", "> ", "└ ", "⎿"]
         let start = lines.lastIndex { l in
             markers.contains { l.hasPrefix($0) } || l.trimmingCharacters(in: .whitespaces).hasPrefix("⎿") || isSpinner(l)
         }
@@ -137,21 +144,32 @@ enum AntigravityScreen {
     }
 
     /// The status line's right end: "auto · Gemini 4 Neon · high", the mode left out in the default
-    /// mode. The Orchestrator shows both its models: "Orchestrator · Gemini 4 Neon · high".
-    static func settings(statusLine: String) -> (mode: AgentMode?, model: String?, effort: String?) {
+    /// mode, and optional trailing "· 1 task(s) · /tasks" when background tasks run.
+    static func settings(statusLine: String) -> (mode: AgentMode?, model: String?, effort: String?, backgroundCount: Int) {
         let parts = statusLine.components(separatedBy: "  ").map { $0.trimmingCharacters(in: .whitespaces) }
             .filter { !$0.isEmpty }
-        guard let right = parts.last, right.contains(" · ") else { return (nil, nil, nil) }
+        guard let right = parts.last, right.contains(" · ") else { return (nil, nil, nil, 0) }
         var fields = right.components(separatedBy: " · ")
+        var background = 0
+        while let last = fields.last {
+            if last.hasPrefix("/") {
+                fields.removeLast()
+            } else if let m = last.firstMatch(of: #/^(\d+)\s+task(?:\(s\)|s)?\b/#) {
+                background = Int(m.output.1) ?? 0
+                fields.removeLast()
+            } else {
+                break
+            }
+        }
         let modes: [String: AgentMode] = ["auto": .auto, "plan": .plan, "accept-edits": .acceptEdits]
         var mode = AgentMode.standard
         if let first = fields.first, let m = modes[first] {
             mode = m
             fields.removeFirst()
         }
-        guard fields.count >= 2 else { return (nil, nil, nil) }
+        guard fields.count >= 2 else { return (nil, nil, nil, background) }
         let effort = fields.removeLast()
-        return (mode, fields.joined(separator: " · "), effort.capitalized)
+        return (mode, fields.joined(separator: " · "), effort.capitalized, background)
     }
 
     /// The hint under an open menu: "↑/↓ Navigate · enter Confirm", or the model picker's "Keyboard: ↑/↓ Navigate…".

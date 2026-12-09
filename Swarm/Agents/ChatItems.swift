@@ -7,6 +7,8 @@ struct ChatItem: Identifiable, Equatable, Sendable {
         case user(String, images: [Data] = [])
         case assistant(String)
         case tool(ToolCall)
+        /// Reasoning the agent wrote down before acting, folded away.
+        case thinking(String)
         /// A quiet line, not a bubble: background task updates, slash commands.
         case event(String)
         /// The summary a compacted session continues from, folded away.

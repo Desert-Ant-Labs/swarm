@@ -71,6 +71,48 @@ struct AntigravityTranscriptTests {
         #expect(found.contains { if case .backgroundTask("aaaa0000-0000-4000-8000-000000000001/task-34", let u) = $0 { u.status == .completed } else { false } })
     }
 
+    @Test func commandResultsStripBoilerplateAndFlagNonZeroExit() {
+        let ok = AntigravityTranscriptParser.parsedResult(
+            "Created At: 2026-12-09T21:13:36+01:00\nCompleted At: 2026-12-09T21:13:36+01:00\nCommand exited with code 0.\n\nCommand output:\ntotal 0\r\nREADME.md\r\n",
+            status: "DONE", error: nil)
+        #expect(ok.text == "total 0\nREADME.md")
+        #expect(!ok.isError)
+
+        let sandboxFail = AntigravityTranscriptParser.parsedResult(
+            "Created At: 2026-12-09T21:14:12+01:00\nCompleted At: 2026-12-09T21:14:15+01:00\nCommand exited with code 1.\n\nThere were sandbox errors that may or may not be related to the failure. If you think the failure is because of running in the sandbox, you can run the command again with `BypassSandbox` set to true to request explicit user permission.\n\nCommand output:\nopen config.yml: operation not permitted\r\n",
+            status: "DONE", error: nil)
+        #expect(sandboxFail.text == "open config.yml: operation not permitted")
+        #expect(sandboxFail.isError)
+
+        let truncated = AntigravityTranscriptParser.parsedResult(
+            "Created At: 2026-12-09T21:14:19+01:00\nCompleted At: 2026-12-09T21:14:28+01:00\nThe tool's output was truncated due to being too long. You can find the full output in a file at file:///tmp/output.txt.\n\nHere is a preview with the middle of the output truncated:\nCommand exited with code 0.\n\nCommand output:\n[{\"number\": 1}]\r\n",
+            status: "DONE", error: nil)
+        #expect(truncated.text == "[{\"number\": 1}]")
+        #expect(!truncated.isError)
+
+        let silentFail = AntigravityTranscriptParser.parsedResult(
+            "Created At: 2026-12-09T21:14:19+01:00\nCommand exited with code 2.\n\nNo output from the command.",
+            status: "DONE", error: nil)
+        #expect(silentFail.text == "Exited with code 2")
+        #expect(silentFail.isError)
+
+        let taskLog = AntigravityTranscriptParser.parsedResult(
+            "Created At: 2026-12-09T21:13:53+01:00\nTask: id/task-4\nStatus: DONE\nLog: file:///tmp/task-4.log\nLog output:\nfatal: bad config\r\n\nLast progress: 3s ago",
+            status: "DONE", error: nil)
+        #expect(taskLog.text == "fatal: bad config")
+        #expect(!taskLog.isError)
+    }
+
+    @Test func commandUsesToolSummaryAndBackgroundCompletionUpdatesItsResult() {
+        let finished27 = Self.bgFinished.replacingOccurrences(of: "task-34", with: "task-27")
+        let found = events(Self.steps, Self.stepsOK, Self.bgRunning, finished27)
+        #expect(toolCalls(in: found).first?.call.summary == "Check git log")
+        #expect(found.contains(.toolResult("s25-1", text: "5c6530a (HEAD -> main) init", isError: false)))
+
+        let check = AntigravityTranscriptParser.call(name: "manage_task", args: ["Action": "status", "TaskId": "t1"], id: "s7-0")
+        #expect(check.summary == "Check a background task")
+    }
+
     @Test func aQuestionAndItsAnswer() {
         let found = events(Self.ask, Self.askOK, Self.answer)
         let ask = toolCalls(in: found).first { $0.call.name == "ask_question" }
@@ -86,6 +128,23 @@ struct AntigravityTranscriptTests {
         let edit = toolCalls(in: events(Self.multiEdit)).first?.call
         #expect(edit?.edits.count == 2)
         #expect(edit?.edits.first?.new.contains("Return the sum of a and b.") == true)
+    }
+
+    @Test func thinkingShowsBeforeToolCallsAndRewritesLinks() {
+        let found = events(Self.multiEdit)
+        let thoughtIndex = found.firstIndex {
+            if case .thinking("Initial assumption was that standard file system exploration", id: "s7-thinking") = $0 { true } else { false }
+        }
+        let toolIndex = found.firstIndex { if case .tool = $0 { true } else { false } }
+        #expect(thoughtIndex != nil)
+        #expect(toolIndex != nil)
+        #expect((thoughtIndex ?? .max) < (toolIndex ?? 0))
+
+        let withLink = #"{"step_index":12,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-09T19:45:30Z","thinking":"Checking [calc.py](file:///Users/me/app/calc.py#L1-L2)\n\n"}"#
+        #expect(events(withLink).contains(.thinking("Checking `/Users/me/app/calc.py`", id: "s12-thinking")))
+
+        let blank = #"{"step_index":13,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-09T19:45:31Z","thinking":"   \n  "}"#
+        #expect(!events(blank).contains { if case .thinking = $0 { true } else { false } })
     }
 
     @Test func aWebSearch() {

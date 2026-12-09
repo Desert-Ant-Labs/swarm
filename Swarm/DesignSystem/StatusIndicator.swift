@@ -55,15 +55,18 @@ private struct WorkingRing: View {
     }
 }
 
-/// A word next to the indicator, for places with room: "Working", "Needs you".
+/// A word next to the indicator, for places with room: "Working", "Needs you", or what the agent is doing now.
 struct StatusBadge: View {
     let state: AgentState
+    var detail: String? = nil
     var running = true
     var body: some View {
         if state == .needsYou || state == .working {
+            let label = state == .working ? (detail.flatMap { $0.isEmpty ? nil : $0 } ?? state.label) : state.label
             HStack(spacing: Space.xs + 2) {
                 StatusIndicator(state: state, size: 12, running: running)
-                Text(state.label)
+                Text(label)
+                    .lineLimit(1)
             }
             .font(.footnote.weight(.medium))
             .foregroundStyle(state == .needsYou ? Theme.attention : .secondary)

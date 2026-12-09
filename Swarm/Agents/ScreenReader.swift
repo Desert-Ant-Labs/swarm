@@ -3,6 +3,8 @@ import Foundation
 /// What the conversation shows of the agent's terminal screen.
 struct ScreenState: Equatable, Sendable {
     var working = false
+    /// What the agent is doing right now, from its spinner ("Reading file…").
+    var status: String?
     var prompt: AgentPrompt?
     var signIn: AgentSignIn?
     /// The agent's suggested next message, shown dim in its empty input box.
@@ -70,8 +72,10 @@ struct ScreenReader: Sendable {
         let tail = lines.map { $0.trimmingCharacters(in: .whitespaces) }
             .filter { !$0.isEmpty && !$0.unicodeScalars.allSatisfy { "─━│┃╭╮╰╯ ".unicodeScalars.contains($0) } }
             .suffix(Limits.tailLines)
+        let status = screen.status?.trimmingCharacters(in: .whitespaces)
         return ScreenState(
-            working: screen.working, prompt: screen.prompt, signIn: screen.signIn,
+            working: screen.working, status: status?.isEmpty == false ? status : nil,
+            prompt: screen.prompt, signIn: screen.signIn,
             suggestion: agent.suggestion(styled: styled), tail: Array(tail),
             activeAgents: screen.activeAgents, backgroundCount: screen.backgroundCount,
             footer: screen.footer, mode: screen.mode, model: screen.model, effort: screen.effort)

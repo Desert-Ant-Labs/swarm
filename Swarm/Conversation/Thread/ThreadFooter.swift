@@ -33,7 +33,7 @@ struct ThreadFooter: View {
         // Always laid out, shown or not: coming and going, it moved the whole thread a line,
         // and faded out over the reply that took its place. It leaves at once for that reason.
         let active = state == .working || state == .needsYou
-        StatusBadge(state: state == .needsYou ? .needsYou : .working, running: active)
+        StatusBadge(state: state == .needsYou ? .needsYou : .working, detail: conversation.status, running: active)
             .opacity(active ? 1 : 0)
             .animation(active ? Motion.quick : nil, value: active)
             .padding(.top, ChatStyle.space(Space.xxs))

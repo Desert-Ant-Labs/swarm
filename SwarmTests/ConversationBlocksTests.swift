@@ -69,6 +69,28 @@ struct ConversationBlocksTests {
         }
     }
 
+    @Test func thinkingSplitsToolRunsAndIsSearchable() {
+        let items = [
+            ChatItem(id: "t1", kind: .tool(toolCall("1"))),
+            ChatItem(id: "th", kind: .thinking("Checking `ThreadFooter.swift`")),
+            ChatItem(id: "t2", kind: .tool(toolCall("2"))),
+        ]
+        let blocks = ChatBlock.group(items)
+        #expect(blocks.map(\.id) == ["t1", "th", "t2"])
+        #expect(blocks[1].content == .thinking("Checking `ThreadFooter.swift`"))
+        #expect(!blocks[1].isMessage)
+        #expect(blocks[1].searchText.contains("threadfooter.swift"))
+    }
+
+    @Test func thinkingPreviewStripsMarkdownMarkers() {
+        #expect(SummaryRow.preview(of: "Checking `ThreadFooter.swift` and **status**.\n\nSecond paragraph.")
+                == "Checking ThreadFooter.swift and status.")
+        #expect(SummaryRow.preview(of: "### Next step\nDetails") == "Next step")
+        #expect(SummaryRow.preview(of: "- **Plan** first\n- Edit") == "Plan first")
+        #expect(SummaryRow.preview(of: "\n   \n") == "Thought")
+        #expect(SummaryRow.preview(of: "#123 fix") == "#123 fix")
+    }
+
     @Test func unreadCountsMessagesFromTheFirstNewBlock() {
         let old = Date(timeIntervalSince1970: 100), new = Date(timeIntervalSince1970: 200)
         let blocks = ChatBlock.group([
@@ -84,11 +106,12 @@ struct ConversationBlocksTests {
     }
 
     private func randomItem(id: String, using random: inout SeededRandom) -> ChatItem {
-        switch Int.random(in: 0..<6, using: &random) {
+        switch Int.random(in: 0..<7, using: &random) {
         case 0: ChatItem(id: id, kind: .user("u"))
         case 1: ChatItem(id: id, kind: .assistant("a"))
         case 2: ChatItem(id: id, kind: .event("e"))
-        case 3: ChatItem(id: id, kind: .tool(toolCall(id, name: "AskUserQuestion", category: .question,
+        case 3: ChatItem(id: id, kind: .thinking("t"))
+        case 4: ChatItem(id: id, kind: .tool(toolCall(id, name: "AskUserQuestion", category: .question,
                                                        questions: [.init(header: "H", text: "Q?")])))
         default: ChatItem(id: id, kind: .tool(toolCall(id)))
         }

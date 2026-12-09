@@ -6,9 +6,10 @@ import Foundation
 struct AntigravityTranscripts: TranscriptSource {
     static let home = "$HOME/.gemini/antigravity-cli"
 
-    /// Shell printing the conversation id last_conversations.json gives the folder in $cwd.
+    /// Shell printing the conversation id last_conversations.json gives the folder in $cwd,
+    /// matching with or without a trailing slash.
     static let idScript =
-        #"grep -F "\"$cwd\":" "$HOME/.gemini/antigravity-cli/cache/last_conversations.json" 2>/dev/null | head -n 1 | sed 's/.*:[[:space:]]*"\([^"]*\)".*/\1/'"#
+        #"lc="$HOME/.gemini/antigravity-cli/cache/last_conversations.json"; c=${cwd%/}; [ -n "$c" ] || c=/; { grep -F "\"$c\":" "$lc" 2>/dev/null; grep -F "\"$c/\":" "$lc" 2>/dev/null; } | head -n 1 | sed 's/.*:[[:space:]]*"\([^"]*\)".*/\1/'"#
 
     static func transcript(_ id: String) -> String {
         "\(home)/brain/\(id)/.system_generated/logs/transcript_full.jsonl"
@@ -181,6 +182,8 @@ struct AntigravityTranscripts: TranscriptSource {
 final class AntigravityTranscriptParser: TranscriptParser {
     /// The calls made and not yet answered, oldest first.
     private var waiting: [(id: String, call: ToolCall)] = []
+    /// Background shell tasks, by task id, mapped back to the tool call that started them.
+    private var backgroundCalls: [String: String] = [:]
     /// The subagents started, by conversation id, with the role each was given.
     private var subagents: [String: String] = [:]
 
@@ -201,6 +204,9 @@ final class AntigravityTranscriptParser: TranscriptParser {
             if let slug = d["model"] as? String {
                 let m = Self.model(slug: slug)
                 c.settings(model: m.name, effort: m.effort, permissions: nil)
+            }
+            if let thought = (d["thinking"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !thought.isEmpty {
+                c.thinking(Self.plainLinks(thought), id: "\(id)-thinking")
             }
             let text = content.trimmingCharacters(in: .whitespacesAndNewlines)
             if !text.isEmpty { c.assistant(Self.plainLinks(text), id: id) }
@@ -232,24 +238,31 @@ final class AntigravityTranscriptParser: TranscriptParser {
                 return
             }
             if status == "RUNNING", let task = Self.backgroundTask(in: content) {
+                backgroundCalls[task] = callID
                 c.backgroundTask(task, .init(kind: .shell, title: call.summary, status: .running,
                                              outputFile: Self.taskLog(in: content), at: (d["created_at"] as? String).flatMap(HostScan.isoDate)))
                 c.toolResult(of: callID, text: "Running in the background", isError: false)
                 return
             }
-            let body = Self.result(content)
-            if status == "ERROR" {
-                c.toolResult(of: callID, text: Self.firstParagraph(error ?? body), isError: true)
-            } else {
-                c.toolResult(of: callID, text: body, isError: false)
-            }
+            let parsed = Self.parsedResult(content, status: status, error: error)
+            c.toolResult(of: callID, text: parsed.text, isError: parsed.isError)
         case "SYSTEM_MESSAGE":
             let at = (d["created_at"] as? String).flatMap(HostScan.isoDate)
             // A background task's news: "Task id "…" finished with result: …".
             if let m = content.firstMatch(of: #/sender=(\S+/task-\d+)/#) {
+                let taskID = String(m.output.1)
                 let finished = content.contains("finished with result")
                 let failed = content.firstMatch(of: #/exited with code (\d+)/#).map { $0.output.1 != "0" } ?? false
-                c.backgroundTask(String(m.output.1), .init(status: finished ? (failed ? .failed : .completed) : nil, at: at))
+                c.backgroundTask(taskID, .init(status: finished ? (failed ? .failed : .completed) : nil, at: at))
+                if finished, let callID = backgroundCalls.removeValue(forKey: taskID), let msg = Self.message(in: content) {
+                    var raw = msg
+                    if let r = raw.range(of: "finished with result:") { raw = String(raw[r.upperBound...]) }
+                    if let logRange = raw.range(of: #"\nLog: file://\S+\s*$"#, options: .regularExpression) {
+                        raw.removeSubrange(logRange)
+                    }
+                    let parsed = Self.parsedResult(raw, status: nil, error: nil)
+                    c.toolResult(of: callID, text: parsed.text, isError: parsed.isError || failed)
+                }
                 return
             }
             // A subagent's message: its report, or a question when it needs guidance.
@@ -313,10 +326,53 @@ final class AntigravityTranscriptParser: TranscriptParser {
     /// A step's output without the "Created At / Completed At / Duration" lines it starts with.
     static func result(_ content: String) -> String {
         var lines = content.components(separatedBy: "\n")
-        while let first = lines.first, first.hasPrefix("Created At:") || first.hasPrefix("Completed At:") || first.hasPrefix("Duration:") {
+        while let first = lines.first,
+              first.trimmingCharacters(in: .whitespaces).isEmpty
+              || first.hasPrefix("Created At:") || first.hasPrefix("Completed At:") || first.hasPrefix("Duration:") {
             lines.removeFirst()
         }
         return lines.joined(separator: "\n").replacingOccurrences(of: "\r", with: "").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// Cleans a GENERIC step's output into the text and error flag shown in the step card:
+    /// strips truncation preambles, sandbox retry hints, `Command exited with code N.` / `Command output:`
+    /// wrappers and `manage_task` headers, and flags non-zero exit codes as errors.
+    static func parsedResult(_ content: String, status: String?, error: String?) -> (text: String, isError: Bool) {
+        var body = result(content)
+        if status == "ERROR" {
+            var message = error ?? body
+            let prefix = "Encountered error in step execution: "
+            if message.hasPrefix(prefix) { message = String(message.dropFirst(prefix.count)) }
+            return (firstParagraph(message), true)
+        }
+        if body.hasPrefix("The tool's output was truncated"),
+           let preview = body.range(of: #"Here is a preview[^\n]*:\n?"#, options: .regularExpression) {
+            body = String(body[preview.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        if let m = body.firstMatch(of: #/^Command exited with code (\d+)\.\s*/#) {
+            let code = Int(m.output.1) ?? 0
+            var rest = String(body[m.range.upperBound...])
+            if let sandbox = rest.range(of: #"^There were sandbox errors[^\n]*\n*"#, options: .regularExpression) {
+                rest.removeSubrange(sandbox)
+            }
+            if rest.hasPrefix("Command output:\n") {
+                rest = String(rest.dropFirst("Command output:\n".count))
+            } else if rest == "Command output:" || rest.hasPrefix("No output from the command.") {
+                rest = ""
+            }
+            let clean = rest.trimmingCharacters(in: .whitespacesAndNewlines)
+            let failed = code != 0
+            return (clean.isEmpty && failed ? "Exited with code \(code)" : clean, failed)
+        }
+        if body.hasPrefix("Task: "), let out = body.range(of: "\nLog output:\n") {
+            var rest = String(body[out.upperBound...])
+            if let progress = rest.range(of: #"\n+Last progress:[^\n]*$"#, options: .regularExpression) {
+                rest.removeSubrange(progress)
+            }
+            let clean = rest.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !clean.isEmpty { return (clean, false) }
+        }
+        return (body, false)
     }
 
     private static func firstParagraph(_ s: String) -> String {
@@ -372,7 +428,8 @@ final class AntigravityTranscriptParser: TranscriptParser {
         case "run_command":
             let cmd = str("CommandLine") ?? ""
             let first = cmd.split(separator: "\n").first.map(String.init) ?? cmd
-            return ToolCall(id: id, name: name, category: .command, summary: first, detail: String(cmd.prefix(4000)))
+            let label = summary.flatMap { $0.isEmpty ? nil : $0 } ?? first
+            return ToolCall(id: id, name: name, category: .command, summary: label, detail: String(cmd.prefix(4000)))
         case "read_file", "view_file", "view_file_outline", "view_code_item":
             return ToolCall(id: id, name: name, category: .read, summary: "Read \(file)", detail: path ?? "")
         case "list_dir", "list_directory":
@@ -414,8 +471,13 @@ final class AntigravityTranscriptParser: TranscriptParser {
             call.detailIsProse = true
             return call
         case "manage_task":
-            let action = str("Action") ?? "check"
-            return ToolCall(id: id, name: name, category: .other, summary: "\(action.capitalized) a background task", detail: str("TaskId") ?? "")
+            let label = switch str("Action") {
+            case "list": "List background tasks"
+            case "kill": "Stop a background task"
+            case "send_input": "Send input to a background task"
+            default: "Check a background task"
+            }
+            return ToolCall(id: id, name: name, category: .other, summary: label, detail: str("TaskId") ?? "")
         default:
             let isAgent = name.contains("subagent") || name.contains("agent")
             let detail = (try? JSONSerialization.data(withJSONObject: args, options: [.sortedKeys, .prettyPrinted]))

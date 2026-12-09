@@ -114,6 +114,8 @@ struct TranscriptThread: Sendable {
                 if !history { news.arrivals.append(.imageSource(path)) }
             case .assistant(let text, let id):
                 append(.assistant(text), id: id)
+            case .thinking(let text, let id):
+                append(.thinking(text), id: id)
             case .tool(let call, let id):
                 tool(call, id: id)
             case .toolResult(let toolID, let text, let isError):

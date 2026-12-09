@@ -281,6 +281,24 @@ warning: unrecognized --mode value "default" (valid: accept-edits, auto, plan)
         #expect(screen.status == "Reading file…")
         #expect(screen.mode == .standard)
         #expect(agent.state(status: nil, screen: screen) == .working)
+
+        let state = ScreenReader.state(of: Self.working.joined(separator: "\n"), agent: agent)
+        #expect(state.working)
+        #expect(state.status == "Reading file…")
+    }
+
+    @Test func bareSpinnerLeavesStatusNil() {
+        let lines = ["⠋", "────────────────────────────────────────────────────────────────────────────────", ">", "────────────────────────────────────────────────────────────────────────────────"]
+        let screen = agent.read(screen: lines)
+        #expect(screen.working)
+        #expect(screen.status == nil)
+    }
+
+    @Test func thinkingSpinnerReportsStatus() {
+        let lines = ["⠋  Thinking... (4s, 241 tokens)", "────────────────────────────────────────────────────────────────────────────────", ">", "────────────────────────────────────────────────────────────────────────────────"]
+        let screen = agent.read(screen: lines)
+        #expect(screen.working)
+        #expect(screen.status == "Thinking… (4s, 241 tokens)")
     }
 
     @Test func editApproval() throws {
@@ -358,5 +376,26 @@ warning: unrecognized --mode value "default" (valid: accept-edits, auto, plan)
         #expect(s.model == "Orchestrator · Gemini 4 Neon")
         #expect(s.effort == "High")
         #expect(s.mode == .standard)
+        #expect(s.backgroundCount == 0)
+    }
+
+    @Test func backgroundTaskFooterAndStatusLine() {
+        let lines = Self.lines(#"""
+        ● Checked 1 task (task-249) (ctrl+o to expand)
+
+          Waiting for checks to finish.
+        ────────────────────────────────────────────────────────────────────────────────
+        >
+        ────────────────────────────────────────────────────────────────────────────────
+          ● [21:36:12] scripts/linux-check/run.sh running
+        ? for shortcuts         auto · Gemini 4 Neon · high · 1 task(s) · /tasks
+        """#)
+        let screen = agent.read(screen: lines)
+        #expect(screen.mode == .auto)
+        #expect(screen.model == "Gemini 4 Neon")
+        #expect(screen.effort == "High")
+        #expect(screen.backgroundCount == 1)
+        #expect(screen.footer == ["● [21:36:12] scripts/linux-check/run.sh running"])
+        #expect(screen.headline == "Waiting for checks to finish.")
     }
 }
