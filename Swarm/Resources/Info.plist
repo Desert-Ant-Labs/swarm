@@ -32,6 +32,8 @@
 	<string>Swarm takes a photo for you to send to an agent.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Swarm connects to your machines over SSH on the local network and Tailscale.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Swarm saves the photos and videos you pick in Files to your library.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Swarm turns your speech into text on this device with Voz. Audio never leaves your phone.</string>
 	<key>NSSupportsLiveActivities</key>

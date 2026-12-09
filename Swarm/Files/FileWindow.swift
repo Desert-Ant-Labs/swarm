@@ -49,7 +49,12 @@ struct FileWindowMenu: View {
         if actions != nil || doc != nil {
             Menu {
                 FileWindowMenuItems()
-                if let doc { DownloadButton(host: doc.host, path: doc.path) }
+                if let doc {
+                    DownloadButton(host: doc.host, path: doc.path)
+                    #if os(iOS)
+                    if doc.kind == .image { SaveToPhotosButton(host: doc.host, path: doc.path) }
+                    #endif
+                }
             } label: {
                 Image(systemName: "ellipsis")
             }

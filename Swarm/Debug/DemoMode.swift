@@ -243,7 +243,7 @@ enum DemoFiles {
 
     private static let folders: [String: [String]] = [
         root: ["docs/", "src/", "tests/", "package.json", "README.md", "tsconfig.json"],
-        root + "/docs": ["design.md", "release-notes.md"],
+        root + "/docs": ["design.md", "release-notes.md", "walkthrough.mp4"],
         root + "/src": ["settings/", "theme/", "App.tsx", "main.tsx"],
         root + "/src/settings": ["SettingsPage.tsx", "ThemePicker.tsx"],
         root + "/src/theme": ["tokens.css"],
@@ -258,6 +258,17 @@ enum DemoFiles {
             return RemoteEntry(name: clean, path: folder + "/" + clean, isDirectory: dir,
                                size: UInt64(read(folder + "/" + clean)?.utf8.count ?? 2048),
                                modified: Date.now.addingTimeInterval(-Double(clean.count) * 900))
+        }
+    }
+
+    /// A file's bytes written to `url`: the demo video from `SWARM_DEMO_VIDEO`, a local file
+    /// path, and any other file's made-up text.
+    static func download(_ path: String, to url: URL) throws {
+        if FileKind(name: path) == .video {
+            guard let source = DebugFlag.demoVideo.value else { throw CocoaError(.fileNoSuchFile) }
+            try FileManager.default.copyItem(at: URL(fileURLWithPath: source), to: url)
+        } else {
+            try Data((read(path) ?? "").utf8).write(to: url)
         }
     }
 

@@ -33,7 +33,7 @@ struct ThreadList: View {
                         .frame(maxWidth: .infinity)
                         .padding(.bottom, ChatStyle.space(Space.s))
                 }
-                ForEach(blocks.suffix(scroll.shownBlocks)) { block in
+                ForEach(scroll.shown(blocks)) { block in
                     if block.id == unreadID {
                         UnreadLine()
                             .onScrollVisibilityChange(threshold: 0.5) { visible in
@@ -113,6 +113,7 @@ struct ThreadList: View {
             geo.visibleRect.maxY >= geo.contentSize.height - 80
         } action: { _, isAtBottom in
             scroll.atBottom = isAtBottom
+            scroll.keepTop(isAtBottom ? nil : conversation.blocks)
             // Back at the end, the stretch read above goes again: the stack isn't lazy, so every
             // message laid out once stayed laid out, and each arrival cost more the longer you read.
             if isAtBottom, scroll.shownBlocks > ThreadScroll.blockPage, !scroll.prepending {

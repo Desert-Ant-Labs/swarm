@@ -94,6 +94,7 @@ struct FileBrowser: View {
                     if pickable(entry) {
                         Button("Select", systemImage: "checkmark.circle") { startSelecting(entry) }
                         DownloadButton(host: host, path: entry.path)
+                        if entry.isMedia { SaveToPhotosButton(host: host, path: entry.path) }
                         Divider()
                     }
                     entryMenu(entry)
@@ -539,8 +540,8 @@ struct FileBrowser: View {
         if selected.remove(entry.path) == nil { selected.insert(entry.path) }
     }
 
-    /// Done at the top; Select All and Share at the bottom. Share downloads the picked
-    /// files and hands them to one share sheet, to save to Files or send on.
+    /// Done at the top; Select All, Save to Photos and Share at the bottom. Share downloads the
+    /// picked files and hands them to one share sheet, to save to Files or send on.
     @ToolbarContentBuilder private var selectionBar: some ToolbarContent {
         ToolbarItem(placement: .confirmationAction) {
             Button("Done") { endSelecting() }
@@ -557,17 +558,25 @@ struct FileBrowser: View {
             if sharing {
                 ProgressView()
             } else {
-                Button("Share", systemImage: "square.and.arrow.up") { shareSelected() }
+                let media = pickedMedia
+                Button("Save to Photos", systemImage: "photo.badge.arrow.down") { send { await FileDownload.saveToPhotos(media, on: host) } }
+                    .disabled(media.isEmpty)
+                Button("Share", systemImage: "square.and.arrow.up") { send { await FileDownload.start(pickedFiles, on: host) } }
                     .disabled(pickedFiles.isEmpty)
             }
         }
     }
 
-    private func shareSelected() {
-        let files = pickedFiles
+    /// The picked photos and videos, which Save to Photos takes; other files it leaves.
+    private var pickedMedia: [String] {
+        withRemoved.filter { selected.contains($0.path) && pickable($0) && $0.isMedia }.map(\.path)
+    }
+
+    /// Downloads for Share or Save to Photos, with a spinner in their place meanwhile.
+    private func send(_ work: @escaping () async -> Void) {
         sharing = true
         Task {
-            await FileDownload.start(files, on: host)
+            await work()
             sharing = false
         }
     }
@@ -647,6 +656,7 @@ struct FileBrowser: View {
         switch e.kind {
         case .markdown: return "doc.richtext.fill"
         case .image: return "photo"
+        case .video: return "film"
         case .pdf: return "doc.richtext"
         case .model, .scad: return "cube"
         case .text: return "doc.text"
