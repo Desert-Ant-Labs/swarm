@@ -17,6 +17,11 @@ protocol AgentPlugin: Sendable {
     var shortName: String { get }
     /// The command that starts it, e.g. "claude".
     var command: String { get }
+    /// The command that starts it with its conversation named after the session, e.g. `claude -n api`.
+    func command(named name: String) -> String
+    /// The slash command that names the conversation once the agent is up, for an agent with no
+    /// flag for it, e.g. `/rename`.
+    var renameCommand: String? { get }
     var mark: AgentMark { get }
 
     /// Whether the pane's foreground process is this agent.
@@ -64,6 +69,8 @@ struct AgentMark: Sendable {
 }
 
 extension AgentPlugin {
+    func command(named name: String) -> String { command }
+    var renameCommand: String? { nil }
     var scanScript: String? { nil }
     var transcripts: (any TranscriptSource)? { nil }
     var boilerplate: [String] { [] }

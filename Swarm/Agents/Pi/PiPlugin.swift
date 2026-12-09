@@ -7,6 +7,7 @@ struct PiPlugin: AgentPlugin {
     let name = "Pi"
     let shortName = "Pi"
     let command = "pi"
+    func command(named name: String) -> String { "pi -n \(shellQuoted(name))" }
     let mark = AgentMark.symbol("pi")
     var transcripts: (any TranscriptSource)? { PiTranscripts() }
 

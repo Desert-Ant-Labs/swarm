@@ -318,7 +318,7 @@ final class AppModel {
         guard !clean.isEmpty else { return }
         let existing = sessions.sessions.contains { $0.host == host.name && $0.socket == nil && $0.name == clean }
         if !existing { discardState(for: TmuxSession.id(host: host.name, socket: nil, name: clean)) }
-        let (_, id) = terminals.newSession(name: clean, directory: directory, run: agent?.command,
+        let (_, id) = terminals.newSession(name: clean, directory: directory, run: agent?.command(named: clean),
                                            createFolder: createFolder && !existing,
                                            host: host, fontSize: prefs.fontSize)
         if let origin, origin != id {
@@ -330,6 +330,24 @@ final class AppModel {
         Task {
             try? await Task.sleep(for: Timing.newSessionListDelay)
             await sessions.refresh()
+        }
+        if !existing, let agent, let rename = agent.renameCommand {
+            Task { await nameConversation(of: id, after: agent, with: rename, host: host) }
+        }
+    }
+
+    /// Names a new agent's conversation after its session with `rename`, once the agent shows an
+    /// idle input box: before that, a folder trust check or sign-in would take the keys. Gives up
+    /// after a minute, or when the session runs something else.
+    private func nameConversation(of id: String, after agent: any AgentPlugin, with rename: String, host: Host) async {
+        for _ in 0..<30 {
+            try? await Task.sleep(for: .seconds(2))
+            guard let s = sessions.sessions.first(where: { $0.id == id }) else { continue }
+            guard s.agent?.kind == agent.kind else { continue }
+            guard s.state == .idle, s.screen.prompt == nil, s.screen.signIn == nil, s.run != nil else { continue }
+            let input = PaneInput(host: host, tmux: TmuxCommand(s), source: agent.transcripts ?? ClaudeTranscripts())
+            try? await input.send("\(rename) \(s.name)", isCommand: true)
+            return
         }
     }
 

@@ -7,6 +7,7 @@ struct ClaudePlugin: AgentPlugin {
     let name = "Claude Code"
     let shortName = "Claude"
     let command = "claude"
+    func command(named name: String) -> String { "claude -n \(shellQuoted(name))" }
     let mark = AgentMark.drawn { ClaudeMark.image(size: $0) }
     var transcripts: (any TranscriptSource)? { ClaudeTranscripts() }
 
