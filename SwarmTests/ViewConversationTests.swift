@@ -20,4 +20,11 @@ struct ViewConversationTests {
     @Test func nothing() {
         #expect(BackgroundTasksButton.summary(count: 0, footer: []).isEmpty)
     }
+
+    @Test @MainActor func newSessionAgentsAreAlphabetical() {
+        let all = NewSessionView.orderedAgents(installed: nil).map(\.name)
+        #expect(all == all.sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending })
+        let subset = NewSessionView.orderedAgents(installed: ["pi", "claude", "antigravity"]).map(\.name)
+        #expect(subset == ["Antigravity", "Claude Code", "Pi"])
+    }
 }

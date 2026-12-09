@@ -3,11 +3,11 @@ import Foundation
 /// Every agent Swarm knows. A new agent is a folder in Agents/ and a line here.
 enum Agents {
     static let all: [any AgentPlugin] = [
-        ClaudePlugin(),
+        TerminalAgent(kind: AgentKind("aider"), name: "Aider", command: "aider", symbol: "wand.and.stars"),
         AntigravityPlugin(),
+        ClaudePlugin(),
         CodexPlugin(),
         PiPlugin(),
-        TerminalAgent(kind: AgentKind("aider"), name: "Aider", command: "aider", symbol: "wand.and.stars"),
     ]
 
     private static let byKind = Dictionary(uniqueKeysWithValues: all.map { ($0.kind, $0) })

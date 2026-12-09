@@ -243,10 +243,14 @@ struct NewSessionView: View {
         model.sessions.machines[host]?.symbol ?? "macmini"
     }
 
-    /// The agents installed on this machine, or every agent until the scan returns.
+    /// The agents installed on this machine, or every agent until the scan returns, sorted by name.
     private var agents: [any AgentPlugin] {
-        guard let found = installed[hostName] else { return Agents.all }
-        return Agents.all.filter { found.contains($0.kind.rawValue) }
+        Self.orderedAgents(installed: installed[hostName])
+    }
+
+    static func orderedAgents(installed found: [String]?) -> [any AgentPlugin] {
+        let list = found.map { kinds in Agents.all.filter { kinds.contains($0.kind.rawValue) } } ?? Agents.all
+        return list.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     }
 
     private var agent: (any AgentPlugin)? {
