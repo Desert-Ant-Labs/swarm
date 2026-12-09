@@ -23,6 +23,9 @@ final class TerminalSession: NSObject {
     let host: Host
     /// The tmux attach or new-session command run on the PTY, or the login shell.
     let command: String
+    /// Used after the terminal has connected once, so reattaching to a session created with
+    /// `newSession` never recreates a session that was renamed or ended.
+    let reconnectCommand: String
     let sessionName: String
     /// A shell outside tmux: nothing to reattach to, so a new connection is a new shell,
     /// and nothing repaints the screen after a resize.
@@ -50,6 +53,8 @@ final class TerminalSession: NSObject {
     @ObservationIgnored private var suspension: Task<Void, Never>?
     /// Disconnected while off screen; showing it again reattaches.
     @ObservationIgnored private var suspended = false
+    /// True once the PTY connected at least once, so later starts attach instead of creating.
+    @ObservationIgnored private var hasAttached = false
     /// Long enough that switching away and back stays instant.
     private static let offscreenGrace: Duration = .seconds(20)
 
@@ -63,11 +68,12 @@ final class TerminalSession: NSObject {
     @ObservationIgnored var keyboardWasUp = false
     #endif
 
-    init(id: String, host: Host, sessionName: String, command: String, isShell: Bool = false, fontSize: CGFloat) {
+    init(id: String, host: Host, sessionName: String, command: String, reconnectCommand: String? = nil, isShell: Bool = false, fontSize: CGFloat) {
         self.id = id
         self.host = host
         self.sessionName = sessionName
         self.command = command
+        self.reconnectCommand = reconnectCommand ?? command
         self.isShell = isShell
         self.view = SwarmTerminalView(frame: CGRect(x: 0, y: 0, width: 400, height: 600))
         super.init()
@@ -173,7 +179,7 @@ final class TerminalSession: NSObject {
         outbound = continuation
         let (cols, rows) = (max(size.cols, 20), max(size.rows, 5))
         let host = host
-        let command = command
+        let command = hasAttached ? reconnectCommand : command
 
         task = Task { [weak self] in
             do {
@@ -186,7 +192,12 @@ final class TerminalSession: NSObject {
                     terminalPixelWidth: 0, terminalPixelHeight: 0,
                     terminalModes: SSHTerminalModes([:]))
                 try await client.withPTY(request, command: command) { @Sendable inbound, writer in
-                    await MainActor.run { if self?.generation == gen { self?.state = .live } }
+                    await MainActor.run {
+                        if self?.generation == gen {
+                            self?.hasAttached = true
+                            self?.state = .live
+                        }
+                    }
                     let pump = Task {
                         for await item in stream {
                             switch item {
@@ -412,7 +423,8 @@ final class TerminalRegistry {
         if let t = terminals[id], t.state != .ended(nil) { return (t, id) }
         terminals[id] = nil
         let cmd = TmuxCommand.newSession(name: name, directory: directory, run: run, createFolder: createFolder)
-        return (open(id: id, host: host, name: name, command: cmd, fontSize: fontSize), id)
+        let attach = TmuxCommand.attach(name: name)
+        return (open(id: id, host: host, name: name, command: cmd, reconnectCommand: attach, fontSize: fontSize), id)
     }
 
     /// Opens a login shell outside tmux in the shell's folder, making it first with `createFolder`
@@ -429,8 +441,8 @@ final class TerminalRegistry {
 
     /// Closes the least recently used tmux terminals past `maxOpen`; they reattach when shown again.
     /// Shells stay, since closing one ends it.
-    private func open(id: String, host: Host, name: String, command: String, isShell: Bool = false, fontSize: CGFloat) -> TerminalSession {
-        let t = TerminalSession(id: id, host: host, sessionName: name, command: command, isShell: isShell, fontSize: fontSize)
+    private func open(id: String, host: Host, name: String, command: String, reconnectCommand: String? = nil, isShell: Bool = false, fontSize: CGFloat) -> TerminalSession {
+        let t = TerminalSession(id: id, host: host, sessionName: name, command: command, reconnectCommand: reconnectCommand, isShell: isShell, fontSize: fontSize)
         t.setKeyBarVisible(showKeyBar)
         terminals[id] = t
         touch(id)

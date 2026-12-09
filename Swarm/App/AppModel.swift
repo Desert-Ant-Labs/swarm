@@ -274,6 +274,9 @@ final class AppModel {
             UserDefaults.standard.removeObject(forKey: DefaultsKey.draft(sessionID: id))
             UserDefaults.standard.removeObject(forKey: DefaultsKey.sentDraft(sessionID: id))
         }
+        sessions.onRename = { [weak self] old, new in
+            self?.migrateSession(from: old, to: new)
+        }
         #if os(iOS)
         sessions.onPublish = { [weak self] store in
             Alerts.shared.update(store.sessions)
@@ -400,14 +403,24 @@ final class AppModel {
 
     func rename(_ s: TmuxSession, to name: String) {
         Task {
-            try? await sessions.rename(s, to: name)
-            let newID = TmuxSession.id(host: s.host, socket: s.socket, name: SessionStore.sanitize(name))
-            let showing = windows.filter { $0.selectedID == s.id }
-            if !showing.isEmpty, sessions.sessions.contains(where: { $0.id == newID }) {
-                terminals.close(s.id)
-                for window in showing { window.selectedID = newID }
-            }
+            guard let newID = try? await sessions.rename(s, to: name) else { return }
+            migrateSession(from: s.id, to: newID)
         }
+    }
+
+    /// Moves open windows and per-session state from a renamed session's old id to its new one,
+    /// switching selection before closing the old terminal so the view never flashes Detached.
+    func migrateSession(from oldID: String, to newID: String) {
+        guard oldID != newID else { return }
+        if let mode = chosenModes.removeValue(forKey: oldID) { chosenModes[newID] = mode }
+        if let host = screenInPanel.removeValue(forKey: oldID) { screenInPanel[newID] = host }
+        if pinsInPanel.remove(oldID) != nil { pinsInPanel.insert(newID) }
+        for window in windows where window.selectedID == oldID { window.selectedID = newID }
+        terminals.close(oldID)
+        conversations[oldID]?.end()
+        conversations[oldID] = nil
+        conversationOrder.removeAll { $0 == oldID }
+        files.discardState(for: oldID)
     }
 
     var showHidden: Bool {

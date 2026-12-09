@@ -108,6 +108,8 @@ final class SessionStore {
     @ObservationIgnored var startedFrom: [String: Stamped<String>] = [:]
     /// Called for a session that's new under the name of one that ended, whose marks are gone.
     @ObservationIgnored var onNewUnderOldName: @MainActor (String) -> Void = { _ in }
+    /// Called when a session's id changes because it was renamed on the host.
+    @ObservationIgnored var onRename: @MainActor (String, String) -> Void = { _, _ in }
     /// Called with each command an agent sends, once.
     @ObservationIgnored var onCommand: @MainActor (HostCommands.Command) -> Void = { _ in }
 
@@ -262,6 +264,9 @@ final class SessionStore {
             for (id, anchor) in chunk.from { startedFrom[id] = anchor }
         }
         let found = snapshot.sessions
+        let previous = sessions.filter { $0.host == name }
+        let renames = Self.detectedRenames(from: previous, to: found)
+        for (old, new) in renames { marks.migrate(old, to: new, host: name) }
         provisioner.prepare(host, kitMissing: snapshot.kitMissing)
         for id in marks.noteScan(found, host: name) { onNewUnderOldName(id) }
         failingSince[name] = nil
@@ -269,6 +274,29 @@ final class SessionStore {
         let updated = sessions.filter { $0.host != name } + found
         if updated != sessions { sessions = updated }
         if hostState[name] != .ok(found.count) { hostState[name] = .ok(found.count) }
+        for (old, new) in renames { onRename(old, new) }
+    }
+
+    /// Pairs sessions that disappeared from a host with ones that appeared on the same host and
+    /// tmux server with the same creation time, when the match is unambiguous: those were renamed.
+    static func detectedRenames(from previous: [TmuxSession], to found: [TmuxSession]) -> [(old: String, new: String)] {
+        let previousIDs = Set(previous.map(\.id))
+        let foundIDs = Set(found.map(\.id))
+        let gone = previous.filter { !foundIDs.contains($0.id) }
+        let added = found.filter { !previousIDs.contains($0.id) }
+        guard !gone.isEmpty, !added.isEmpty else { return [] }
+        var pairs: [(old: String, new: String)] = []
+        for old in gone {
+            let matches = added.filter {
+                $0.host == old.host && $0.socket == old.socket && $0.created == old.created
+            }
+            guard matches.count == 1, let match = matches.first else { continue }
+            let reverse = gone.filter {
+                $0.host == match.host && $0.socket == match.socket && $0.created == match.created
+            }
+            if reverse.count == 1 { pairs.append((old.id, match.id)) }
+        }
+        return pairs
     }
 
     /// Keeps a failing host's rows, dimmed, until it has failed for `staleHostRemoval`.
@@ -413,13 +441,27 @@ final class SessionStore {
         await refresh()
     }
 
-    func rename(_ s: TmuxSession, to newName: String) async throws {
-        guard let host = hosts.host(named: s.host) else { return }
+    @discardableResult
+    func rename(_ s: TmuxSession, to newName: String) async throws -> String? {
+        guard let host = hosts.host(named: s.host) else { return nil }
         let clean = Self.sanitize(newName)
-        guard !clean.isEmpty, clean != s.name else { return }
+        guard !clean.isEmpty, clean != s.name else { return nil }
         try await pool.run(TmuxCommand(s).rename(to: clean), on: host)
-        marks.migrate(s.id, to: TmuxSession.id(host: s.host, socket: s.socket, name: clean), host: s.host)
-        await refresh()
+        let newID = TmuxSession.id(host: s.host, socket: s.socket, name: clean)
+        if let i = sessions.firstIndex(where: { $0.id == s.id }) {
+            marks.migrate(s.id, to: newID, host: s.host)
+            var renamed = sessions[i]
+            renamed.name = clean
+            sessions[i] = renamed
+            arrange()
+            refreshSidebar()
+            publishSoon()
+        }
+        let hostName = s.host
+        Task {
+            if let event = await monitor(for: hostName).scan() { handle(event, from: hostName) }
+        }
+        return newID
     }
 
     /// Swaps `:`, `.` and spaces for dashes, since tmux reads `:` and `.` as target separators.

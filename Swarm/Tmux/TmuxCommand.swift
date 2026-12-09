@@ -81,8 +81,10 @@ struct TmuxCommand {
     }
 
     /// Attaches a terminal for as long as it's open, so plain tmux, never `tmuxWithTimeout`.
-    var attach: String {
-        "\(homebrewPATH) exec tmux -u \(flags)attach -t \(shellQuoted("=" + sessionName))"
+    var attach: String { Self.attach(name: sessionName, flags: flags) }
+
+    static func attach(name: String, flags: String = "") -> String {
+        "\(homebrewPATH) exec tmux -u \(flags)attach -t \(shellQuoted("=" + name))"
     }
 
     /// Attaches if the name is taken, else creates the session and types `run` into its shell.

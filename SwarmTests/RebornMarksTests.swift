@@ -77,4 +77,36 @@ struct RebornMarksTests {
         #expect(marks.order == ["mini//a"])
         #expect(!marks.placed.contains(old.id))
     }
+
+    @Test func detectsUnambiguousSessionRenamesByCreationTime() {
+        func make(_ name: String, created: Double, socket: String? = nil) -> TmuxSession {
+            TmuxSession(host: "mini", socket: socket, name: name, windows: 1, attached: false,
+                        activity: Date(timeIntervalSince1970: created), created: Date(timeIntervalSince1970: created),
+                        command: "zsh", path: "~", tail: ["$ "])
+        }
+        let old = make("old", created: 1000)
+        let renamed = make("new", created: 1000)
+        let steady = make("keep", created: 2000)
+        let detected = SessionStore.detectedRenames(from: [old, steady], to: [renamed, steady])
+        #expect(detected.count == 1)
+        #expect(detected.first?.old == old.id)
+        #expect(detected.first?.new == renamed.id)
+
+        // Different tmux sockets never pair even with the same creation time.
+        #expect(SessionStore.detectedRenames(from: [make("a", created: 1000, socket: "s1")],
+                                             to: [make("b", created: 1000, socket: "s2")]).isEmpty)
+
+        // Two sessions created in the same second stay unpaired.
+        #expect(SessionStore.detectedRenames(from: [make("a", created: 1000), make("b", created: 1000)],
+                                             to: [make("c", created: 1000), make("d", created: 1000)]).isEmpty)
+    }
+
+    @Test func newSessionTerminalReconnectsWithAttachOnly() {
+        let host = Host(name: "mini", address: "mini", user: "me")
+        let registry = TerminalRegistry()
+        let (terminal, _) = registry.newSession(name: "api", directory: "~/api", run: "agy", host: host, fontSize: 13)
+        #expect(terminal.command.contains("new-session"))
+        #expect(!terminal.reconnectCommand.contains("new-session"))
+        #expect(terminal.reconnectCommand.contains("attach -t '=api'"))
+    }
 }
