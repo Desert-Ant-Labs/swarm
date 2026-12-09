@@ -6,6 +6,7 @@ enum Agents {
         ClaudePlugin(),
         CodexPlugin(),
         PiPlugin(),
+        AntigravityPlugin(),
         TerminalAgent(kind: AgentKind("aider"), name: "Aider", command: "aider", symbol: "wand.and.stars"),
     ]
 

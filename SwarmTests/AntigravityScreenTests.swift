@@ -1,0 +1,362 @@
+import Foundation
+import Testing
+@testable import Swarm
+
+/// Antigravity's screen at 80 columns, as tmux showed it while agy 1.5.27 ran with Gemini 4 Neon.
+struct AntigravityScreenTests {
+    private static func lines(_ s: String) -> [String] { s.components(separatedBy: "\n") }
+    private let agent = AntigravityPlugin()
+
+    static let idle = lines(#"""
+warning: unrecognized --mode value "default" (valid: accept-edits, auto, plan)
+
+      ▄▀▀▄        Antigravity CLI 1.5.27
+     ▀▀▀▀▀▀       me@example.com (Google AI Pro)
+    ▀▀▀▀▀▀▀▀      Gemini 4 Neon (High)
+   ▄▀▀    ▀▀▄     ~/app
+  ▄▀▀      ▀▀▄
+
+
+ ┃ Auto is now the default agent mode
+ ┃ Press Shift+Tab to switch agent modes, or change Agent Mode in /config.
+ ┃ esc to dismiss
+────────────────────────────────────────────────────────────────────────────────
+> Auto mode: edits & safe commands auto-approved (shift+tab to cycle)
+────────────────────────────────────────────────────────────────────────────────
+? for shortcuts                                      auto · Gemini 4 Neon · high
+"""#)
+
+    static let working = lines(#"""
+warning: unrecognized --mode value "default" (valid: accept-edits, auto, plan)
+
+      ▄▀▀▄        Antigravity CLI 1.5.27
+     ▀▀▀▀▀▀       me@example.com (Google AI Pro)
+    ▀▀▀▀▀▀▀▀      Gemini 4 Neon (High)
+   ▄▀▀    ▀▀▄     ~/app
+  ▄▀▀      ▀▀▄
+
+────────────────────────────────────────────────────────────
+> Fix the bug in add in calc.py, then run python3 -c to check add(2, 3) == 5.
+
+● Explored 1 file (calc.py) (ctrl+o to expand)
+⢿  Reading file...
+────────────────────────────────────────────────────────────────────────────────
+>
+────────────────────────────────────────────────────────────────────────────────
+esc to cancel                                               Gemini 4 Neon · high
+"""#)
+
+    static let editApproval = lines(#"""
+   ▄▀▀    ▀▀▄     ~/app
+  ▄▀▀      ▀▀▄
+
+────────────────────────────────────────────────────────────
+> Fix the bug in add in calc.py, then run python3 -c to check add(2, 3) == 5.
+
+● Explored 1 file (calc.py)
+● Edited 1 file (calc.py) (ctrl+o to expand)
+
+Pending edit
+────────────────────────────────────────────────────────────────────────────────
+
+/Users/me/app/calc.py  +1 -1
+  1     def add(a, b):
+  2  -      return a - b
+  2  +      return a + b
+
+  shift+tab to auto-approve file edits
+Accept this file edit?
+> 1. Yes, accept this change
+  2. No, reject this change
+
+  ↑/↓ Navigate · f full diff
+esc to cancel                                               Gemini 4 Neon · high
+"""#)
+
+    static let commandApproval = lines(#"""
+> Fix the bug in add in calc.py, then run python3 -c to check add(2, 3) == 5.
+
+● Explored 1 file (calc.py)
+● Edited 1 file (calc.py)
+● Ran (python3 -c "from calc import add; assert add(2,...) (ctrl+o to expand)
+
+Command
+────────────────────────────────────────────────────────────────────────────────
+
+Requesting permission for:
+   python3 -c "from calc import add; assert add(2, 3) == 5; print(add(2,
+3))"
+
+Run this command?
+> 1. Yes, run command
+  2. Yes, and always allow in this conversation for commands that start with
+'python3 -c "from calc import add; assert add(2, 3) == 5; print(add(2, 3))"'
+  3. Yes, and always allow for commands that start with 'python3 -c "from calc
+import add; assert add(2, 3) == 5; print(add(2, 3))"' (Persist to
+settings.json)
+  4. No, cancel
+
+  ↑/↓ Navigate · tab Amend · ctrl+g edit/expand command
+esc to cancel                                               Gemini 4 Neon · high
+"""#)
+
+    static let question = lines(#"""
+● Explored 1 file (task-27.log)
+● Ran (GIT_CONFIG_GLOBAL=/dev/null git --no-pager log...) (ctrl+o to expand)
+
+▸ Thought for 3s, 241 tokens
+
+  Waiting for the git log command to finish.
+
+  Checked the git log and found one commit: 5c6530a (HEAD -> main) init.
+  Next, I will ask which test runner you prefer.
+
+? Which Python test runner do you prefer for this project?
+
+Question
+────────────────────────────────────────────────────────────────────────────────
+
+Question 1/1: Which Python test runner do you prefer for this project?
+
+> 1. (Recommended) pytest
+  2. unittest (standard library)
+  3. nose2
+  4. Write-in...
+
+  ↑/↓ Navigate · enter Select · esc Skip
+esc to cancel                                        auto · Gemini 4 Neon · high
+"""#)
+
+    static let trust = lines(#"""
+Accessing workspace:
+
+/Users/me/app
+
+Do you trust the contents of this project?
+
+Antigravity CLI requires permission to read, edit, and execute files here.
+
+> Yes, I trust this folder
+  No, exit
+
+  ↑/↓ Navigate · enter Confirm
+                                                     auto · Gemini 4 Neon · high
+"""#)
+
+    static let modelPicker = lines(#"""
+  print(add(2, 3))" — exited with code 0 and printed 5.
+
+────────────────────────────────────────────────────────────────────────────────
+>
+────────────────────────────────────────────────────────────────────────────────
+Switch Model
+
+  Search:
+          ────────────────────
+
+> Gemini 4 Neon     (current)
+  Gemini 4 Carbon
+  Gemini 4 Hydrogen
+  Orchestrator
+  Claude Opus 5.5
+  Claude Sonnet 5.5
+
+  Effort  ◂      ●━━━━━━━━━━●━━━━━━━━━━◉──────────○      ▸
+                low      medium      high       xhigh
+            Deeper reasoning for complex problems — slower but stronger
+
+Keyboard: ↑/↓ Navigate  ←/→ Effort  enter Select  esc Go Back
+
+                                                            Gemini 4 Neon · high
+"""#)
+
+    static let slashCommands = lines(#"""
+     ▀▀▀▀▀▀       me@example.com (Google AI Pro)
+    ▀▀▀▀▀▀▀▀      Gemini 4 Neon (High)
+   ▄▀▀    ▀▀▄     ~/app
+  ▄▀▀      ▀▀▄
+
+────────────────────────────────────────────────────────────
+> Fix the bug in add in calc.py, then run python3 -c to check add(2, 3) == 5.
+
+● Explored 1 file (calc.py)
+● Edited 1 file (calc.py)
+● Ran (python3 -c "from calc import add; assert add(2,...) (ctrl+o to expand)
+
+  Fixed add in calc.py:1-2 to return a + b instead of a - b.
+
+  Verified with python3 -c "from calc import add; assert add(2, 3) == 5;
+  print(add(2, 3))" — exited with code 0 and printed 5.
+
+────────────────────────────────────────────────────────────────────────────────
+> /model
+────────────────────────────────────────────────────────────────────────────────
+> /model  Set a model, or run a single prompt on another model
+
+  ↑/↓ Navigate · enter Select · tab Complete
+esc to cancel                                               Gemini 4 Neon · high
+"""#)
+
+    static let queued = lines(#"""
+     claude-sonnet-5-5-low, claude-sonnet-5-5-medium, claude-sonnet-5-5-high)
+
+> /model
+  ⎿  Model set to Claude Opus 5.5 (Medium)
+
+> /model
+  ⎿  Model set to Orchestrator (Neon)
+
+> /model
+  ⎿  Model set to Gemini 4 Hydrogen (Medium)
+
+> /model
+  ⎿  Model set to Gemini 4 Neon (High)
+
+────────────────────────────────────────────────────────────
+> List every file in this repo with its line count, using one shell command,
+  then explain each file in two sentences.
+⣻  Loading...
+└ Tip: Use /btw to ask a question without breaking context.
+▸ Also mention the git log. (alt+m to send immediately)
+────────────────────────────────────────────────────────────────────────────────
+>
+────────────────────────────────────────────────────────────────────────────────
+  Press up to edit queued messages                          Gemini 4 Neon · high
+"""#)
+
+    static let acceptEdits = lines(#"""
+warning: unrecognized --mode value "default" (valid: accept-edits, auto, plan)
+
+      ▄▀▀▄        Antigravity CLI 1.5.27
+     ▀▀▀▀▀▀       me@example.com (Google AI Pro)
+    ▀▀▀▀▀▀▀▀      Gemini 4 Neon (High)
+   ▄▀▀    ▀▀▄     ~/app
+  ▄▀▀      ▀▀▄
+
+────────────────────────────────────────────────────────────────────────────────
+> Accept-edits mode: file edits auto-approved (shift+tab to cycle)
+────────────────────────────────────────────────────────────────────────────────
+? for shortcuts                              accept-edits · Gemini 4 Neon · high
+"""#)
+
+    static let orchestrator = lines(#"""
+> /effort
+  ⎿  Effort set to medium
+
+> /model
+  ⎿  Model set to Gemini 4 Carbon (Medium)
+
+> /model
+  ⎿  Model set to Gemini 4 Neon (High)
+
+> /model
+  ⎿  Invalid model "claude-opus-5.5" (available: gemini-4-neon-high,
+     gemini-4-neon-xhigh, gemini-4-neon-medium, gemini-4-neon-low,
+     gemini-4-carbon-medium, gemini-4-carbon-high, gemini-4-carbon-low,
+     gemini-4-hydrogen-high, gemini-4-hydrogen-xhigh, gemini-4-hydrogen-medium,
+     gemini-4-hydrogen-low, gemini-pro-orchestrator-neon,
+     gemini-pro-orchestrator, gemini-pro-orchestrator-argon,
+     claude-opus-5-5-low, claude-opus-5-5-medium, claude-opus-5-5-high,
+     claude-sonnet-5-5-low, claude-sonnet-5-5-medium, claude-sonnet-5-5-high)
+
+────────────────────────────────────────────────────────────────────────────────
+> /model Orchestrator (Neon)
+────────────────────────────────────────────────────────────────────────────────
+                                                            Gemini 4 Neon · high
+"""#)
+
+    @Test func idleInAutoMode() {
+        let screen = agent.read(screen: Self.idle)
+        #expect(!screen.working)
+        #expect(screen.prompt == nil)
+        #expect(screen.mode == .auto)
+        #expect(screen.model == "Gemini 4 Neon")
+        #expect(screen.effort == "High")
+        #expect(agent.state(status: nil, screen: screen) == .idle)
+    }
+
+    @Test func workingShowsTheStep() {
+        let screen = agent.read(screen: Self.working)
+        #expect(screen.working)
+        #expect(screen.status == "Reading file…")
+        #expect(screen.mode == .standard)
+        #expect(agent.state(status: nil, screen: screen) == .working)
+    }
+
+    @Test func editApproval() throws {
+        let prompt = try #require(agent.read(screen: Self.editApproval).prompt)
+        #expect(prompt.question == "Accept this file edit?")
+        #expect(prompt.options.map(\.label) == ["Yes, accept this change", "No, reject this change"])
+        #expect(prompt.options.map(\.key) == ["1", "2"])
+        #expect(prompt.selected == 0)
+        #expect(prompt.context.first == "Pending edit")
+        #expect(prompt.context.contains { $0.contains("return a + b") })
+        #expect(!prompt.context.contains { $0.contains("shift+tab") })
+        #expect(agent.keys(choosing: prompt.options[0], in: prompt) == ["1"])
+    }
+
+    @Test func commandApprovalJoinsWrappedLines() throws {
+        let prompt = try #require(agent.read(screen: Self.commandApproval).prompt)
+        #expect(prompt.question == "Run this command?")
+        #expect(prompt.options.count == 4)
+        #expect(prompt.options[1].label == #"Yes, and always allow in this conversation for commands that start with 'python3 -c "from calc import add; assert add(2, 3) == 5; print(add(2, 3))"'"#)
+        #expect(prompt.options[2].label.hasSuffix("(Persist to settings.json)"))
+        #expect(prompt.options[3].label == "No, cancel")
+        #expect(prompt.context == ["Command", #"python3 -c "from calc import add; assert add(2, 3) == 5; print(add(2, 3))""#])
+    }
+
+    @Test func questionWithWriteIn() throws {
+        let screen = agent.read(screen: Self.question)
+        let prompt = try #require(screen.prompt)
+        #expect(prompt.question == "Which Python test runner do you prefer for this project?")
+        #expect(prompt.options.map(\.label) == ["(Recommended) pytest", "unittest (standard library)", "nose2", "Write-in..."])
+        #expect(prompt.options[3].isFreeText)
+        #expect(prompt.context.isEmpty)
+        #expect(agent.state(status: nil, screen: screen) == .needsYou)
+        #expect(screen.headline == "Waiting for the git log command to finish.")
+    }
+
+    @Test func trustCheckWithoutNumbers() throws {
+        let prompt = try #require(agent.read(screen: Self.trust).prompt)
+        #expect(prompt.question == "Do you trust the contents of this project?")
+        #expect(prompt.options.map(\.label) == ["Yes, I trust this folder", "No, exit"])
+        #expect(prompt.options.map(\.key) == ["", ""])
+        #expect(agent.keys(choosing: prompt.options[1], in: prompt) == ["Down", "Enter"])
+        #expect(agent.keys(choosing: prompt.options[0], in: prompt) == ["Enter"])
+    }
+
+    @Test func modelPicker() throws {
+        let prompt = try #require(agent.read(screen: Self.modelPicker).prompt)
+        #expect(prompt.question == "Switch Model")
+        #expect(prompt.options.map(\.label) == ["Gemini 4 Neon", "Gemini 4 Carbon", "Gemini 4 Hydrogen", "Orchestrator",
+                                                "Claude Opus 5.5", "Claude Sonnet 5.5"])
+        #expect(prompt.options[0].isCurrent)
+        #expect(agent.keys(choosing: prompt.options[2], in: prompt) == ["Down", "Down", "Enter"])
+    }
+
+    @Test func slashCommandListIsNoQuestion() {
+        #expect(agent.read(screen: Self.slashCommands).prompt == nil)
+    }
+
+    @Test func lastReplyIsTheHeadline() {
+        let screen = agent.read(screen: Self.slashCommands)
+        #expect(screen.headline == "Fixed add in calc.py:1-2 to return a + b instead of a - b.")
+    }
+
+    @Test func queuedMessageStaysOutOfTheContent() {
+        let content = agent.content(of: Self.queued)
+        #expect(!content.contains { $0.hasPrefix("▸ ") })
+        #expect(agent.read(screen: Self.queued).working)
+    }
+
+    @Test func acceptEditsMode() {
+        #expect(agent.read(screen: Self.acceptEdits).mode == .acceptEdits)
+    }
+
+    @Test func orchestratorShowsBothModels() {
+        let s = AntigravityScreen.settings(statusLine: "? for shortcuts                              Orchestrator · Gemini 4 Neon · high")
+        #expect(s.model == "Orchestrator · Gemini 4 Neon")
+        #expect(s.effort == "High")
+        #expect(s.mode == .standard)
+    }
+}

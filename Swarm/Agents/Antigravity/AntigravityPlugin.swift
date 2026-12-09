@@ -1,0 +1,274 @@
+import Foundation
+
+/// Google's Antigravity CLI (`agy`). It keeps no registry of runs, so they're found by process,
+/// and each folder's current conversation comes from ~/.gemini/antigravity-cli/cache/last_conversations.json.
+struct AntigravityPlugin: AgentPlugin {
+    let kind = AgentKind("antigravity")
+    let name = "Antigravity"
+    let shortName = "Antigravity"
+    let command = "agy"
+    /// agy has no flag to name a conversation, so the app types this once it is up.
+    let renameCommand: String? = "/rename"
+    let mark = AgentMark.symbol("atom")
+    var transcripts: (any TranscriptSource)? { AntigravityTranscripts() }
+
+    func matches(process: String) -> Bool { process == "agy" }
+
+    /// Each agy process in a pane, with its folder's conversation: the title Antigravity gave it and
+    /// whether it runs, from its summaries database when sqlite3 is there, and its last message
+    /// and the start of its last reply from the transcript's tail.
+    var scanScript: String? {
+        #"""
+        ag="$HOME/.gemini/antigravity-cli"
+        for pid in $(pgrep -x agy 2>/dev/null); do
+          tm=$(pane_of "$pid"); [ -n "$tm" ] || continue
+          cwd=$(cwd_of "$pid")
+          id=$(\#(AntigravityTranscripts.idScript))
+          st=""; title=""; last=""; reply=""
+          case $id in ''|*[!A-Za-z0-9-]*) id="" ;; esac
+          if [ -n "$id" ]; then
+            if command -v sqlite3 >/dev/null 2>&1 && [ -f "$ag/conversation_summaries.db" ]; then
+              # Read-only opens need agy's -wal and -shm files; without them nothing is unwritten, so immutable reads it.
+              q="select title, status from conversation_summaries where conversation_id = '$id'"
+              row=$(sqlite3 -readonly -json "$ag/conversation_summaries.db" "$q" 2>/dev/null) \
+                || row=$(sqlite3 -json "file:$ag/conversation_summaries.db?immutable=1" "$q" 2>/dev/null)
+              title=$(printf '%s' "$row" | grep -oE '"title":"([^"\\]|\\.)*"' | head -n 1 | sed 's/^"title"://' | base64 | tr -d '\n')
+              case $row in *STATUS_RUNNING*) st=busy ;; *STATUS_IDLE*) st=idle ;; esac
+            fi
+            tf="$ag/brain/$id/.system_generated/logs/transcript_full.jsonl"
+            if [ -f "$tf" ]; then
+              recent=$(tail -c 200000 "$tf")
+              last=$(printf '%s' "$recent" | grep -E '"type":"(USER_INPUT|PLANNER_RESPONSE)"' | tail -n 1 | grep -oE '"created_at":"[^"]+"' | head -n 1 | cut -d'"' -f4)
+              reply=$(printf '%s' "$recent" | grep '"type":"PLANNER_RESPONSE"' | grep '"content":"' | tail -n 1 | grep -oE '"content":"([^"\\]|\\.){0,250}' | head -n 1 | sed 's/^"content"://' | base64 | tr -d '\n')
+            fi
+          fi
+          printf '@A~|~antigravity~|~%s~|~%s~|~%s~|~%s~|~%s~|~~|~%s~|~%s~|~%s\n' "$pid" "$(ppid_of "$pid")" "$st" "$id" "$tm" "$title" "$last" "$reply"
+        done
+        """#
+    }
+
+    func read(screen lines: [String]) -> AgentScreen {
+        AntigravityScreen.read(lines)
+    }
+
+    /// What's above the input box or the open prompt, since the status line under them changes on its own.
+    func content(of lines: [String]) -> [String] {
+        AntigravityScreen.content(lines)
+    }
+
+    /// The resume hint Antigravity prints as it quits.
+    let boilerplate = ["agy --conversation", "to resume this conversation"]
+}
+
+/// Reading Antigravity's screen. Its input box is a `>` line between two rules, over a status line
+/// ending in "[mode · ]model · effort". While it works a braille spinner names the step
+/// ("⣻  Reading file..."); a question or approval replaces the input box with a menu over a
+/// "↑/↓ Navigate" hint.
+enum AntigravityScreen {
+    static func read(_ lines: [String]) -> AgentScreen {
+        var screen = AgentScreen()
+        let above = content(lines)
+        screen.prompt = prompt(in: lines)
+        let spinner = above.last { isSpinner($0) }
+        screen.working = spinner != nil
+        if let spinner {
+            screen.status = String(spinner.trimmingCharacters(in: .whitespaces).dropFirst())
+                .trimmingCharacters(in: .whitespaces)
+                .replacingOccurrences(of: "...", with: "…")
+        }
+        screen.headline = headline(above)
+        if let status = lines.last(where: { !$0.trimmingCharacters(in: .whitespaces).isEmpty }) {
+            let s = settings(statusLine: status)
+            screen.mode = s.mode
+            screen.model = s.model
+            screen.effort = s.effort
+        }
+        screen.signIn = signIn(in: lines)
+        return screen
+    }
+
+    /// A step's spinner: a braille character, then the step.
+    static func isSpinner(_ line: String) -> Bool {
+        guard let first = line.trimmingCharacters(in: .whitespaces).unicodeScalars.first else { return false }
+        return (0x2801...0x28FF).contains(first.value)
+    }
+
+    /// A rule across the screen from its left edge; the model picker's search field is underlined
+    /// with an indented one.
+    private static func isRule(_ line: String) -> Bool {
+        let t = line.trimmingCharacters(in: .whitespaces)
+        return line.hasPrefix("─") && t.count >= 10 && t.allSatisfy { $0 == "─" }
+    }
+
+    /// The input box: a `>` line between two rules, near the bottom.
+    private static func inputBox(_ lines: [String]) -> Int? {
+        let start = max(lines.count - 12, 0)
+        return lines.indices.dropFirst(start).last { i in
+            i > 0 && i + 1 < lines.count && isRule(lines[i - 1]) && isRule(lines[i + 1]) && lines[i].hasPrefix(">")
+        }
+    }
+
+    /// The screen above the input box, or above the open menu's title rule.
+    static func content(_ lines: [String]) -> [String] {
+        if let box = inputBox(lines) {
+            var above = Array(lines[..<(box - 1)])
+            // Queued messages and tips sit just above the box.
+            while let last = above.last, last.hasPrefix("▸ ") || last.hasPrefix("└ Tip") { above.removeLast() }
+            return above
+        }
+        if let hint = hintLine(lines), let rule = lines[..<hint].lastIndex(where: isRule), rule > 0 {
+            // The menu's title ("Command", "Pending edit") sits over its rule.
+            return Array(lines[..<(rule - 1)])
+        }
+        return lines
+    }
+
+    /// The first line of Antigravity's last message: the indented lines after its last step,
+    /// thought or your own message.
+    static func headline(_ lines: [String]) -> String? {
+        let markers = ["● ", "▸ ", "> ", "└ ", "⎿"]
+        let start = lines.lastIndex { l in
+            markers.contains { l.hasPrefix($0) } || l.trimmingCharacters(in: .whitespaces).hasPrefix("⎿") || isSpinner(l)
+        }
+        let after = start.map { lines[($0 + 1)...] } ?? lines[...]
+        return after.map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.hasPrefix("? ") }
+            .first { ScreenText.isProse($0) || (!$0.isEmpty && !ScreenText.isChrome($0) && !isRule($0)) }
+    }
+
+    /// The status line's right end: "auto · Gemini 4 Neon · high", the mode left out in the default
+    /// mode. The Orchestrator shows both its models: "Orchestrator · Gemini 4 Neon · high".
+    static func settings(statusLine: String) -> (mode: AgentMode?, model: String?, effort: String?) {
+        let parts = statusLine.components(separatedBy: "  ").map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+        guard let right = parts.last, right.contains(" · ") else { return (nil, nil, nil) }
+        var fields = right.components(separatedBy: " · ")
+        let modes: [String: AgentMode] = ["auto": .auto, "plan": .plan, "accept-edits": .acceptEdits]
+        var mode = AgentMode.standard
+        if let first = fields.first, let m = modes[first] {
+            mode = m
+            fields.removeFirst()
+        }
+        guard fields.count >= 2 else { return (nil, nil, nil) }
+        let effort = fields.removeLast()
+        return (mode, fields.joined(separator: " · "), effort.capitalized)
+    }
+
+    /// The hint under an open menu: "↑/↓ Navigate · enter Confirm", or the model picker's "Keyboard: ↑/↓ Navigate…".
+    private static func hintLine(_ lines: [String]) -> Int? {
+        let start = max(lines.count - 8, 0)
+        return lines.indices.dropFirst(start).last { lines[$0].contains("↑/↓ Navigate") }
+    }
+
+    /// An option's first line: "> 1. Yes", "  2. No" or, in a menu without numbers, "> Yes" and "  No".
+    private static func option(_ line: String) -> (cursor: Bool, number: Int?, label: String)? {
+        guard line.hasPrefix("> ") || line.hasPrefix("  ") else { return nil }
+        let cursor = line.hasPrefix(">")
+        let body = line.dropFirst(2)
+        guard let c = body.first, !c.isWhitespace else { return nil }
+        if let m = body.firstMatch(of: #/^(\d{1,2})\.\s+(.+)$/#) {
+            return (cursor, Int(m.output.1), String(m.output.2))
+        }
+        return (cursor, nil, String(body))
+    }
+
+    /// The open menu: its options, the cursor's, the question over them and what it asks about.
+    /// Numbered options wrap onto lines that start at the left edge, which join their option.
+    static func prompt(in lines: [String]) -> AgentPrompt? {
+        // The slash command list shows the same hint, with Tab to complete: not a question.
+        guard let hint = hintLine(lines), !lines[hint].contains("tab Complete") else { return nil }
+        let top = max(hint - 40, 0)
+        guard let cursor = lines[top..<hint].lastIndex(where: { $0.hasPrefix("> ") }),
+              let first = option(lines[cursor]) else { return nil }
+        let numbered = first.number != nil
+        // Downward from the cursor's option, then upward, each option with its wrapped lines.
+        var rows: [(number: Int?, label: String, cursor: Bool)] = [(first.number, first.label, true)]
+        var i = cursor + 1
+        while i < hint {
+            let line = lines[i]
+            if line.trimmingCharacters(in: .whitespaces).isEmpty { break }
+            if let o = option(line), numbered ? o.number == (rows.last?.number ?? 0) + 1 : o.number == nil {
+                rows.append((o.number, o.label, false))
+            } else if numbered, let c = line.first, !c.isWhitespace {
+                rows[rows.count - 1].label += " " + line.trimmingCharacters(in: .whitespaces)
+            } else {
+                break
+            }
+            i += 1
+        }
+        var start = cursor
+        var wrapped: [String] = []
+        var j = cursor - 1
+        while j >= top {
+            let line = lines[j]
+            if let o = option(line), numbered ? o.number == (rows.first?.number ?? 0) - 1 : (o.number == nil && wrapped.isEmpty) {
+                rows.insert((o.number, ([o.label] + wrapped).joined(separator: " "), false), at: 0)
+                wrapped = []
+                start = j
+            } else if numbered, let c = line.first, !c.isWhitespace, !line.hasSuffix("?") {
+                wrapped.insert(line.trimmingCharacters(in: .whitespaces), at: 0)
+            } else {
+                break
+            }
+            j -= 1
+        }
+        guard rows.count >= 2 else { return nil }
+        let options = rows.map { row -> AgentPrompt.Option in
+            var label = row.label
+            var current = false
+            if label.hasSuffix("(current)") {
+                label = String(label.dropLast("(current)".count)).trimmingCharacters(in: .whitespaces)
+                current = true
+            }
+            var o = AgentPrompt.Option(key: row.number.map(String.init) ?? "", label: label)
+            o.isCurrent = current
+            o.isFreeText = label.hasPrefix("Write-in")
+            return o
+        }
+        // Above the options, under the menu's rule: what it asks about, then the question. An
+        // approval's title ("Command", "Pending edit") sits over the rule; the model picker's
+        // ("Switch Model") under it, with no question.
+        let region = Array(lines[top..<start])
+        let ruleAt = region.lastIndex(where: isRule)
+        let raw = ruleAt.map { Array(region[($0 + 1)...]) } ?? region
+        let title = ruleAt.flatMap { $0 > 0 ? region[$0 - 1].trimmingCharacters(in: .whitespaces) : nil }
+        let trimmed = raw.map { $0.trimmingCharacters(in: .whitespaces) }
+        var prompt: AgentPrompt
+        if let q = trimmed.lastIndex(where: { $0.hasSuffix("?") }) {
+            // A question that wrapped: the lines before it, back to one that starts a sentence.
+            var question = trimmed[q]
+            var k = q - 1
+            while k >= 0, let c = question.first, c.isLowercase, !trimmed[k].isEmpty {
+                question = trimmed[k] + " " + question
+                k -= 1
+            }
+            question = question.replacingOccurrences(of: #"^Question \d+/\d+:\s*"#, with: "", options: .regularExpression)
+            prompt = AgentPrompt(question: question, options: options, selected: rows.firstIndex { $0.cursor })
+            let hints = ["shift+tab to", "requesting permission for"]
+            let details = raw.indices.filter { $0 <= k || $0 > q }
+                .map { raw[$0].replacingOccurrences(of: #"\s+$"#, with: "", options: .regularExpression) }
+                .filter { line in
+                    let t = line.trimmingCharacters(in: .whitespaces).lowercased()
+                    return !t.isEmpty && !hints.contains { t.hasPrefix($0) }
+                }
+            if !details.isEmpty, title != "Question" {
+                // A command wraps at the screen's edge: its lines are one command. A diff keeps its lines.
+                let shown = title == "Command"
+                    ? [details.map { $0.trimmingCharacters(in: .whitespaces) }.joined(separator: " ")] : details
+                prompt.context = [title ?? "Details"] + shown
+            }
+        } else {
+            guard let heading = trimmed.first(where: { !$0.isEmpty }) else { return nil }
+            prompt = AgentPrompt(question: heading, options: options, selected: rows.firstIndex { $0.cursor })
+        }
+        return prompt
+    }
+
+    /// Antigravity asks to sign in with a link to Google's sign-in page, and over SSH for the code it gives back.
+    private static func signIn(in lines: [String]) -> AgentSignIn? {
+        let recent = Array(lines.suffix(30))
+        guard recent.contains(where: { $0.contains("accounts.google.com") }) else { return nil }
+        let asks = recent.contains { $0.lowercased().contains("code") && $0.contains(":") }
+        return AgentSignIn(message: "Sign in to Antigravity", url: ScreenText.wrappedURL(in: recent), asksForCode: asks)
+    }
+}

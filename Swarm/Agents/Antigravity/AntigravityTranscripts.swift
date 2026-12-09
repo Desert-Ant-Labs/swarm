@@ -1,0 +1,430 @@
+import Foundation
+
+/// Follows an Antigravity conversation. Each folder's current conversation is in
+/// cache/last_conversations.json, and each conversation writes its steps to
+/// brain/<id>/.system_generated/logs/transcript_full.jsonl, one JSON object a line, never rewritten.
+struct AntigravityTranscripts: TranscriptSource {
+    static let home = "$HOME/.gemini/antigravity-cli"
+
+    /// Shell printing the conversation id last_conversations.json gives the folder in $cwd.
+    static let idScript =
+        #"grep -F "\"$cwd\":" "$HOME/.gemini/antigravity-cli/cache/last_conversations.json" 2>/dev/null | head -n 1 | sed 's/.*:[[:space:]]*"\([^"]*\)".*/\1/'"#
+
+    static func transcript(_ id: String) -> String {
+        "\(home)/brain/\(id)/.system_generated/logs/transcript_full.jsonl"
+    }
+
+    /// The folder's conversation. `/clear` starts a new one, which the folder's entry names once its
+    /// first message is in, and the reader locates again every few seconds.
+    func locateScript(session: TmuxSession) -> String {
+        """
+        cwd=\(shellQuoted(session.path))
+        id=$(\(Self.idScript))
+        case $id in ''|*[!A-Za-z0-9-]*) exit 0 ;; esac
+        f="\(Self.transcript("$id"))"
+        [ -f "$f" ] || exit 0
+        echo "$id"
+        echo
+        echo "$f"
+        """
+    }
+
+    func makeParser() -> any TranscriptParser { AntigravityTranscriptParser() }
+
+    /// Typed with Ctrl+J between lines, which Antigravity takes as a new line rather than sending.
+    var newlineKey: String? { "C-j" }
+    /// Shift-Tab steps through default, accept-edits, auto and plan.
+    var modeKey: String? { "BTab" }
+    func modelCommand(_ model: String) -> String? { "/model \(model)" }
+    func effortCommand(_ level: String) -> String? { "/effort \(level)" }
+
+    /// The models /model takes by their short names, which pick each one's default effort.
+    var models: [(name: String, title: String)] {
+        [("gemini-4-neon", "Gemini 4 Neon"), ("gemini-4-carbon", "Gemini 4 Carbon"),
+         ("gemini-4-hydrogen", "Gemini 4 Hydrogen"), ("gemini-pro-orchestrator-neon", "Orchestrator (Neon)"),
+         ("gemini-pro-orchestrator", "Orchestrator (Carbon)"), ("claude-opus-5-5", "Claude Opus 5.5"),
+         ("claude-sonnet-5-5", "Claude Sonnet 5.5")]
+    }
+    var effortLevels: [String] { ["low", "medium", "high", "xhigh"] }
+
+    /// Up takes queued messages back into the input box to edit.
+    func recallQueue(length: Int) -> (keys: [String], erase: Int)? { (["Up"], length) }
+
+    /// A message sent while a question waits is typed into its Write-in row, and arrives as the answer.
+    func message(inResult result: String, of call: ToolCall) -> String? {
+        call.category == .question ? AntigravityTranscriptParser.answers(in: result).first : nil
+    }
+
+    /// ask_question's result: one `A1: answer` line per question.
+    func answers(inResult result: String, to questions: [ToolCall.Question]) -> [ToolCall.Question] {
+        let found = AntigravityTranscriptParser.answers(in: result)
+        var questions = questions
+        for i in questions.indices where i < found.count { questions[i].answer = found[i] }
+        return questions
+    }
+
+    /// The plan's limits from `agy usage --json`, read at most once a minute per host since it asks
+    /// Google's servers, with the model and effort of the conversation's last reply.
+    func usage(conversation: String, on host: Host) async -> SessionUsage? {
+        guard conversation.range(of: "^[A-Za-z0-9-]+$", options: .regularExpression) != nil else { return nil }
+        let read = RemoteCommand(.script(Self.usageScript(conversation: conversation)), timeout: 20, retry: .idempotent, parse: Self.usage(from:))
+        return try? await ConnectionPool.shared.run(read, on: host)
+    }
+
+    static func usageScript(conversation: String) -> String {
+        """
+        c="$HOME/.cache/swarm/agy-usage.json"
+        m=$(stat -c %Y "$c" 2>/dev/null || stat -f %m "$c" 2>/dev/null || echo 0)
+        if [ $(( $(date +%s) - m )) -gt 60 ]; then
+          a=$(command -v agy || echo "$HOME/.local/bin/agy")
+          (umask 077; mkdir -p "$HOME/.cache/swarm"; "$a" usage --json > "$c.$$" 2>/dev/null </dev/null && mv -f "$c.$$" "$c" || rm -f "$c.$$")
+        fi
+        cat "$c" 2>/dev/null; echo; echo @@
+        tail -c 300000 "\(Self.transcript(conversation))" 2>/dev/null | grep '"type":"PLANNER_RESPONSE"' | tail -n 1
+        """
+    }
+
+    /// `agy usage --json`, then the last reply's line, split by an `@@` line. Each model group has a
+    /// 5-hour and a weekly window; the Gemini group is the usual one, the other is named.
+    static func usage(from out: String) -> SessionUsage? {
+        let parts = out.components(separatedBy: "\n@@\n")
+        func json(_ s: String?) -> [String: Any]? {
+            guard let s = s?.trimmingCharacters(in: .whitespacesAndNewlines), !s.isEmpty else { return nil }
+            return try? JSONSerialization.jsonObject(with: Data(s.utf8)) as? [String: Any]
+        }
+        var limits: [SessionUsage.Limit] = []
+        let groups = ((json(parts.first)?["command"] as? [String: Any])?["data"] as? [String: Any])?["groups"] as? [[String: Any]] ?? []
+        for (g, group) in groups.enumerated() {
+            for bucket in group["buckets"] as? [[String: Any]] ?? [] {
+                guard let remaining = (bucket["remaining_fraction"] as? NSNumber)?.doubleValue else { continue }
+                let window = bucket["window"] as? String ?? ""
+                let key = window == "5h" ? "five_hour" : window == "weekly" ? "seven_day" : window
+                let reset = (bucket["reset_time"] as? String).flatMap(HostScan.isoDate)
+                let percent = Int(((1 - remaining) * 100).rounded())
+                if g == 0 {
+                    limits.append(.init(key: key, percent: percent, resetsAt: reset))
+                } else {
+                    let name = (group["name"] as? String ?? "Other").replacingOccurrences(of: " models", with: "")
+                    let label = (key == "five_hour" ? "5-hour" : key == "seven_day" ? "Weekly" : window) + " · " + name
+                    limits.append(.init(key: key + "_" + String(g), percent: percent, resetsAt: reset, label: label))
+                }
+            }
+        }
+        let reply = json(parts.count > 1 ? parts[1] : nil)
+        let model = (reply?["model"] as? String).map(AntigravityTranscriptParser.model(slug:))
+        guard !limits.isEmpty || model != nil else { return nil }
+        return SessionUsage(model: model?.name, effort: model?.effort, contextPercent: nil, limits: limits, onAPIKey: false)
+    }
+
+    /// Who Antigravity is signed in as: its log records each sign-in.
+    func account(on host: Host) async -> AgentAccount? {
+        let script = #"grep -h "authenticated successfully as" "$HOME"/.gemini/antigravity-cli/log/cli-*.log 2>/dev/null | tail -n 1 | sed 's/.* as //'"#
+        let read = RemoteCommand(.line(script), timeout: 8, retry: .idempotent) { out -> AgentAccount? in
+            let email = out.trimmingCharacters(in: .whitespacesAndNewlines)
+            return email.contains("@") ? AgentAccount(email: email, plan: nil, organization: nil) : nil
+        }
+        return try? await ConnectionPool.shared.run(read, on: host)
+    }
+
+    /// Antigravity's own commands, then the skills in the project's and your .agents folders.
+    func commands(project: String, on host: Host) async -> [SlashCommand] {
+        let script = #"""
+        d() { sed -n 's/^description:[[:space:]]*//p' "$1" 2>/dev/null | head -n 1 | sed 's/^["'\'']//; s/["'\'']$//' | cut -c1-140; }
+        for f in \#(shellQuoted(project))/.agents/skills/*/SKILL.md "$HOME"/.gemini/antigravity-cli/skills/*/SKILL.md; do
+          [ -f "$f" ] || continue
+          printf '%s\t%s\n' "$(basename "$(dirname "$f")")" "$(d "$f")"
+        done
+        true
+        """#
+        let read = RemoteCommand(.script(script), timeout: 10, retry: .idempotent, parse: SlashCommand.parse)
+        let found = (try? await ConnectionPool.shared.run(read, on: host)) ?? []
+        let names = Set(found.map(\.name))
+        return Self.builtIns.filter { !names.contains($0.name) } + found
+    }
+
+    static let builtIns: [SlashCommand] = [
+        ("add-dir", "Add a working directory"),
+        ("agents", "Manage subagents"),
+        ("btw", "Ask a side question without breaking context"),
+        ("clear", "Start a new conversation"),
+        ("compact", "Summarize the conversation to free up context"),
+        ("config", "Open settings"),
+        ("context", "Show what's using the context window"),
+        ("credits", "Show your AI credit balance"),
+        ("diff", "Show the changes made"),
+        ("effort", "Set the reasoning effort"),
+        ("exit", "Quit Antigravity"),
+        ("fork", "Copy this conversation into a new one"),
+        ("goal", "Set a goal to work toward"),
+        ("help", "List commands"),
+        ("hooks", "Show active hooks"),
+        ("logout", "Sign out of your Google account"),
+        ("mcp", "Manage MCP servers"),
+        ("model", "Pick the model"),
+        ("permissions", "Manage tool permissions"),
+        ("plan", "Research and plan before changing anything"),
+        ("plugin", "Manage plugins"),
+        ("rename", "Rename this conversation"),
+        ("resume", "Resume an earlier conversation"),
+        ("rewind", "Go back to an earlier point"),
+        ("skills", "List skills"),
+        ("tasks", "Show background tasks"),
+        ("usage", "Show plan usage"),
+    ].map { SlashCommand(name: $0.0, detail: $0.1) }
+}
+
+/// Parses Antigravity's transcript. Your message is a USER_INPUT step, wrapped in <USER_REQUEST>.
+/// A PLANNER_RESPONSE step is a reply: its text, thinking, the model and the tool calls it makes.
+/// Each call's result follows as its own step, in the order of the calls, without naming the call,
+/// so the parser pairs them in turn. A command run in the background starts as a RUNNING result and
+/// ends in a SYSTEM_MESSAGE from its task.
+final class AntigravityTranscriptParser: TranscriptParser {
+    /// The calls made and not yet answered, oldest first.
+    private var waiting: [(id: String, call: ToolCall)] = []
+    /// The subagents started, by conversation id, with the role each was given.
+    private var subagents: [String: String] = [:]
+
+    func ingest(_ line: Data, into c: TranscriptBuilder) {
+        guard let d = try? JSONSerialization.jsonObject(with: line) as? [String: Any] else { return }
+        c.lineDate((d["created_at"] as? String).flatMap(HostScan.isoDate))
+        let step = (d["step_index"] as? NSNumber)?.intValue ?? 0
+        let id = "s\(step)"
+        let content = d["content"] as? String ?? ""
+        switch d["type"] as? String {
+        case "USER_INPUT":
+            if let change = Self.modelChange(in: content) { c.settings(model: change.name, effort: change.effort, permissions: nil) }
+            let text = Self.request(in: content)
+            guard !text.isEmpty else { return }
+            waiting = []
+            c.user(text, images: [], id: id)
+        case "PLANNER_RESPONSE":
+            if let slug = d["model"] as? String {
+                let m = Self.model(slug: slug)
+                c.settings(model: m.name, effort: m.effort, permissions: nil)
+            }
+            let text = content.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !text.isEmpty { c.assistant(Self.plainLinks(text), id: id) }
+            for (i, raw) in (d["tool_calls"] as? [[String: Any]] ?? []).enumerated() {
+                let name = raw["name"] as? String ?? "tool"
+                let args = raw["args"] as? [String: Any] ?? [:]
+                let callID = "\(id)-\(i)"
+                if name == "update_steps", let plan = Self.plan(args) {
+                    c.plan(plan)
+                    waiting.append((callID, ToolCall(id: callID, name: name, category: .plan, summary: "", detail: "")))
+                    continue
+                }
+                let call = Self.call(name: name, args: args, id: callID)
+                waiting.append((callID, call))
+                c.tool(call, id: callID)
+            }
+        case "GENERIC" where d["source"] as? String != "SYSTEM":
+            guard !waiting.isEmpty else { return }
+            let (callID, call) = waiting.removeFirst()
+            guard call.category != .plan else { return }
+            let error = d["error"] as? String
+            let status = d["status"] as? String
+            if call.category == .agent, let agent = content.firstMatch(of: #/"conversationId":\s*"([0-9a-f-]{36})"/#) {
+                let agentID = String(agent.output.1)
+                subagents[agentID] = call.summary
+                c.backgroundTask(agentID, .init(kind: .agent, title: call.summary, status: .running,
+                                                at: (d["created_at"] as? String).flatMap(HostScan.isoDate)))
+                c.toolResult(of: callID, text: "Started", isError: false)
+                return
+            }
+            if status == "RUNNING", let task = Self.backgroundTask(in: content) {
+                c.backgroundTask(task, .init(kind: .shell, title: call.summary, status: .running,
+                                             outputFile: Self.taskLog(in: content), at: (d["created_at"] as? String).flatMap(HostScan.isoDate)))
+                c.toolResult(of: callID, text: "Running in the background", isError: false)
+                return
+            }
+            let body = Self.result(content)
+            if status == "ERROR" {
+                c.toolResult(of: callID, text: Self.firstParagraph(error ?? body), isError: true)
+            } else {
+                c.toolResult(of: callID, text: body, isError: false)
+            }
+        case "SYSTEM_MESSAGE":
+            let at = (d["created_at"] as? String).flatMap(HostScan.isoDate)
+            // A background task's news: "Task id "…" finished with result: …".
+            if let m = content.firstMatch(of: #/sender=(\S+/task-\d+)/#) {
+                let finished = content.contains("finished with result")
+                let failed = content.firstMatch(of: #/exited with code (\d+)/#).map { $0.output.1 != "0" } ?? false
+                c.backgroundTask(String(m.output.1), .init(status: finished ? (failed ? .failed : .completed) : nil, at: at))
+                return
+            }
+            // A subagent's message: its report, or a question when it needs guidance.
+            guard let m = content.firstMatch(of: #/sender=([0-9a-f-]{36}) /#) else { return }
+            let sender = String(m.output.1)
+            guard let role = subagents[sender] else { return }
+            if let text = Self.message(in: content), !text.isEmpty { c.report(text, from: role, id: id) }
+            c.backgroundTask(sender, .init(status: .completed, at: at))
+        default:
+            break
+        }
+    }
+
+    /// Your words: what <USER_REQUEST> holds, or the whole message without Antigravity's metadata.
+    static func request(in content: String) -> String {
+        if let r = content.range(of: "<USER_REQUEST>"), let e = content.range(of: "</USER_REQUEST>", range: r.upperBound..<content.endIndex) {
+            return String(content[r.upperBound..<e.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        return content.replacingOccurrences(of: #"<([A-Z_]+)>[\s\S]*?</\1>"#, with: "", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// "The user changed setting `Model Selection` from … to Gemini 4 Neon (High)."
+    static func modelChange(in content: String) -> (name: String, effort: String?)? {
+        guard let m = content.firstMatch(of: #/`Model Selection` from .*? to (.+?)\. /#) else { return nil }
+        return display(String(m.output.1))
+    }
+
+    /// "Gemini 4 Neon (High)" as the model and its effort.
+    static func display(_ s: String) -> (name: String, effort: String?) {
+        guard let m = s.firstMatch(of: #/^(.*\S)\s*\(([^)]+)\)$/#) else { return (s, nil) }
+        let inner = String(m.output.2)
+        let efforts = ["low", "medium", "high", "xhigh", "max"]
+        return efforts.contains(inner.lowercased()) ? (String(m.output.1), inner.capitalized) : (s, nil)
+    }
+
+    /// A model's id ("gemini-4-neon-high") as its name and effort ("Gemini 4 Neon", "High").
+    static func model(slug: String) -> (name: String, effort: String?) {
+        var words = slug.split(separator: "-").map(String.init)
+        var effort: String?
+        if let last = words.last, ["low", "medium", "high", "xhigh", "max"].contains(last) {
+            effort = last == "xhigh" ? "XHigh" : last.capitalized
+            words.removeLast()
+        }
+        let joined = words.joined(separator: "-")
+        let known = ["gemini-pro-orchestrator-neon": "Orchestrator (Neon)", "gemini-pro-orchestrator": "Orchestrator (Carbon)",
+                     "gemini-pro-orchestrator-argon": "Orchestrator (Argon)"]
+        if let name = known[joined] { return (name, effort) }
+        // claude-opus-5-5 → Claude Opus 5.5; gemini-4-neon → Gemini 4 Neon.
+        var name = words.map { $0.prefix(1).uppercased() + $0.dropFirst() }.joined(separator: " ")
+        name = name.replacingOccurrences(of: #"(\d) (\d)$"#, with: "$1.$2", options: .regularExpression)
+        return (name, effort)
+    }
+
+    /// Links to files in the reply, `[calc.py](file:///…/calc.py#L1-L2)`, as the file's path, which the
+    /// chat opens in Files.
+    static func plainLinks(_ text: String) -> String {
+        text.replacingOccurrences(of: #"\[([^\]]+)\]\(file://(/[^)#\s]+)(#[^)]*)?\)"#, with: "`$2`", options: .regularExpression)
+    }
+
+    /// A step's output without the "Created At / Completed At / Duration" lines it starts with.
+    static func result(_ content: String) -> String {
+        var lines = content.components(separatedBy: "\n")
+        while let first = lines.first, first.hasPrefix("Created At:") || first.hasPrefix("Completed At:") || first.hasPrefix("Duration:") {
+            lines.removeFirst()
+        }
+        return lines.joined(separator: "\n").replacingOccurrences(of: "\r", with: "").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private static func firstParagraph(_ s: String) -> String {
+        s.components(separatedBy: "\nDo not attempt").first?.trimmingCharacters(in: .whitespacesAndNewlines) ?? s
+    }
+
+    /// The text a <SYSTEM_MESSAGE> carries after its `content=`.
+    static func message(in content: String) -> String? {
+        guard let r = content.range(of: " content=") else { return nil }
+        let rest = content[r.upperBound...]
+        let end = rest.range(of: "</SYSTEM_MESSAGE>")?.lowerBound ?? rest.endIndex
+        return String(rest[..<end]).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// "Tool is running as a background task with task id: <conversation>/task-6".
+    static func backgroundTask(in content: String) -> String? {
+        content.firstMatch(of: #/task id: (\S+/task-\d+)/#).map { String($0.output.1) }
+    }
+
+    private static func taskLog(in content: String) -> String? {
+        content.firstMatch(of: #/file://(/\S+\.log)/#).map { String($0.output.1) }
+    }
+
+    /// ask_question's answers, `A1: …` one a line, in the questions' order.
+    static func answers(in result: String) -> [String] {
+        result.components(separatedBy: "\n").compactMap { line in
+            line.firstMatch(of: #/^A\d+:\s*(.*)$/#).map { String($0.output.1).trimmingCharacters(in: .whitespaces) }
+        }
+    }
+
+    /// update_steps' list, as the plan strip shows it.
+    private static func plan(_ args: [String: Any]) -> [Todo]? {
+        guard let steps = args["steps"] as? [[String: Any]] else { return nil }
+        return steps.enumerated().compactMap { i, step in
+            guard let title = step["title"] as? String else { return nil }
+            let status: Todo.Status = switch step["status"] as? String {
+            case "done", "completed": .completed
+            case "in_progress": .inProgress
+            default: .pending
+            }
+            return Todo(id: i, content: title, active: nil, status: status)
+        }
+    }
+
+    private static func cut(_ s: String) -> String { String(s.prefix(12_000)) }
+
+    static func call(name: String, args: [String: Any], id: String) -> ToolCall {
+        func str(_ k: String) -> String? { args[k] as? String }
+        let path = str("Path") ?? str("AbsolutePath") ?? str("TargetFile") ?? str("DirectoryPath") ?? str("SearchPath")
+        let file = path.map { ($0 as NSString).lastPathComponent } ?? ""
+        let summary = str("toolSummary")
+        switch name {
+        case "run_command":
+            let cmd = str("CommandLine") ?? ""
+            let first = cmd.split(separator: "\n").first.map(String.init) ?? cmd
+            return ToolCall(id: id, name: name, category: .command, summary: first, detail: String(cmd.prefix(4000)))
+        case "read_file", "view_file", "view_file_outline", "view_code_item":
+            return ToolCall(id: id, name: name, category: .read, summary: "Read \(file)", detail: path ?? "")
+        case "list_dir", "list_directory":
+            return ToolCall(id: id, name: name, category: .read, summary: "List \(file.isEmpty ? "folder" : file)", detail: path ?? "")
+        case "edit_file", "replace_file_content", "multi_replace_file_content":
+            var edits: [ToolCall.Change] = []
+            if let old = str("Target"), let new = str("Replacement") { edits.append(.init(old: cut(old), new: cut(new))) }
+            for chunk in (args["ReplacementChunks"] as? [[String: Any]] ?? args["Edits"] as? [[String: Any]] ?? []).prefix(20) {
+                if let old = chunk["Target"] as? String ?? chunk["TargetContent"] as? String,
+                   let new = chunk["Replacement"] as? String ?? chunk["ReplacementContent"] as? String {
+                    edits.append(.init(old: cut(old), new: cut(new)))
+                }
+            }
+            return ToolCall(id: id, name: name, category: .edit, summary: "Edit \(file)", detail: path ?? "", edits: edits)
+        case "write_file", "write_to_file":
+            let content = str("Content") ?? str("CodeContent") ?? ""
+            return ToolCall(id: id, name: name, category: .edit, summary: "Write \(file)", detail: path ?? "",
+                            edits: [.init(old: "", new: cut(content))])
+        case "grep_search", "search_code", "find_by_name", "find_files", "codebase_search", "glob":
+            let query = str("Query") ?? str("Pattern") ?? str("query") ?? str("pattern") ?? ""
+            return ToolCall(id: id, name: name, category: .search, summary: query.isEmpty ? (summary ?? "Search") : "Search \(query)",
+                            detail: path ?? query)
+        case "search_web":
+            let query = str("query") ?? str("Query") ?? ""
+            return ToolCall(id: id, name: name, category: .web, summary: "Search the web for \(query)", detail: str("domain") ?? "")
+        case "read_url_content", "read_url", "fetch_url":
+            let url = str("Url") ?? str("url") ?? str("URL") ?? ""
+            return ToolCall(id: id, name: name, category: .web, summary: "Read \(url)", detail: url)
+        case "ask_question":
+            var call = ToolCall(id: id, name: name, category: .question, summary: "Ask you", detail: "")
+            call.questions = (args["questions"] as? [[String: Any]] ?? []).compactMap { q in
+                guard let text = q["question"] as? String else { return nil }
+                return .init(header: "", text: text)
+            }
+            return call
+        case "invoke_subagent":
+            let role = str("Role") ?? str("TypeName").map { $0.capitalized } ?? "Subagent"
+            var call = ToolCall(id: id, name: name, category: .agent, summary: role, detail: String((str("Prompt") ?? "").prefix(4000)))
+            call.detailIsProse = true
+            return call
+        case "manage_task":
+            let action = str("Action") ?? "check"
+            return ToolCall(id: id, name: name, category: .other, summary: "\(action.capitalized) a background task", detail: str("TaskId") ?? "")
+        default:
+            let isAgent = name.contains("subagent") || name.contains("agent")
+            let detail = (try? JSONSerialization.data(withJSONObject: args, options: [.sortedKeys, .prettyPrinted]))
+                .map { String(decoding: $0, as: UTF8.self) } ?? ""
+            var call = ToolCall(id: id, name: name, category: isAgent ? .agent : ToolCall.asksYou(name) ? .question : .other,
+                                summary: summary ?? name.replacingOccurrences(of: "_", with: " ").capitalized,
+                                detail: String(detail.prefix(4000)))
+            call.resultIsProse = isAgent
+            return call
+        }
+    }
+}
