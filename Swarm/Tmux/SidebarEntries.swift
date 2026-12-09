@@ -75,3 +75,17 @@ extension SidebarEntries {
         return out.filter { shell in !(shell.place?.after.map(run.contains) ?? false) }
     }
 }
+
+extension SidebarEntries {
+    /// A row as the list draws it, keyed by the row and its slice of a group card.
+    struct Drawn: Identifiable {
+        let entry: SidebarEntry
+        let card: GroupCardSlice.Piece?
+        var id: String { "\(entry.id)#\(card.map { "\($0)" } ?? "")" }
+    }
+
+    /// The entries keyed by their card slice too, so a row whose slice changes gets a new cell:
+    /// the list keeps a moved cell's background, so a row dragged into a group kept the
+    /// background it had outside it.
+    var rows: [Drawn] { entries.map { Drawn(entry: $0, card: cards[$0.id]) } }
+}

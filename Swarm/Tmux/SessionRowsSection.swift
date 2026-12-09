@@ -22,13 +22,13 @@ struct SessionRowsSection: View {
             let items = sidebar.items
             let collapsed = model.sessions.collapsedGroups
             let list = SidebarEntries(items: items, shells: model.shells, collapsed: collapsed)
-            ForEach(list.entries) { entry in
-                switch entry {
+            ForEach(list.rows) { drawn in
+                switch drawn.entry {
                 case .shell(let shell):
-                    shellRow(shell, card: list.cards[shell.id])
+                    shellRow(shell, card: drawn.card)
                 case .item(.session(let s, _)):
                     if let row = sidebar.rows[s.id] {
-                        sessionRow(row, card: list.cards[s.id], shortcut: sidebar.shortcuts[s.id])
+                        sessionRow(row, card: drawn.card, shortcut: sidebar.shortcuts[s.id])
                     }
                 case .item(.group(let name, let members)):
                     SessionGroupRow(name: name, members: members, collapsed: collapsed.contains(name), minHeight: minRowHeight,
