@@ -4,9 +4,9 @@ import Foundation
 enum Agents {
     static let all: [any AgentPlugin] = [
         ClaudePlugin(),
+        AntigravityPlugin(),
         CodexPlugin(),
         PiPlugin(),
-        AntigravityPlugin(),
         TerminalAgent(kind: AgentKind("aider"), name: "Aider", command: "aider", symbol: "wand.and.stars"),
     ]
 
