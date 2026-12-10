@@ -352,16 +352,40 @@ enum HostScan {
         func string(_ json: String) -> String? {
             try? JSONSerialization.jsonObject(with: Data(json.utf8), options: .fragmentsAllowed) as? String
         }
-        guard let text = string(body) ?? string(body + "\""),
-              let line = text.split(whereSeparator: \.isNewline).map({ $0.trimmingCharacters(in: .whitespaces) }).first(where: { !$0.isEmpty })
-        else { return nil }
-        let plain = line
-            .replacingOccurrences(of: #"^(#+|[-*]|\d+\.)\s+"#, with: "", options: .regularExpression)
-            .replacingOccurrences(of: "**", with: "")
-            .replacingOccurrences(of: "`", with: "")
-            .trimmingCharacters(in: .whitespaces)
+        guard let text = string(body) ?? string(body + "\"") else { return nil }
+        let line = text.split(whereSeparator: \.isNewline)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .first { l in
+                !l.isEmpty
+                    && !l.hasPrefix("```")
+                    && !l.allSatisfy { "-_*─━=".contains($0) }
+            }
+        guard let line else { return nil }
+        let plain = Self.cleanPreview(line)
         return plain.isEmpty ? nil : plain
     }
+
+    /// Strips Markdown syntax (links including truncated tails, emphasis, headings, quotes, code ticks)
+    /// so sidebar previews read as plain prose.
+    static func cleanPreview(_ line: String) -> String {
+        var s = line
+        s = previewPrefix.replacing(in: s)
+        s = previewLink.replacing(in: s, with: "$1")
+        s = previewCutLink.replacing(in: s, with: "$1")
+        s = previewCutBracket.replacing(in: s, with: "$1")
+        s = s.replacingOccurrences(of: "**", with: "")
+            .replacingOccurrences(of: "__", with: "")
+            .replacingOccurrences(of: "~~", with: "")
+            .replacingOccurrences(of: "`", with: "")
+        s = previewSpaces.replacing(in: s, with: " ")
+        return s.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private static let previewPrefix = NSRegularExpression.fixed(#"^(?:>+\s*|#+\s+|[-*•]\s+|\d+\.\s+)+"#)
+    private static let previewLink = NSRegularExpression.fixed(#"!?\[([^\]]+)\]\([^)]+\)"#)
+    private static let previewCutLink = NSRegularExpression.fixed(#"!?\[([^\]]+)\]\([^)]*$"#)
+    private static let previewCutBracket = NSRegularExpression.fixed(#"!?\[([^\]]+)$"#)
+    private static let previewSpaces = NSRegularExpression.fixed(#"\s{2,}"#)
 
     /// A hash of the screen content the agent's plugin selects, or of the whole tail.
     /// FNV-1a, so it matches across devices and launches, unlike Swift's `Hasher`.

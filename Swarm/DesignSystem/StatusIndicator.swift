@@ -73,6 +73,8 @@ struct StatusBadge: View {
                 StatusIndicator(state: state, size: 12, running: running)
                 Text(label)
                     .lineLimit(1)
+                    .contentTransition(.opacity)
+                    .animation(running ? Motion.quick : nil, value: label)
             }
             .font(.footnote.weight(.medium))
             .foregroundStyle(state == .needsYou ? Theme.attention : .secondary)

@@ -121,6 +121,11 @@ struct HostScanTests {
         #expect(HostScan.decodeReply(Self.b64(###""## Heading \u00"###)) == "Heading")
         #expect(HostScan.decodeReply(Self.b64(#""- `code` item""#)) == "code item")
         #expect(HostScan.decodeReply(Self.b64(#""\n\n  ""#)) == nil)
+        // Markdown links (including truncated tails) and code fences clean up for sidebar previews.
+        #expect(HostScan.decodeReply(Self.b64(#""Rebuilt View 01 in [index.html](file:///Users/me/app/index.html) ([app.css](file:///Users/me/app/app.css), [data.j""#))
+                == "Rebuilt View 01 in index.html (app.css, data.j")
+        #expect(HostScan.decodeReply(Self.b64(#""Updated [README.md](file:///Users/me/app/RE""#)) == "Updated README.md")
+        #expect(HostScan.decodeReply(Self.b64(#""```swift\nlet x = 1""#)) == "let x = 1")
     }
 
     @Test func screenHashIsStable() {

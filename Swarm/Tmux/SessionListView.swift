@@ -28,6 +28,7 @@ struct SessionListView: View {
                 hiddenToggle(sidebar.hiddenCount)
             }
             .overlay(alignment: .bottom) { attentionPill(waiting, proxy: proxy) }
+            .animation(animateRows ? .smooth(duration: 0.28) : nil, value: sidebar.animationKey)
             .animation(Motion.quick, value: waiting.isEmpty)
         #if DEBUG && targetEnvironment(simulator)
             .task {
