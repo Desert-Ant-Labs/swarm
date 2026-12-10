@@ -37,6 +37,16 @@ enum ClaudeScreen {
         return AgentSignIn(message: message, command: "/login")
     }
 
+    /// A trailing terminal-only warning or API/limit error on an ⎿ or ⚠ line above the input box.
+    static func notice(in above: [String]) -> String? {
+        if let warning = ScreenText.trailingNotice(in: above, prefixes: ["⚠️ ", "⚠ "]) { return warning }
+        guard let line = ScreenText.trailingNotice(in: above, prefixes: ["⎿"]) else { return nil }
+        let lower = line.lowercased()
+        let errors = ["api error", "you've hit your limit", "you're out of", "credit balance",
+                      "rate limit", "usage limit", "quota", "overloaded", "error:"]
+        return errors.contains(where: lower.hasPrefix) ? line : nil
+    }
+
     /// A permission prompt or multiple-choice question. Not a menu when the input box
     /// shows below the choices (it hides while a menu is up), or without a cursor or "?".
     static func prompt(in screen: [String]) -> AgentPrompt? {

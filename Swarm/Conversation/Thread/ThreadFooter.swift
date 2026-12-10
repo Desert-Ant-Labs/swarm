@@ -27,6 +27,11 @@ struct ThreadFooter: View {
                        back: { Task { await conversation.press("Left") } },
                        answer: { option, text in Task { await conversation.answer(text, in: option) } })
                 .transition(ConversationView.arrival)
+        } else if let notice = conversation.notice {
+            NoticeCard(notice: notice) {
+                withAnimation(Motion.gentle) { model.chosenModes[conversation.session.id] = .terminal }
+            }
+            .transition(ConversationView.arrival)
         } else {
             WaitingSlot(conversation: conversation)
         }

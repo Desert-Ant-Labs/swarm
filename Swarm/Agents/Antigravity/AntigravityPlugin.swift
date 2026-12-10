@@ -115,6 +115,9 @@ enum AntigravityScreen {
             }
         }
         screen.signIn = signIn(in: lines)
+        if !screen.working && screen.prompt == nil && screen.signIn == nil {
+            screen.notice = notice(in: above)
+        }
         return screen
     }
 
@@ -312,6 +315,12 @@ enum AntigravityScreen {
             prompt = AgentPrompt(question: heading, options: options, selected: rows.firstIndex { $0.cursor })
         }
         return prompt
+    }
+
+    /// A trailing warning or error printed only to the terminal (such as quota reached),
+    /// with its trailing Error ID dropped.
+    static func notice(in lines: [String]) -> String? {
+        ScreenText.trailingNotice(in: lines, prefixes: ["⚠️ ", "⚠ ", "✗ "], dropping: ["error id:"])
     }
 
     /// Antigravity asks to sign in with a link to Google's sign-in page, and over SSH for the code it gives back.

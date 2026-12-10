@@ -95,6 +95,9 @@ struct ClaudePlugin: AgentPlugin {
         screen.working = cleaned.contains { $0.contains("esc to interrupt") }
         screen.prompt = ClaudeScreen.prompt(in: lines)
         screen.signIn = ClaudeScreen.signIn(in: lines)
+        if !screen.working && screen.prompt == nil && screen.signIn == nil {
+            screen.notice = ClaudeScreen.notice(in: content(of: lines))
+        }
         screen.activeAgents = ClaudeScreen.activeAgents(in: cleaned)
         screen.backgroundCount = ClaudeScreen.backgroundCount(in: cleaned)
         screen.footer = ClaudeScreen.footer(in: cleaned, backgroundCount: screen.backgroundCount)

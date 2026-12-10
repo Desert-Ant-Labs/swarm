@@ -9,6 +9,8 @@ struct AgentScreen: Hashable, Codable, Sendable {
     var status: String?
     var prompt: AgentPrompt?
     var signIn: AgentSignIn?
+    /// A warning or error printed only to the agent's terminal, such as a quota or rate limit.
+    var notice: String?
     /// Subagents running now, as the agent's footer lists them ("Reading the runtime · 4m 25s").
     var activeAgents: [String] = []
     /// How many tasks run in the background, by the agent's own count.
@@ -247,6 +249,36 @@ enum ScreenText {
             last = row
         }
         return URL(string: text)
+    }
+
+    /// The last non-empty block of `lines` when it starts with one of `prefixes`: prefix removed,
+    /// wrapped lines joined, and anything from a `dropping` marker (such as "Error ID:") onward omitted.
+    static func trailingNotice(in lines: [String], prefixes: [String], dropping: [String] = []) -> String? {
+        func isRule(_ s: String) -> Bool {
+            !s.isEmpty && s.unicodeScalars.allSatisfy { "─━═╌┄-".unicodeScalars.contains($0) }
+        }
+        let turnMarkers = ["● ", "○ ", "▸ ", "> ", "❯", "⏺ ", "└ ", "• "]
+        let trimmed = lines.map { $0.trimmingCharacters(in: .whitespaces) }
+        guard var i = trimmed.lastIndex(where: { !$0.isEmpty && !isRule($0) }) else { return nil }
+        var block: [String] = []
+        while i >= 0 {
+            let line = trimmed[i]
+            if line.isEmpty || isRule(line) { break }
+            if let prefix = prefixes.first(where: { line.hasPrefix($0) }) {
+                let first = String(line.dropFirst(prefix.count)).trimmingCharacters(in: .whitespaces)
+                if !first.isEmpty { block.insert(first, at: 0) }
+                if !dropping.isEmpty,
+                   let dropAt = block.firstIndex(where: { l in dropping.contains { l.lowercased().hasPrefix($0) } }) {
+                    block.removeSubrange(dropAt...)
+                }
+                let text = block.joined(separator: " ").trimmingCharacters(in: .whitespaces)
+                return text.isEmpty ? nil : text
+            }
+            if turnMarkers.contains(where: { line.hasPrefix($0) }) { return nil }
+            block.insert(line, at: 0)
+            i -= 1
+        }
+        return nil
     }
 
     /// The text without styling codes or link markers (OSC 8, which wraps a link's label).

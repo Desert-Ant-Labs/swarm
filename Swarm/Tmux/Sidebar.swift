@@ -48,7 +48,7 @@ extension TmuxSession {
         s.tail = []
         s.screenDigest = nil
         s.activity = created
-        s.screen = AgentScreen(working: screen.working, headline: screen.headline, prompt: screen.prompt, signIn: screen.signIn)
+        s.screen = AgentScreen(working: screen.working, headline: screen.headline, prompt: screen.prompt, signIn: screen.signIn, notice: screen.notice)
         return s
     }
 }

@@ -50,6 +50,7 @@ final class Conversation: ScreenShowing {
     private(set) var status: String?
     private(set) var prompt: AgentPrompt?
     private(set) var signIn: AgentSignIn?
+    private(set) var notice: String?
     private(set) var suggestion: String?
     private(set) var screenTail: [String] = []
     private(set) var activeAgents: [String] = []
@@ -269,7 +270,8 @@ final class Conversation: ScreenShowing {
     private var screenReader: ScreenReader { ScreenReader(host: host, tmux: TmuxCommand(session, pane: pane), agent: agent) }
 
     var screen: ScreenState {
-        ScreenState(working: working, status: status, prompt: prompt, signIn: signIn, suggestion: suggestion, tail: screenTail,
+        ScreenState(working: working, status: status, prompt: prompt, signIn: signIn, notice: notice,
+                    suggestion: suggestion, tail: screenTail,
                     activeAgents: activeAgents, backgroundCount: backgroundCount, footer: footer, mode: mode,
                     model: screenModel, effort: screenEffort)
     }
@@ -292,6 +294,7 @@ final class Conversation: ScreenShowing {
         set(\.status, state.working ? state.status : nil)
         set(\.prompt, state.prompt)
         set(\.signIn, state.signIn)
+        set(\.notice, !state.working && state.prompt == nil && state.signIn == nil ? state.notice : nil)
         // A sign-in that ended may have changed the account, and with it the plan.
         if signedIn { extras.signInEnded(conversationID: conversationID) }
         set(\.suggestion, state.suggestion)

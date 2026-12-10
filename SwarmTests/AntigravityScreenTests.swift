@@ -434,4 +434,57 @@ warning: unrecognized --mode value "default" (valid: accept-edits, auto, plan)
         #expect(locate.contains("presence/"))
         #expect(locate.contains("[ ! -d \"$ag/presence\" ]"))
     }
+
+    @Test func quotaWarningSurfacesLatestNoticeWithoutErrorID() {
+        let lines = Self.lines(#"""
+        ────────────────────────────────────────────────────────────
+        > Upgraded
+
+        ⚠ Individual quota reached. Please upgrade your subscription to increase your
+          limits. Resets in 1h55m57s.
+          Error ID: 00000000-0000-0000-0000-000000000001-10
+
+        ⚠ Individual quota reached. Please upgrade your subscription to increase your
+          limits. Resets in 1h55m56s.
+          Error ID: 00000000-0000-0000-0000-000000000001-
+          12
+        ────────────────────────────────────────────────────────────────────────────────
+        >
+        ────────────────────────────────────────────────────────────────────────────────
+        ? for shortcuts                                      auto · Gemini 4 Neon · high
+        """#)
+        let expected = "Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 1h55m56s."
+        let screen = agent.read(screen: lines)
+        #expect(screen.notice == expected)
+        #expect(ScreenReader.state(of: lines.joined(separator: "\n"), agent: agent).notice == expected)
+
+        var session = TmuxSession(host: "mini", name: "app", windows: 1, attached: false, activity: .now, created: .now,
+                                  command: "agy", path: "/Users/me/app", tail: lines)
+        session.readScreen()
+        #expect(session.news == expected)
+        #expect(session.listed.screen.notice == expected)
+    }
+
+    @Test func warningClearsWhileWorkingOrInsideUserPrompt() {
+        let working = Self.lines(#"""
+        ⚠ Individual quota reached. Resets in 1m.
+        Error ID: 00000000-0000-0000-0000-000000000001-10
+        ⠋  Thinking...
+        ────────────────────────────────────────────────────────────────────────────────
+        >
+        ────────────────────────────────────────────────────────────────────────────────
+        """#)
+        #expect(agent.read(screen: working).notice == nil)
+
+        let pasted = Self.lines(#"""
+        ────────────────────────────────────────────────────────────
+        > ⚠ Individual quota reached. Resets in 1m.
+          Error ID: 00000000-0000-0000-0000-000000000001-10
+        ────────────────────────────────────────────────────────────────────────────────
+        >
+        ────────────────────────────────────────────────────────────────────────────────
+        """#)
+        #expect(agent.read(screen: pasted).notice == nil)
+        #expect(agent.read(screen: Self.idle).notice == nil)
+    }
 }

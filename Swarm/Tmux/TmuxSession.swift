@@ -69,6 +69,7 @@ struct TmuxSession: Codable, Hashable, Identifiable, Sendable {
     /// What's new from the session in a line: the agent's last reply, from its transcript, else the
     /// latest words on its screen.
     var news: String? {
+        if let notice = screen.notice?.trimmingCharacters(in: .whitespacesAndNewlines), !notice.isEmpty { return notice }
         if let reply = run?.lastReply?.trimmingCharacters(in: .whitespacesAndNewlines), !reply.isEmpty { return reply }
         return informativeHeadline
     }

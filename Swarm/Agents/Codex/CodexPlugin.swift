@@ -41,6 +41,9 @@ struct CodexPlugin: AgentPlugin {
         screen.signIn = ScreenText.signIn(in: lines, marker: "Enter this one-time code", message: "Sign in to Codex")
             ?? ScreenText.signIn(in: lines, marker: "Finish signing in via your browser", message: "Sign in to Codex")
             ?? expiredLogin(lines)
+        if !screen.working && screen.prompt == nil && screen.signIn == nil {
+            screen.notice = ScreenText.trailingNotice(in: above, prefixes: ["■ ", "⚠️ ", "⚠ "])
+        }
         return screen
     }
 
