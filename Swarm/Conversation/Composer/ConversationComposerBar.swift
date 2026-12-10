@@ -15,9 +15,19 @@ struct ConversationComposerBar: View {
 
     var body: some View {
         VStack(spacing: Space.sm) {
-            if conversation.showsActivityStrip, !crease.compact {
-                ActivityStrip(conversation: conversation, keyboardUp: keyboardUp)
-                    .transition(.opacity.combined(with: .move(edge: .bottom)))
+            if !crease.compact {
+                if !conversation.finishedTasks.isEmpty && !conversation.hasBackgroundWork {
+                    // Re-check once a minute while idle so a finished batch fades out after expiry.
+                    TimelineView(.periodic(from: .now, by: 60)) { context in
+                        if conversation.showsActivityStrip(at: context.date) {
+                            ActivityStrip(conversation: conversation, keyboardUp: keyboardUp, now: context.date)
+                                .transition(.opacity.combined(with: .move(edge: .bottom)))
+                        }
+                    }
+                } else if conversation.showsActivityStrip(at: .now) {
+                    ActivityStrip(conversation: conversation, keyboardUp: keyboardUp)
+                        .transition(.opacity.combined(with: .move(edge: .bottom)))
+                }
             }
             Composer(conversation: conversation)
                 .environment(\.composerSingleRow, crease.compact)

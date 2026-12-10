@@ -245,11 +245,54 @@ struct BackgroundTask: Identifiable, Equatable, Sendable {
             .sorted { ($0.startedAt ?? .distantPast) < ($1.startedAt ?? .distantPast) }
     }
 
-    /// The latest finished tasks, newest first.
-    static func finished(in tasks: [String: BackgroundTask], limit: Int = 20) -> [BackgroundTask] {
-        Array(tasks.values.filter { !$0.isRunning }
+    /// How long finished tasks stay in the status bar after all work goes quiet.
+    static let finishedExpiry: TimeInterval = 20 * 60
+    /// A quiet gap at least this long before a new task starts a fresh batch, clearing earlier done rows.
+    static let batchGap: TimeInterval = 2 * 60
+
+    /// Whether a finished batch has expired with nothing still running.
+    static func isFinishedExpired(_ finished: [BackgroundTask], hasRunning: Bool, now: Date,
+                                  expiry: TimeInterval = finishedExpiry) -> Bool {
+        guard !hasRunning, let latestEnd = finished.first.flatMap({ $0.finishedAt ?? $0.startedAt }) else { return false }
+        return now.timeIntervalSince(latestEnd) > expiry
+    }
+
+    /// Finished tasks from the latest batch, newest first. Tasks from an earlier batch before a quiet
+    /// gap (`batchGap`) are dropped once a new batch begins, and the whole list clears `expiry` after
+    /// the last task finishes while nothing is running.
+    static func finished(in tasks: [String: BackgroundTask], now: Date = .now,
+                         expiry: TimeInterval = finishedExpiry, batchGap: TimeInterval = batchGap,
+                         limit: Int = 20) -> [BackgroundTask] {
+        let active = tasks.values.filter { !$0.isRunning || ($0.startedAt.map { now.timeIntervalSince($0) < 86_400 } ?? true) }
+        guard !active.isEmpty else { return [] }
+
+        let dated = active
+            .filter { ($0.startedAt ?? $0.finishedAt) != nil }
+            .sorted { ($0.startedAt ?? $0.finishedAt ?? .distantPast) < ($1.startedAt ?? $1.finishedAt ?? .distantPast) }
+        var batchStart: Date?
+        var highWater: Date = .distantPast
+        var hasOpenBefore = false
+        for task in dated {
+            let start = task.startedAt ?? task.finishedAt ?? .distantPast
+            if batchStart == nil || (!hasOpenBefore && start.timeIntervalSince(highWater) >= batchGap) {
+                batchStart = start
+            }
+            if task.isRunning {
+                hasOpenBefore = true
+            } else if let end = task.finishedAt ?? task.startedAt, end > highWater {
+                highWater = end
+            }
+        }
+
+        let inLatestBatch = active.filter { task in
+            guard let batchStart, let t = task.startedAt ?? task.finishedAt else { return true }
+            return t >= batchStart
+        }
+        let stillRunning = inLatestBatch.contains(where: \.isRunning)
+        let done = inLatestBatch.filter { !$0.isRunning }
             .sorted { ($0.finishedAt ?? $0.startedAt ?? .distantPast) > ($1.finishedAt ?? $1.startedAt ?? .distantPast) }
-            .prefix(limit))
+        guard !done.isEmpty, !isFinishedExpired(done, hasRunning: stillRunning, now: now, expiry: expiry) else { return [] }
+        return Array(done.prefix(limit))
     }
 
     /// A partial report: only the fields it knows are set.

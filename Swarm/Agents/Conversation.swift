@@ -104,8 +104,14 @@ final class Conversation: ScreenShowing {
     var hasBackgroundWork: Bool { !footer.isEmpty || !runningTasks.isEmpty || !activeAgents.isEmpty || backgroundCount > 0 }
     /// An incomplete plan checklist from the agent.
     var hasActivePlan: Bool { !todos.isEmpty && todos.contains { $0.status != .completed } }
-    /// Whether the activity strip above the composer has anything to show (plan, running, or finished tasks).
-    var showsActivityStrip: Bool { hasActivePlan || hasBackgroundWork || !finishedTasks.isEmpty }
+    /// Finished tasks still fresh enough to show at `now`.
+    func visibleFinishedTasks(at now: Date) -> [BackgroundTask] {
+        BackgroundTask.isFinishedExpired(finishedTasks, hasRunning: hasBackgroundWork, now: now) ? [] : finishedTasks
+    }
+    /// Whether the activity strip above the composer has anything to show at `now`.
+    func showsActivityStrip(at now: Date) -> Bool {
+        hasActivePlan || hasBackgroundWork || !visibleFinishedTasks(at: now).isEmpty
+    }
     /// How many things run beside the conversation: the agent's own count, which includes its
     /// subagents, or the app's count when that is larger.
     var backgroundWorkCount: Int { max(runningTasks.count + activeAgents.count, backgroundCount) }

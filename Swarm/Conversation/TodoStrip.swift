@@ -27,6 +27,7 @@ enum ActivityTab: Hashable {
 struct ActivityStrip: View {
     let conversation: Conversation
     var keyboardUp = false
+    var now: Date = .now
     @Environment(AppModel.self) private var model
     @Environment(\.isRegularWidth) private var isRegularWidth
     @State private var open = false
@@ -43,7 +44,7 @@ struct ActivityStrip: View {
     private var currentTodo: Todo? { todos.first { $0.status == .inProgress } }
 
     private var runningTasks: [BackgroundTask] { conversation.runningTasks }
-    private var finishedTasks: [BackgroundTask] { conversation.finishedTasks }
+    private var finishedTasks: [BackgroundTask] { conversation.visibleFinishedTasks(at: now) }
     private var activeAgents: [String] { conversation.activeAgents }
     private var runningCount: Int { conversation.backgroundWorkCount }
     private var hasRunning: Bool { !runningTasks.isEmpty || !activeAgents.isEmpty || runningCount > 0 || !conversation.shownFooter.isEmpty }
@@ -140,14 +141,6 @@ struct ActivityStrip: View {
 
                 Spacer(minLength: 0)
 
-                if isRegularWidth && hasRunning && hasPlan {
-                    Text("Plan \(doneTodos)/\(todos.count)")
-                        .font(ChatStyle.font(12.5))
-                        .monospacedDigit()
-                        .foregroundStyle(.tertiary)
-                        .layoutPriority(1)
-                }
-
                 chevron
             }
             .font(ChatStyle.font(14))
@@ -158,40 +151,45 @@ struct ActivityStrip: View {
     }
 
     @ViewBuilder private var collapsedPrimary: some View {
-        if !isRegularWidth && hasPlan && runningCount > 0 {
-            HStack(spacing: ChatStyle.space(Space.s)) {
-                ProgressRing(fraction: todos.isEmpty ? 0 : Double(doneTodos) / Double(todos.count))
-                    .frame(width: ChatStyle.size(14), height: ChatStyle.size(14))
-                Text("\(doneTodos)/\(todos.count)")
-                    .monospacedDigit()
-                    .foregroundStyle(.secondary)
+        HStack(spacing: ChatStyle.space(Space.s)) {
+            if hasPlan {
+                HStack(spacing: ChatStyle.space(Space.xs) + 2) {
+                    ProgressRing(fraction: todos.isEmpty ? 0 : Double(doneTodos) / Double(todos.count))
+                        .frame(width: ChatStyle.size(14), height: ChatStyle.size(14))
+                    Text(hasRunning ? "\(doneTodos)/\(todos.count)" : "\(doneTodos) of \(todos.count)")
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            if hasPlan && hasRunning {
                 Text("·").foregroundStyle(.tertiary)
-                Text("\(runningCount) running")
-                    .fontWeight(.medium)
-                    .monospacedDigit()
-                    .foregroundStyle(.primary)
             }
-        } else if runningCount > 0 {
-            Text("\(runningCount) running")
-                .fontWeight(.medium)
-                .monospacedDigit()
-                .foregroundStyle(.primary)
-        } else if hasPlan {
-            HStack(spacing: ChatStyle.space(Space.s)) {
-                ProgressRing(fraction: todos.isEmpty ? 0 : Double(doneTodos) / Double(todos.count))
-                    .frame(width: ChatStyle.size(14), height: ChatStyle.size(14))
-                Text("\(doneTodos) of \(todos.count)")
-                    .monospacedDigit()
-                    .foregroundStyle(.secondary)
+
+            if runningCount > 0 {
+                HStack(spacing: 5) {
+                    Circle()
+                        .fill(Theme.accent)
+                        .frame(width: 6, height: 6)
+                    Text("\(runningCount)")
+                        .fontWeight(.medium)
+                        .monospacedDigit()
+                        .foregroundStyle(.primary)
+                }
+            } else if hasRunning {
+                Circle()
+                    .fill(Theme.accent)
+                    .frame(width: 6, height: 6)
+            } else if !hasPlan && hasDone {
+                HStack(spacing: ChatStyle.space(Space.xs) + 1) {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(ChatStyle.font(13))
+                        .foregroundStyle(Theme.accent)
+                    Text("\(finishedTasks.count)")
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                }
             }
-        } else if hasRunning {
-            Text("Status")
-                .fontWeight(.medium)
-                .foregroundStyle(.secondary)
-        } else if hasDone {
-            Text("\(finishedTasks.count) done")
-                .monospacedDigit()
-                .foregroundStyle(.secondary)
         }
     }
 
@@ -336,7 +334,7 @@ struct ActivityStrip: View {
                 statusRows(now: context.date)
             }
         } else {
-            statusRows(now: .now)
+            statusRows(now: now)
         }
     }
 
