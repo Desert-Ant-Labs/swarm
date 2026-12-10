@@ -195,14 +195,24 @@ struct ActivityStrip: View {
 
     private var collapsedDetail: String? {
         if hasRunning {
-            guard isRegularWidth else { return nil }
-            return Self.detailText(footer: conversation.shownFooter, runningTitles: runningTasks.map(\.title))
+            let titles = activeAgents
+                + runningTasks.filter { $0.kind == .agent }.map(\.title)
+                + runningTasks.filter { $0.kind != .agent }.map(\.title)
+            if let detail = Self.detailText(footer: conversation.shownFooter, runningTitles: titles) {
+                return detail
+            }
+            if let currentTodo {
+                return currentTodo.active ?? currentTodo.content
+            }
+            if runningCount > 0 {
+                return runningCount == 1 ? "Background task" : "Background tasks"
+            }
+            return nil
         }
         if let currentTodo {
             return currentTodo.active ?? currentTodo.content
         }
         if hasDone {
-            guard isRegularWidth else { return nil }
             return finishedTasks.first?.title
         }
         return nil

@@ -88,4 +88,10 @@ struct ViewConversationTests {
         #expect(NewSessionView.defaultSessionName(for: "mini", running: ["mini", "mini-2"]) == "mini-3")
         #expect(NewSessionView.defaultSessionName(for: "", running: []) == "")
     }
+
+    @Test func activityStripDetailUsesRunningTitleOrCleanedFooter() {
+        #expect(ActivityStrip.detailText(footer: ["3 background tasks"], runningTitles: ["Build iOS", "Tests"]) == "Build iOS")
+        #expect(ActivityStrip.detailText(footer: ["3 background tasks", "◯ agent  building"], runningTitles: ["  "]) == "agent: building")
+        #expect(ActivityStrip.detailText(footer: ["3 background tasks"], runningTitles: []) == nil)
+    }
 }
