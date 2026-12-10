@@ -152,20 +152,21 @@ struct AntigravityTranscripts: TranscriptSource {
         return try? await ConnectionPool.shared.run(read, on: host)
     }
 
-    /// Antigravity's own commands, then the skills in the project's and your .agents folders.
+    /// Antigravity's own commands, then the skills in the project, `~/.agents`, and `~/.gemini/config`.
     func commands(project: String, on host: Host) async -> [SlashCommand] {
         let script = #"""
         d() { sed -n 's/^description:[[:space:]]*//p' "$1" 2>/dev/null | head -n 1 | sed 's/^["'\'']//; s/["'\'']$//' | cut -c1-140; }
-        for f in \#(shellQuoted(project))/.agents/skills/*/SKILL.md "$HOME"/.gemini/antigravity-cli/skills/*/SKILL.md; do
+        for f in \#(shellQuoted(project))/.agents/skills/*/SKILL.md "$HOME"/.agents/skills/*/SKILL.md "$HOME"/.gemini/config/skills/*/SKILL.md "$HOME"/.gemini/config/plugins/*/skills/*/SKILL.md "$HOME"/.gemini/antigravity-cli/skills/*/SKILL.md; do
           [ -f "$f" ] || continue
           printf '%s\t%s\n' "$(basename "$(dirname "$f")")" "$(d "$f")"
         done
         true
         """#
         let read = RemoteCommand(.script(script), timeout: 10, retry: .idempotent, parse: SlashCommand.parse)
-        let found = (try? await ConnectionPool.shared.run(read, on: host)) ?? []
-        let names = Set(found.map(\.name))
-        return Self.builtIns.filter { !names.contains($0.name) } + found
+        let raw = (try? await ConnectionPool.shared.run(read, on: host)) ?? []
+        var seen: Set<String> = []
+        let found = raw.filter { seen.insert($0.name).inserted }
+        return Self.builtIns.filter { !seen.contains($0.name) } + found
     }
 
     static let builtIns: [SlashCommand] = [
