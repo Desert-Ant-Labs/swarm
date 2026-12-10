@@ -12,7 +12,7 @@ struct StepsRow: View {
                 withAnimation(Motion.quick) { open.toggle() }
             } label: {
                 HStack(spacing: ChatStyle.space(Space.s)) {
-                    Image(systemName: calls.count == 1 ? calls[0].symbol : "list.bullet")
+                    Image(systemName: Self.headerSymbol(for: calls))
                         .font(ChatStyle.font(12.5, weight: .regular))
                         .frame(width: ChatStyle.size(Size.stepIcon))
                     Text(Self.describe(calls))
@@ -44,13 +44,26 @@ struct StepsRow: View {
         }
     }
 
+    /// The symbol for the collapsed steps row: a single tool's icon, `brain` for thought-only runs,
+    /// or `list.bullet` for several tools.
+    nonisolated static func headerSymbol(for calls: [ToolCall]) -> String {
+        let actions = calls.filter { $0.category != .thinking }
+        if actions.isEmpty { return "brain" }
+        return actions.count == 1 ? actions[0].symbol : "list.bullet"
+    }
+
     /// One step reads as its own summary; several as counts by kind, in first-seen order.
-    static func describe(_ calls: [ToolCall]) -> String {
-        if calls.count == 1 { return calls[0].summary }
+    /// Thoughts fold in quietly alongside tool calls and show as "Thought" only when alone.
+    nonisolated static func describe(_ calls: [ToolCall]) -> String {
+        let actions = calls.filter { $0.category != .thinking }
+        if actions.isEmpty {
+            return calls.count <= 1 ? "Thought" : "Thought \(calls.count) times"
+        }
+        if actions.count == 1 { return actions[0].summary }
         var order: [ToolCall.Category] = []
         var counts: [ToolCall.Category: Int] = [:]
         var files: [ToolCall.Category: Set<String>] = [:]
-        for call in calls {
+        for call in actions {
             let c = call.category
             if counts[c] == nil { order.append(c) }
             counts[c, default: 0] += 1
@@ -65,7 +78,7 @@ struct StepsRow: View {
         return joined
     }
 
-    private static func phrase(_ c: ToolCall.Category, _ n: Int) -> String {
+    nonisolated private static func phrase(_ c: ToolCall.Category, _ n: Int) -> String {
         let one = n == 1
         switch c {
         case .command: return one ? "ran a command" : "ran \(n) commands"
@@ -75,6 +88,7 @@ struct StepsRow: View {
         case .web: return one ? "looked something up" : "looked up \(n) things"
         case .agent: return one ? "ran an agent" : "ran \(n) agents"
         case .plan: return "updated the plan"
+        case .thinking: return one ? "thought" : "thought \(n) times"
         case .question: return one ? "asked a question" : "asked \(n) questions"
         case .other: return one ? "used a tool" : "used \(n) tools"
         }
@@ -101,6 +115,9 @@ extension ToolCall {
             default:
                 break
             }
+        }
+        if category == .thinking, !detail.isEmpty {
+            items.append(MenuAction("Copy Thought", symbol: "doc.on.doc") { Pasteboard.string = detail })
         }
         if edits.isEmpty, let result, !result.isEmpty {
             items.append(MenuAction("Copy Output", symbol: "doc.on.doc") { Pasteboard.string = result })

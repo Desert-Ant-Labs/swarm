@@ -69,17 +69,33 @@ struct ConversationBlocksTests {
         }
     }
 
-    @Test func thinkingSplitsToolRunsAndIsSearchable() {
+    @Test func thinkingFoldsIntoToolRunsAndIsSearchable() {
         let items = [
             ChatItem(id: "t1", kind: .tool(toolCall("1"))),
             ChatItem(id: "th", kind: .thinking("Checking `ThreadFooter.swift`")),
             ChatItem(id: "t2", kind: .tool(toolCall("2"))),
         ]
         let blocks = ChatBlock.group(items)
-        #expect(blocks.map(\.id) == ["t1", "th", "t2"])
-        #expect(blocks[1].content == .thinking("Checking `ThreadFooter.swift`"))
-        #expect(!blocks[1].isMessage)
-        #expect(blocks[1].searchText.contains("threadfooter.swift"))
+        #expect(blocks.map(\.id) == ["t1"])
+        guard case .tools(let calls) = blocks[0].content else { Issue.record("not a tools block"); return }
+        #expect(calls.map(\.id) == ["1", "th", "2"])
+        #expect(calls[1].category == .thinking)
+        #expect(calls[1].summary == "Checking ThreadFooter.swift")
+        #expect(calls[1].detail == "Checking `ThreadFooter.swift`")
+        #expect(calls[1].detailIsProse)
+        #expect(!blocks[0].isMessage)
+        #expect(blocks[0].searchText.contains("threadfooter.swift"))
+        #expect(StepsRow.describe(calls) == "Ran 2 commands")
+        #expect(StepsRow.headerSymbol(for: calls) == "list.bullet")
+
+        let onlyThought = [calls[1]]
+        #expect(StepsRow.describe(onlyThought) == "Thought")
+        #expect(StepsRow.headerSymbol(for: onlyThought) == "brain")
+        #expect(StepsRow.describe([calls[1], calls[1]]) == "Thought 2 times")
+
+        let thoughtAndRead = [calls[1], toolCall("r1", name: "Read", category: .read)]
+        #expect(StepsRow.describe(thoughtAndRead) == thoughtAndRead[1].summary)
+        #expect(StepsRow.headerSymbol(for: thoughtAndRead) == "doc.text")
     }
 
     @Test func thinkingPreviewStripsMarkdownMarkers() {

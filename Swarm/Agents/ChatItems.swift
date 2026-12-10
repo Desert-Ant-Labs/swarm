@@ -58,7 +58,7 @@ struct ToolCall: Equatable, Sendable {
 
     /// The kind of step, for describing a run of them in words. A `question` waits for
     /// an answer, and a message sent meanwhile arrives as its result.
-    enum Category: Int, CaseIterable, Sendable { case command, read, edit, search, web, agent, plan, other, question }
+    enum Category: Int, CaseIterable, Sendable { case command, read, edit, search, web, agent, plan, thinking, other, question }
 
     /// A tool whose name says it waits for the user's answer.
     static func asksYou(_ tool: String) -> Bool {
@@ -75,8 +75,30 @@ struct ToolCall: Equatable, Sendable {
         case .web: "globe"
         case .agent: "sparkles"
         case .plan: "checklist"
+        case .thinking: "brain"
         case .other, .question: "wrench.and.screwdriver"
         }
+    }
+
+    /// First non-empty line, without Markdown markers, for a collapsed thought row's label.
+    static func thoughtPreview(_ text: String, fallback: String = "Thought") -> String {
+        for raw in text.split(separator: "\n", omittingEmptySubsequences: true) {
+            var line = raw.trimmingCharacters(in: .whitespaces)
+            while let first = line.first, "#>-*".contains(first) {
+                let rest = line.dropFirst()
+                if first == "#", rest.first == "#" || rest.first == " " {
+                    line = rest.trimmingCharacters(in: .whitespaces)
+                } else if first != "#", rest.first == " " {
+                    line = rest.trimmingCharacters(in: .whitespaces)
+                } else {
+                    break
+                }
+            }
+            for mark in ["**", "__", "`"] { line = line.replacingOccurrences(of: mark, with: "") }
+            line = line.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+            if !line.isEmpty { return line }
+        }
+        return fallback
     }
 }
 
