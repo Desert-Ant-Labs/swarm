@@ -174,7 +174,16 @@ final class Conversation: ScreenShowing {
         switch update {
         case .changed(let change):
             if change.kind == .arrival, change.thread.blocks.version != blocksVersion {
-                withAnimation(Motion.quick) { show(change) }
+                if input.wouldSettle(change.news.arrivals) {
+                    // Swap the pending bubble for its transcript row in one unanimated frame:
+                    // animating the swap keeps the removed pending row in layout beside the new
+                    // row for the duration of the animation, making the message jump from below.
+                    var quiet = Transaction()
+                    quiet.disablesAnimations = true
+                    withTransaction(quiet) { show(change) }
+                } else {
+                    withAnimation(Motion.quick) { show(change) }
+                }
             } else {
                 show(change)
             }

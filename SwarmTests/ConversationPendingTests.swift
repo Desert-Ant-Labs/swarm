@@ -38,6 +38,20 @@ struct ConversationPendingTests {
         #expect(!pending.tookPlace.contains("u2"))
     }
 
+    @Test func wouldSettleDetectsMatchingArrivalsWithoutMutating() {
+        var pending = PendingMessages()
+        #expect(!pending.wouldSettle([.message(id: "u1", text: "Hello", images: 0)]))
+
+        pending.add(PendingMessage(text: "Run the tests"))
+        pending.add(PendingMessage(text: "/Users/me/.cache/swarm/image-7.png"))
+
+        #expect(!pending.wouldSettle([.message(id: "u0", text: "Unrelated", images: 0)]))
+        #expect(pending.wouldSettle([.message(id: "u1", text: "run the tests", images: 0)]))
+        #expect(pending.wouldSettle([.answer(#"User answered: "Run the tests""#)]))
+        #expect(pending.wouldSettle([.imageSource("/Users/me/.cache/swarm/image-7.png")]))
+        #expect(pending.all.count == 2)
+    }
+
     @Test func imageSentAloneSettlesByItsPath() {
         var pending = PendingMessages()
         pending.add(PendingMessage(text: "/Users/me/.cache/swarm/image-7.png"))

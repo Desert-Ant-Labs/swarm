@@ -53,7 +53,6 @@ struct ThreadList: View {
                 }
                 ThreadFooter(conversation: conversation)
             }
-            .animation(scroll.animateArrivals && !scroll.prepending ? Motion.quick : nil, value: blocks.count)
             .frame(maxWidth: ChatStyle.space(Space.readable), alignment: .leading)
             .environment(layout)
             .padding(.horizontal, ChatStyle.space(Space.gutter))

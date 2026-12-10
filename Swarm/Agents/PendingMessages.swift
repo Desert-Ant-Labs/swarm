@@ -52,6 +52,27 @@ struct PendingMessages {
         all.contains { now.timeIntervalSince($0.sentAt) > Timing.stuckAfter }
     }
 
+    /// Whether any arrival in `arrivals` matches a currently pending message, so the UI can swap
+    /// the pending bubble for its transcript row without animating both in the stack at once.
+    func wouldSettle(_ arrivals: [TranscriptArrival]) -> Bool {
+        guard !all.isEmpty else { return false }
+        return arrivals.contains { arrival in
+            switch arrival {
+            case .message(_, let text, let images):
+                guard !text.isEmpty || images > 0 else { return false }
+                let arrived = normalized(text)
+                return all.contains { Self.matches(sent: normalized($0.text), arrived: arrived, images: images) }
+            case .answer(let text):
+                guard !text.isEmpty else { return false }
+                let arrived = normalized(text)
+                return all.contains { Self.matches(sent: normalized($0.text), arrived: arrived, images: 0) }
+            case .imageSource(let path):
+                guard !path.isEmpty else { return false }
+                return all.contains { $0.text.contains(path) }
+            }
+        }
+    }
+
     /// Settles what an arrival shows came through.
     mutating func settle(with arrival: TranscriptArrival, now: Date = .now) {
         guard !all.isEmpty else { return }

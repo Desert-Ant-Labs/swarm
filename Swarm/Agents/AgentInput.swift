@@ -84,6 +84,11 @@ final class AgentInput {
 
     // MARK: - Pending messages
 
+    /// Whether any arrival in `arrivals` settles a currently pending message.
+    func wouldSettle(_ arrivals: [TranscriptArrival]) -> Bool {
+        pending.wouldSettle(arrivals)
+    }
+
     /// Settles pending messages that arrived in the transcript.
     func settle(_ arrivals: [TranscriptArrival]) {
         for arrival in arrivals where !pending.isEmpty { pending.settle(with: arrival) }
