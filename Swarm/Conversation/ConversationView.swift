@@ -70,7 +70,6 @@ struct ConversationView: View {
                 Group {
                     switch sheet {
                     case .settings: AgentSettingsSheet(conversation: conversation)
-                    case .background: BackgroundTasksSheet(conversation: conversation)
                     }
                 }
                 .leadingSheet()

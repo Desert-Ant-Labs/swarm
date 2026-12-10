@@ -21,6 +21,17 @@ struct ViewConversationTests {
         #expect(BackgroundTasksButton.summary(count: 0, footer: []).isEmpty)
     }
 
+    @Test func activityTabsPutPlanFirstAndCombineStatus() {
+        #expect(ActivityTab.available(hasPlan: true, hasBackground: true) == [.plan, .status])
+        #expect(ActivityTab.available(hasPlan: false, hasBackground: true) == [.status])
+        #expect(ActivityTab.available(hasPlan: true, hasBackground: false) == [.plan])
+        #expect(ActivityTab.resolved(preferred: nil, hasPlan: true, hasRunning: true, hasDone: true) == .status)
+        #expect(ActivityTab.resolved(preferred: .plan, hasPlan: true, hasRunning: true, hasDone: true) == .plan)
+        #expect(ActivityTab.resolved(preferred: nil, hasPlan: true, hasRunning: false, hasDone: true) == .plan)
+        #expect(ActivityTab.resolved(preferred: nil, hasPlan: false, hasRunning: false, hasDone: true) == .status)
+        #expect(ActivityTab.resolved(preferred: nil, hasPlan: false, hasRunning: false, hasDone: false) == nil)
+    }
+
     @Test @MainActor func newSessionAgentsAreAlphabetical() {
         let all = NewSessionView.orderedAgents(installed: nil).map(\.name)
         #expect(all == all.sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending })

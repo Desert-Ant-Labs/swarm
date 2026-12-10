@@ -102,6 +102,10 @@ final class Conversation: ScreenShowing {
     var shownFooter: [String] { agent.footer(footer, runningAgents: runningTasks.filter { $0.kind == .agent }, now: .now) }
     /// Anything running beside the conversation: background tasks or subagents.
     var hasBackgroundWork: Bool { !footer.isEmpty || !runningTasks.isEmpty || !activeAgents.isEmpty || backgroundCount > 0 }
+    /// An incomplete plan checklist from the agent.
+    var hasActivePlan: Bool { !todos.isEmpty && todos.contains { $0.status != .completed } }
+    /// Whether the activity strip above the composer has anything to show (plan, running, or finished tasks).
+    var showsActivityStrip: Bool { hasActivePlan || hasBackgroundWork || !finishedTasks.isEmpty }
     /// How many things run beside the conversation: the agent's own count, which includes its
     /// subagents, or the app's count when that is larger.
     var backgroundWorkCount: Int { max(runningTasks.count + activeAgents.count, backgroundCount) }
@@ -353,6 +357,6 @@ final class Conversation: ScreenShowing {
 }
 
 enum ConversationSheet: String, Identifiable {
-    case settings, background
+    case settings
     var id: String { rawValue }
 }

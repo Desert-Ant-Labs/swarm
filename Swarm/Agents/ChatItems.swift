@@ -246,7 +246,7 @@ struct BackgroundTask: Identifiable, Equatable, Sendable {
     }
 
     /// The latest finished tasks, newest first.
-    static func finished(in tasks: [String: BackgroundTask], limit: Int = 5) -> [BackgroundTask] {
+    static func finished(in tasks: [String: BackgroundTask], limit: Int = 20) -> [BackgroundTask] {
         Array(tasks.values.filter { !$0.isRunning }
             .sorted { ($0.finishedAt ?? $0.startedAt ?? .distantPast) > ($1.finishedAt ?? $1.startedAt ?? .distantPast) }
             .prefix(limit))

@@ -15,22 +15,16 @@ struct ConversationComposerBar: View {
 
     var body: some View {
         VStack(spacing: Space.sm) {
-            if !conversation.todos.isEmpty, conversation.todos.contains(where: { $0.status != .completed }), !crease.compact {
-                TodoStrip(todos: conversation.todos)
+            if conversation.showsActivityStrip, !crease.compact {
+                ActivityStrip(conversation: conversation, keyboardUp: keyboardUp)
                     .transition(.opacity.combined(with: .move(edge: .bottom)))
             }
             Composer(conversation: conversation)
                 .environment(\.composerSingleRow, crease.compact)
-            let hasStatusRow = !crease.compact && (conversation.usage != nil || conversation.hasBackgroundWork || conversation.modelName != nil)
+            let hasStatusRow = !crease.compact && (conversation.usage != nil || conversation.modelName != nil)
             if hasStatusRow {
                 HStack(alignment: .center, spacing: Space.s) {
-                    if conversation.hasBackgroundWork {
-                        BackgroundTasksButton(conversation: conversation)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .layoutPriority(1)
-                            .transition(.opacity)
-                    }
-                    if !conversation.hasBackgroundWork { Spacer(minLength: 0) }
+                    Spacer(minLength: 0)
                     if conversation.modelName != nil {
                         AgentSettingsButton(conversation: conversation)
                             .fixedSize()
@@ -52,7 +46,7 @@ struct ConversationComposerBar: View {
         .onGeometryChange(for: CGFloat.self) { _ in Self.windowHomeIndicator } action: { homeIndicator = $0 }
         // Keep the status row just above the home indicator's touch zone when the keyboard is down
         // so its buttons stay tappable without lifting the input box far off the bottom.
-        .padding(.bottom, keyboardUp || (conversation.usage == nil && conversation.modelName == nil && !conversation.hasBackgroundWork)
+        .padding(.bottom, keyboardUp || (conversation.usage == nil && conversation.modelName == nil)
                  ? Space.s : -max(homeIndicator - Space.l, 0))
         .animation(Motion.gentle, value: conversation.prompt)
         #if os(macOS)
