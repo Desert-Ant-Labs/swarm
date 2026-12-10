@@ -46,7 +46,9 @@ struct SummaryRow: View {
                 Markdown(text)
                     .markdownTheme(.chat)
                     .markdownCodeSyntaxHighlighter(.swarm)
+                    #if os(macOS)
                     .textSelection(.enabled).selectableTextTint()
+                    #endif
                     .foregroundStyle(prominent ? .primary : .secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.leading, ChatStyle.space(Space.xl) + ChatStyle.space(Space.xxs))

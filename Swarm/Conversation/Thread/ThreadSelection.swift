@@ -17,6 +17,10 @@ final class ThreadSelection {
     var selected: Set<String> = []
     /// The last individually toggled block, used as the start of a Shift-click range.
     var anchorID: String?
+    #if os(iOS)
+    /// Message opened in the partial text selection sheet (`Select Text…`).
+    var textToSelect: SelectableMessageText?
+    #endif
 
     var count: Int { selected.count }
 
@@ -445,3 +449,73 @@ struct ThreadSelectionBar: View {
         ThreadExport.export(Data(md.utf8), suggestedName: "\(fileStem).md", contentType: .plainText)
     }
 }
+
+#if os(iOS)
+struct SelectableMessageText: Identifiable {
+    let id = UUID()
+    let text: String
+}
+
+/// Native `UITextView` sheet for selecting any word, sentence, or passage from a message on iPhone and iPad.
+struct SelectTextSheet: View {
+    let message: SelectableMessageText
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            SelectableTextView(text: message.text)
+                .ignoresSafeArea(edges: .bottom)
+                .canvasBackground()
+                .navigationTitle("Select Text")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Copy All", systemImage: "doc.on.doc") {
+                            Pasteboard.string = message.text
+                            dismiss()
+                        }
+                    }
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Done") { dismiss() }
+                    }
+                }
+        }
+    }
+}
+
+private struct SelectableTextView: UIViewRepresentable {
+    let text: String
+
+    func makeUIView(context: Context) -> UITextView {
+        let view = UITextView()
+        view.isEditable = false
+        view.isSelectable = true
+        view.alwaysBounceVertical = true
+        view.backgroundColor = .clear
+        view.tintColor = UIColor(Theme.textSelection)
+        view.textContainerInset = UIEdgeInsets(top: 16, left: 20, bottom: 28, right: 20)
+        view.textContainer.lineFragmentPadding = 0
+        view.adjustsFontForContentSizeCategory = true
+        apply(text, to: view)
+        return view
+    }
+
+    func updateUIView(_ view: UITextView, context: Context) {
+        if view.text != text { apply(text, to: view) }
+    }
+
+    private func apply(_ text: String, to view: UITextView) {
+        let style = NSMutableParagraphStyle()
+        style.lineSpacing = 4
+        style.paragraphSpacing = 8
+        view.attributedText = NSAttributedString(
+            string: text,
+            attributes: [
+                .font: UIFont.preferredFont(forTextStyle: .body),
+                .foregroundColor: UIColor.label,
+                .paragraphStyle: style,
+            ]
+        )
+    }
+}
+#endif

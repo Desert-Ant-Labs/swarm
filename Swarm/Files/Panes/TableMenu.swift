@@ -7,6 +7,8 @@ extension EnvironmentValues {
     /// The full Markdown document or message containing the current view, so `TableMenu`
     /// can pick up a heading or title line right above a table.
     @Entry var markdownSource: String? = nil
+    /// Starts thread multi-select with the enclosing conversation block, when inside a thread.
+    @Entry var selectThreadBlock: (() -> Void)? = nil
 }
 
 extension View {
@@ -22,12 +24,13 @@ private struct TableMenu: ViewModifier {
     let textSize: CGFloat
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.markdownSource) private var markdownSource
+    @Environment(\.selectThreadBlock) private var selectThreadBlock
 
     func body(content view: Content) -> some View {
         view.menu {
             guard let table = CopiedTable(markdown: content.renderMarkdown()) else { return [] }
             let title = markdownSource.flatMap { CopiedTable.title(before: table, in: $0) }
-            return [
+            var actions = [
                 MenuAction("Copy Table", symbol: "tablecells") { Pasteboard.setTable(table) },
                 MenuAction("Copy Table as Image", symbol: "photo") {
                     if let png = TableImage.png(table, title: title, textSize: textSize, colorScheme: colorScheme) {
@@ -35,6 +38,26 @@ private struct TableMenu: ViewModifier {
                     }
                 },
             ]
+            #if !os(macOS)
+            if let selectThreadBlock {
+                actions.append(MenuAction("Select Messages…", symbol: "checkmark.circle", action: selectThreadBlock))
+            }
+            #endif
+            return actions
+        } preview: {
+            TableMenuPreview(content: content, markdownSource: markdownSource, textSize: textSize)
+        }
+    }
+}
+
+private struct TableMenuPreview: View {
+    let content: MarkdownContent
+    let markdownSource: String?
+    let textSize: CGFloat
+
+    var body: some View {
+        if let table = CopiedTable(markdown: content.renderMarkdown()) {
+            TableImage(table: table, title: markdownSource.flatMap { CopiedTable.title(before: table, in: $0) }, textSize: textSize)
         }
     }
 }

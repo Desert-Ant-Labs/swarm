@@ -4,6 +4,7 @@ import SwiftUI
 struct ThreadRow: View, Equatable {
     @Environment(AppModel.self) private var model
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.isRegularWidth) private var isRegularWidth
     let block: ChatBlock
     let conversation: Conversation
     /// Images you sent, by path, so an agent reading one doesn't show it a second time.
@@ -11,6 +12,7 @@ struct ThreadRow: View, Equatable {
     let isPinned: Bool
     var isSelecting = false
     var onSelect: (() -> Void)? = nil
+    var onSelectText: ((String) -> Void)? = nil
 
     nonisolated static func == (a: ThreadRow, b: ThreadRow) -> Bool {
         a.block == b.block && a.conversation === b.conversation && a.isPinned == b.isPinned
@@ -28,19 +30,31 @@ struct ThreadRow: View, Equatable {
             UserBubble(text: text, images: images, host: conversation.host, segments: conversation.segments)
                 .menu {
                     guard !isSelecting else { return [] }
-                    return copyItems(text, copyables: block.copyables) + [pinAction(text)] + unreadAction + selectAction
+                    return copyItems(text, copyables: block.copyables) + selectTextAction(text) + [pinAction(text)] + unreadAction + selectAction
+                } preview: {
+                    MessageMenuPreview(maxWidth: previewWidth, maxHeight: 280, background: Theme.surface,
+                                       padding: 0, shrinkToFit: true) {
+                        UserBubblePreview(text: text, images: images, host: conversation.host, segments: conversation.segments)
+                    }
                 }
         case .assistant(let text):
             AssistantText(text: text, linkified: block.linkified ?? text, images: block.assistantImages, conversation: conversation)
                 .equatable()
+                .environment(\.selectThreadBlock, isSelecting ? nil : onSelect)
                 .menu {
                     guard !isSelecting else { return [] }
-                    return copyItems(text, copyables: block.copyables) + [
+                    return copyItems(text, copyables: block.copyables) + selectTextAction(text) + [
                         MenuAction("Quote in Reply", symbol: "text.quote") {
                             conversation.replyWith = ReplyMaterial(kind: .quote(text))
                         },
                         pinAction(text),
                     ] + unreadAction + selectAction
+                } preview: {
+                    MessageMenuPreview(maxWidth: previewWidth, maxHeight: 320, background: Theme.canvas,
+                                       padding: ChatStyle.space(Space.l)) {
+                        AssistantText(text: text, linkified: block.linkified ?? text,
+                                      images: block.assistantImages, conversation: conversation)
+                    }
                 }
         case .tools(let calls):
             let images = ThreadMedia.tools(calls, sent: sent)
@@ -54,34 +68,64 @@ struct ThreadRow: View, Equatable {
             .menu {
                 guard !isSelecting else { return [] }
                 return selectAction
+            } preview: {
+                MessageMenuPreview(maxWidth: previewWidth, maxHeight: 240, background: Theme.canvas,
+                                   padding: ChatStyle.space(Space.m), shrinkToFit: true) {
+                    StepsRow(calls: calls)
+                }
             }
         case .answers(let call):
             AnswersRow(questions: call.questions)
                 .menu {
                     guard !isSelecting else { return [] }
-                    return copyItems(AnswersRow.text(call.questions)) + selectAction
+                    let text = AnswersRow.text(call.questions)
+                    return copyItems(text) + selectTextAction(text) + selectAction
+                } preview: {
+                    MessageMenuPreview(maxWidth: previewWidth, maxHeight: 320, background: Theme.surface, padding: 0) {
+                        AnswersRow(questions: call.questions)
+                    }
                 }
         case .event(let text): EventLine(text: text)
         case .summary(let text):
             SummaryRow(text: text)
                 .menu {
                     guard !isSelecting else { return [] }
-                    return copyItems(text, copyables: block.copyables) + selectAction
+                    return copyItems(text, copyables: block.copyables) + selectTextAction(text) + selectAction
+                } preview: {
+                    MessageMenuPreview(maxWidth: previewWidth, maxHeight: 320, background: Theme.canvas,
+                                       padding: ChatStyle.space(Space.l)) {
+                        SummaryRow(text: text)
+                    }
                 }
         case .skill(let name, let text):
             SummaryRow(text: text, title: "Skill: \(name)", symbol: "book.pages")
                 .menu {
                     guard !isSelecting else { return [] }
-                    return copyItems(text, copyables: block.copyables) + selectAction
+                    return copyItems(text, copyables: block.copyables) + selectTextAction(text) + selectAction
+                } preview: {
+                    MessageMenuPreview(maxWidth: previewWidth, maxHeight: 320, background: Theme.canvas,
+                                       padding: ChatStyle.space(Space.l)) {
+                        SummaryRow(text: text, title: "Skill: \(name)", symbol: "book.pages")
+                    }
                 }
         case .report(let text, let from):
             SummaryRow(text: text, title: from.map { "Message from \($0)" } ?? "Report from an agent",
                        symbol: from == nil ? "person.2" : "bubble.left.and.text.bubble.right", prominent: true)
                 .menu {
                     guard !isSelecting else { return [] }
-                    return copyItems(text, copyables: block.copyables) + selectAction
+                    return copyItems(text, copyables: block.copyables) + selectTextAction(text) + selectAction
+                } preview: {
+                    MessageMenuPreview(maxWidth: previewWidth, maxHeight: 320, background: Theme.canvas,
+                                       padding: ChatStyle.space(Space.l)) {
+                        SummaryRow(text: text, title: from.map { "Message from \($0)" } ?? "Report from an agent",
+                                   symbol: from == nil ? "person.2" : "bubble.left.and.text.bubble.right", prominent: true)
+                    }
                 }
         }
+    }
+
+    private var previewWidth: CGFloat {
+        isRegularWidth ? 480 : 340
     }
 
     private func copyItems(_ text: String, copyables: [FileLinks.Copyable]? = nil) -> [MenuAction] {
@@ -95,7 +139,18 @@ struct ThreadRow: View, Equatable {
 
     private var selectAction: [MenuAction] {
         guard let onSelect else { return [] }
-        return [MenuAction("Select…", symbol: "checkmark.circle", action: onSelect)]
+        return [MenuAction("Select Messages…", symbol: "checkmark.circle", action: onSelect)]
+    }
+
+    private func selectTextAction(_ text: String) -> [MenuAction] {
+        #if os(iOS)
+        guard let onSelectText else { return [] }
+        let plain = MessageCopy.plainText(text)
+        guard !plain.isEmpty else { return [] }
+        return [MenuAction("Select Text…", symbol: "text.cursor") { onSelectText(plain) }]
+        #else
+        return []
+        #endif
     }
 
     /// Marks the session unread from this message on: it shows unread in the list, and opened
@@ -121,5 +176,86 @@ struct ThreadRow: View, Equatable {
                                                conversation: conversation.conversationID, message: id))
             Haptics.selection()
         }
+    }
+}
+
+/// Bounded, opaque rounded card shown when long-pressing a message on iPhone and iPad, so
+/// transparent or tall messages never float over the composer or navigation bar.
+private struct MessageMenuPreview<Content: View>: View {
+    let maxWidth: CGFloat
+    let maxHeight: CGFloat
+    let background: Color
+    var padding: CGFloat = 0
+    var shrinkToFit = false
+    @State private var overflows = false
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        CappedHeight(max: maxHeight) {
+            Group {
+                if shrinkToFit {
+                    CappedWidth(max: maxWidth - padding * 2) {
+                        content()
+                    }
+                } else {
+                    content()
+                        .frame(width: maxWidth - padding * 2, alignment: .leading)
+                }
+            }
+            .padding(padding)
+            .onGeometryChange(for: Bool.self) { $0.size.height > maxHeight } action: { overflows = $0 }
+        }
+        .clipped()
+        .overlay(alignment: .bottom) {
+            if overflows {
+                LinearGradient(colors: [background.opacity(0), background],
+                               startPoint: .top, endPoint: .bottom)
+                    .frame(height: 44)
+                    .allowsHitTesting(false)
+            }
+        }
+        .background(background)
+    }
+}
+
+/// Tight user bubble content for the iOS/iPadOS long-press preview, without the row's full-width spacer.
+private struct UserBubblePreview: View {
+    let text: String
+    var images: [Data] = []
+    var host: Host? = nil
+    var segments: (String) -> [MessageSegment] = { MessageSegment.parse($0) }
+
+    var body: some View {
+        let paths = MediaItem.paths(in: text)
+        let words = MessageBody.withoutPaths(text, paths)
+        let media = ThreadMedia.user(text: text, images: images)
+        VStack(alignment: .trailing, spacing: ChatStyle.space(Space.s)) {
+            if !media.isEmpty {
+                ImageStrip(items: media, direction: .sent, host: host)
+            }
+            if !words.isEmpty {
+                MessageBody(segments: segments(words))
+                    .padding(.horizontal, ChatStyle.space(Space.m) + ChatStyle.space(Space.xxs))
+                    .padding(.vertical, ChatStyle.space(Space.sm))
+            }
+        }
+    }
+}
+
+/// Sizes to its child's natural height up to `max`, and caps strictly at `max` on the first pass.
+private struct CappedHeight: Layout {
+    var max: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let child = subviews.first else { return .zero }
+        let natural = child.sizeThatFits(ProposedViewSize(width: proposal.width, height: nil))
+        return CGSize(width: natural.width, height: min(natural.height, max))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard let child = subviews.first else { return }
+        let natural = child.sizeThatFits(ProposedViewSize(width: bounds.width, height: nil))
+        child.place(at: bounds.origin, anchor: .topLeading,
+                    proposal: ProposedViewSize(width: bounds.width, height: natural.height))
     }
 }

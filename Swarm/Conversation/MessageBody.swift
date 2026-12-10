@@ -20,11 +20,15 @@ struct MessageBody: View {
             ForEach(Array(segments.enumerated()), id: \.offset) { _, segment in
                 switch segment {
                 case .text(let t):
+                    #if os(macOS)
                     if selectable {
                         words(t).textSelection(.enabled).selectableTextTint()
                     } else {
                         words(t)
                     }
+                    #else
+                    words(t)
+                    #endif
                 case .pasted(let content):
                     PastedCard(content: content)
                 }
@@ -95,7 +99,9 @@ private struct PastedCard: View {
                     .font(ChatStyle.font(14))
                     .foregroundStyle(.primary.opacity(0.85))
                     .lineSpacing(ChatStyle.space(Space.xxs))
+                    #if os(macOS)
                     .textSelection(.enabled).selectableTextTint()
+                    #endif
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.leading, ChatStyle.space(Space.sm))
                     .overlay(alignment: .leading) {

@@ -34,14 +34,17 @@ struct WideTable<Content: View>: View {
         let overhang = layout?.overhang ?? 0
         let full = column + overhang * 2
         let lead = natural <= column ? overhang : max((full - natural) / 2, 0)
+        let trail = natural <= column ? overhang : lead
         ScrollView(.horizontal, showsIndicators: false) {
             content
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { natural = $0 }
-                .padding(.leading, lead)
-                .padding(.trailing, natural <= column ? overhang : lead)
+                .padding(.leading, lead + Space.s)
+                .padding(.trailing, trail + Space.s)
+                .padding(.vertical, Space.s)
         }
         .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
-        .padding(.horizontal, -overhang)
+        .padding(.vertical, -Space.s)
+        .padding(.horizontal, -(overhang + Space.s))
         .frame(maxWidth: .infinity, alignment: .leading)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { column = $0 }
     }

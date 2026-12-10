@@ -169,15 +169,19 @@ extension MarkdownUI.Theme {
             }
         theme = theme
             .table { configuration in
+                let table = styledTable(configuration.label, rule: rule)
+                    .tableMenu(configuration.content, textSize: body)
                 Group {
                     if wideTables {
-                        WideTable { styledTable(configuration.label, rule: rule) }
+                        WideTable { table }
                     } else {
-                        ScrollView(.horizontal, showsIndicators: false) { styledTable(configuration.label, rule: rule) }
-                            .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            table.padding(Space.s)
+                        }
+                        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+                        .padding(-Space.s)
                     }
                 }
-                .tableMenu(configuration.content, textSize: body)
                 .markdownMargin(top: .em(1.4), bottom: .em(1.9))
             }
             .tableCell { configuration in

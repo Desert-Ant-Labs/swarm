@@ -75,6 +75,10 @@ struct ConversationView: View {
                 }
                 .leadingSheet()
             }
+            .sheet(item: Bindable(selection).textToSelect) { message in
+                SelectTextSheet(message: message)
+                    .leadingSheet()
+            }
             #endif
             .onChange(of: window.findInConversation) { withAnimation(Motion.quick) { find.shown = true } }
             .onChange(of: window.selectInConversation) {

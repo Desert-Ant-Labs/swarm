@@ -66,6 +66,12 @@ struct ThreadList: View {
                                       onSelect: {
                                           Keyboard.dismiss()
                                           withAnimation(Motion.quick) { selection.begin(with: block.id) }
+                                      },
+                                      onSelectText: { text in
+                                          #if os(iOS)
+                                          Keyboard.dismiss()
+                                          selection.textToSelect = SelectableMessageText(text: text)
+                                          #endif
                                       })
                                 .equatable()
                                 .environment(\.threadMedia, media)

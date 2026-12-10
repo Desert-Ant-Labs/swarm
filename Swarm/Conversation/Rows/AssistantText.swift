@@ -21,7 +21,9 @@ struct AssistantText: View, Equatable {
                     if findWord != nil { BackgroundColor(FindMarks.color) } else { StrikethroughStyle(.single) }
                 }
                 .markdownCodeSyntaxHighlighter(.swarm)
+                #if os(macOS)
                 .textSelection(.enabled).selectableTextTint()
+                #endif
             if !images.isEmpty {
                 ImageStrip(paths: images, direction: .received, host: conversation.host,
                            onReply: { conversation.replyWith = ReplyMaterial(kind: .image($0, ext: $1, markUp: $2)) })
