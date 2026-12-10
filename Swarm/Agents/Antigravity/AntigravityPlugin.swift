@@ -9,7 +9,7 @@ struct AntigravityPlugin: AgentPlugin {
     let command = "agy"
     /// agy has no flag to name a conversation, so the app types this once it is up.
     let renameCommand: String? = "/rename"
-    let mark = AgentMark.symbol("atom")
+    let mark = AgentMark.drawn { AntigravityMark.image(size: $0) }
     var transcripts: (any TranscriptSource)? { AntigravityTranscripts() }
 
     func matches(process: String) -> Bool { process == "agy" }
@@ -22,6 +22,8 @@ struct AntigravityPlugin: AgentPlugin {
     var scanScript: String? {
         #"""
         ag="$HOME/.gemini/antigravity-cli"
+        cs="$HOME/.cache/swarm/scan"
+        [ -d "$cs" ] || (umask 077; mkdir -p "$cs")
         printf '%s\n' "$PS" | awk '{ n = $3; sub(/.*\//, "", n) } n == "agy" { print $1, $2 }' |
         while read -r pid ppid; do
           tm=$(pane_of "$pid"); [ -n "$tm" ] || continue
@@ -43,9 +45,18 @@ struct AntigravityPlugin: AgentPlugin {
             fi
             tf="$ag/brain/$id/.system_generated/logs/transcript_full.jsonl"
             if [ -f "$tf" ]; then
-              recent=$(tail -c 200000 "$tf")
-              last=$(printf '%s' "$recent" | grep -E '"type":"(USER_INPUT|PLANNER_RESPONSE)"' | tail -n 1 | grep -oE '"created_at":"[^"]+"' | head -n 1 | cut -d'"' -f4)
-              reply=$(printf '%s' "$recent" | grep '"type":"PLANNER_RESPONSE"' | grep '"content":"' | tail -n 1 | grep -oE '"content":"([^"\\]|\\.){0,250}' | head -n 1 | sed 's/^"content"://' | base64 | tr -d '\n')
+              size=$(( $(wc -c < "$tf") ))
+              cf="$cs/agy-$id"
+              csize=""
+              if [ -f "$cf" ]; then
+                { read -r csize; read -r last; read -r reply; } < "$cf"
+              fi
+              if [ "$csize" != "$size" ]; then
+                recent=$(tail -c 200000 "$tf")
+                last=$(printf '%s' "$recent" | grep -E '"type":"(USER_INPUT|PLANNER_RESPONSE)"' | tail -n 1 | grep -oE '"created_at":"[^"]+"' | head -n 1 | cut -d'"' -f4)
+                reply=$(printf '%s' "$recent" | grep '"type":"PLANNER_RESPONSE"' | grep '"content":"' | tail -n 1 | grep -oE '"content":"([^"\\]|\\.){0,250}' | head -n 1 | sed 's/^"content"://' | base64 | tr -d '\n')
+                (umask 077; printf '%s\n' "$size" "$last" "$reply" > "$cf.$$" && mv -f "$cf.$$" "$cf")
+              fi
             fi
           fi
           printf '@A~|~antigravity~|~%s~|~%s~|~%s~|~%s~|~%s~|~~|~%s~|~%s~|~%s\n' "$pid" "$ppid" "$st" "$id" "$tm" "$title" "$last" "$reply"
@@ -93,7 +104,7 @@ enum AntigravityScreen {
             if screen.prompt == nil, let box = inputBox(lines), box + 2 < statusIndex {
                 screen.footer = lines[(box + 2)..<statusIndex]
                     .map { $0.trimmingCharacters(in: .whitespaces) }
-                    .filter { !$0.isEmpty && !isRule($0) }
+                    .filter { !$0.isEmpty && !isRule($0) && !$0.lowercased().hasPrefix("press up to edit") && !$0.hasPrefix("└ ") }
             }
         }
         screen.signIn = signIn(in: lines)
