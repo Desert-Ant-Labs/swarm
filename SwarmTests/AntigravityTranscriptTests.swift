@@ -187,4 +187,22 @@ struct AntigravityTranscriptTests {
         #expect(usage.limits[3].label == "5-hour · Claude and GPT")
         #expect(usage.tightest?.percent == 60)
     }
+
+    @Test func backgroundTasksSettleOnCancelTimerKillAndSubagentReport() {
+        let canceled = #"{"step_index":40,"source":"SYSTEM","type":"SYSTEM_MESSAGE","status":"DONE","created_at":"2026-12-09T21:36:53Z","content":"<SYSTEM_MESSAGE>\n[Message] timestamp=2026-12-09T21:36:53Z sender=conv/task-447 priority=MESSAGE_PRIORITY_LOW content=Task id \"conv/task-447\" was canceled with result:\nTool execution was canceled\n</SYSTEM_MESSAGE>"}"#
+        let fired = #"{"step_index":41,"source":"SYSTEM","type":"SYSTEM_MESSAGE","status":"DONE","created_at":"2026-12-09T21:37:00Z","content":"<SYSTEM_MESSAGE>\n[Message] timestamp=2026-12-09T21:37:00Z sender=conv/task-692 priority=MESSAGE_PRIORITY_HIGH content=Check build result\n</SYSTEM_MESSAGE>"}"#
+        let stillRunning = #"{"step_index":42,"source":"SYSTEM","type":"SYSTEM_MESSAGE","status":"DONE","created_at":"2026-12-09T21:38:00Z","content":"<SYSTEM_MESSAGE>\n[Message] timestamp=2026-12-09T21:38:00Z sender=conv/task-700 priority=MESSAGE_PRIORITY_HIGH content=Background command is still running after 240s\n</SYSTEM_MESSAGE>"}"#
+        let orphanSubagent = #"{"step_index":43,"source":"SYSTEM","type":"SYSTEM_MESSAGE","status":"DONE","created_at":"2026-12-09T21:39:00Z","content":"<SYSTEM_MESSAGE>\n[Message] timestamp=2026-12-09T21:39:00Z sender=cccc0000-0000-4000-8000-000000000003 priority=MESSAGE_PRIORITY_HIGH content=Done\n</SYSTEM_MESSAGE>"}"#
+
+        let found = events(canceled, fired, stillRunning, orphanSubagent)
+        #expect(found.contains { if case .backgroundTask("conv/task-447", let u) = $0 { u.status == .stopped } else { false } })
+        #expect(found.contains { if case .backgroundTask("conv/task-692", let u) = $0 { u.status == .completed } else { false } })
+        #expect(found.contains { if case .backgroundTask("conv/task-700", let u) = $0 { u.status == .running } else { false } })
+        #expect(found.contains { if case .backgroundTask("cccc0000-0000-4000-8000-000000000003", let u) = $0 { u.status == .completed } else { false } })
+
+        #expect(BackgroundTasksButton.summary(count: 1, footer: ["● [06:31:09] DERIVED=.build/dd-sim scripts/test.sh running"],
+                                              runningTitles: ["Run unit tests"]) == "1 in background · Run unit tests")
+        #expect(BackgroundTasksButton.summary(count: 1, footer: ["● [06:31:09] scripts/test.sh running"])
+                == "1 in background · scripts/test.sh")
+    }
 }

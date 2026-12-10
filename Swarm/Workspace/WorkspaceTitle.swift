@@ -12,12 +12,15 @@ private struct WorkspaceTitle: ViewModifier {
     let id: String?
 
     func body(content: Content) -> some View {
+        let identity = id.flatMap { model.sessions.identity(of: $0) }
         let terminal = id.flatMap { model.terminals.existing($0) }
-        let title = terminal?.sessionName ?? ""
-        let subtitle = [terminal?.host.name, terminal?.isShell == true ? "no tmux" : id.flatMap { model.session(id: $0)?.branch }]
+        let title = identity?.name ?? terminal?.sessionName ?? ""
+        let hostName = id.map { TmuxSession.host(ofID: $0) } ?? terminal?.host.name
+        let subtitle = [hostName, terminal?.isShell == true ? "no tmux" : identity?.branch]
             .compactMap { $0 }.joined(separator: " · ")
         #if os(iOS)
-        let tappable = id.map { model.session(id: $0) != nil } ?? false
+        let tappable = identity != nil
+        let centered = isRegularWidth && !window.onRail
         #else
         let tappable = false
         #endif
@@ -31,16 +34,16 @@ private struct WorkspaceTitle: ViewModifier {
                 if tappable, let id {
                     ToolbarItem(placement: .title) {
                         Button { window.sessionInfo = id } label: {
-                            VStack(alignment: .leading, spacing: 0) {
+                            VStack(alignment: centered ? .center : .leading, spacing: 0) {
                                 Text(title).font(.headline).lineLimit(1)
                                 if !subtitle.isEmpty {
                                     Text(subtitle).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
                                 }
                             }
                             .contentShape(Rectangle())
-                            // At the leading edge, as the system's title sits there, except in a wide
-                            // window: with the toolbar on the Duo's rail, the title moved to the middle.
-                            .frame(maxWidth: isRegularWidth && !window.onRail ? nil : .infinity, alignment: .leading)
+                            // Centered in regular iPad navigation bars; leading-aligned on iPhone
+                            // and when the toolbar moves onto the Duo's side rail.
+                            .frame(maxWidth: centered ? nil : .infinity, alignment: centered ? .center : .leading)
                         }
                         .buttonStyle(.plain)
                         .accessibilityHint("Shows the session's name, tag and notifications")

@@ -19,6 +19,13 @@ struct UsageLine: View {
         return ("Context", usage.contextPercent ?? 0)
     }
 
+    /// How far the tap area reaches past the ring on touch, taken back from layout.
+    #if os(iOS)
+    private static let reach = (h: Space.s, v: Space.m)
+    #else
+    private static let reach = (h: Space.xs, v: Space.xs)
+    #endif
+
     var body: some View {
         HStack(spacing: Space.s) {
             if usage.onAPIKey, let apiKeyNote {
@@ -40,9 +47,13 @@ struct UsageLine: View {
                         .frame(width: ChatStyle.size(14), height: ChatStyle.size(14))
                 }
                 .padding(Space.xs)
+                .padding(.horizontal, Self.reach.h)
+                .padding(.vertical, Self.reach.v)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .padding(.horizontal, -Self.reach.h)
+            .padding(.vertical, -Self.reach.v)
             #if os(macOS)
             .onHover { over in withAnimation(Motion.quick) { hovering = over } }
             #endif
@@ -54,7 +65,6 @@ struct UsageLine: View {
             }
         }
         .font(ChatStyle.font(13))
-        .frame(maxWidth: .infinity, alignment: .trailing)
         .padding(.horizontal, Space.s)
     }
 }

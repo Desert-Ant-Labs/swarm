@@ -254,34 +254,46 @@ final class AntigravityTranscriptParser: TranscriptParser {
             guard call.category != .plan else { return }
             let error = d["error"] as? String
             let status = d["status"] as? String
+            let at = (d["created_at"] as? String).flatMap(HostScan.isoDate)
             if call.category == .agent, let agent = content.firstMatch(of: #/"conversationId":\s*"([0-9a-f-]{36})"/#) {
                 let agentID = String(agent.output.1)
                 subagents[agentID] = call.summary
-                c.backgroundTask(agentID, .init(kind: .agent, title: call.summary, status: .running,
-                                                at: (d["created_at"] as? String).flatMap(HostScan.isoDate)))
+                c.backgroundTask(agentID, .init(kind: .agent, title: call.summary, status: .running, at: at))
                 c.toolResult(of: callID, text: "Started", isError: false)
                 return
             }
             if status == "RUNNING", let task = Self.backgroundTask(in: content) {
                 backgroundCalls[task] = callID
                 c.backgroundTask(task, .init(kind: .shell, title: call.summary, status: .running,
-                                             outputFile: Self.taskLog(in: content), at: (d["created_at"] as? String).flatMap(HostScan.isoDate)))
+                                             outputFile: Self.taskLog(in: content), at: at))
                 c.toolResult(of: callID, text: "Running in the background", isError: false)
                 return
+            }
+            if call.name == "manage_task" {
+                if !call.detail.isEmpty, call.summary == "Stop a background task" {
+                    c.backgroundTask(call.detail, .init(status: .stopped, at: at))
+                } else if let m = content.firstMatch(of: #/Task:\s*(\S+/task-\d+)\s*\nStatus:\s*([A-Z]+)/#),
+                          let mapped = BackgroundTask.status(named: String(m.output.2)), mapped != .running {
+                    c.backgroundTask(String(m.output.1), .init(status: mapped, at: at))
+                }
             }
             let parsed = Self.parsedResult(content, status: status, error: error)
             c.toolResult(of: callID, text: parsed.text, isError: parsed.isError)
         case "SYSTEM_MESSAGE":
             let at = (d["created_at"] as? String).flatMap(HostScan.isoDate)
-            // A background task's news: "Task id "…" finished with result: …".
+            // A background task's news: still-running notice, finished, canceled, or fired timer.
             if let m = content.firstMatch(of: #/sender=(\S+/task-\d+)/#) {
                 let taskID = String(m.output.1)
+                let stillRunning = content.contains("still running")
                 let finished = content.contains("finished with result")
+                let canceled = content.contains("was canceled") || content.contains("was cancelled")
                 let failed = content.firstMatch(of: #/exited with code (\d+)/#).map { $0.output.1 != "0" } ?? false
-                c.backgroundTask(taskID, .init(status: finished ? (failed ? .failed : .completed) : nil, at: at))
-                if finished, let callID = backgroundCalls.removeValue(forKey: taskID), let msg = Self.message(in: content) {
+                let newStatus: BackgroundTask.Status? = stillRunning ? .running : canceled ? .stopped : failed ? .failed : .completed
+                c.backgroundTask(taskID, .init(status: newStatus, at: at))
+                if (finished || canceled), let callID = backgroundCalls.removeValue(forKey: taskID), let msg = Self.message(in: content) {
                     var raw = msg
                     if let r = raw.range(of: "finished with result:") { raw = String(raw[r.upperBound...]) }
+                    else if let r = raw.range(of: "was canceled with result:") { raw = String(raw[r.upperBound...]) }
                     if let logRange = raw.range(of: #"\nLog: file://\S+\s*$"#, options: .regularExpression) {
                         raw.removeSubrange(logRange)
                     }
@@ -290,12 +302,12 @@ final class AntigravityTranscriptParser: TranscriptParser {
                 }
                 return
             }
-            // A subagent's message: its report, or a question when it needs guidance.
-            guard let m = content.firstMatch(of: #/sender=([0-9a-f-]{36}) /#) else { return }
+            // A subagent's message: always mark the subagent finished even if its start fell before the read window.
+            guard let m = content.firstMatch(of: #/sender=([0-9a-f-]{36})\b/#) else { return }
             let sender = String(m.output.1)
+            c.backgroundTask(sender, .init(status: .completed, at: at))
             guard let role = subagents[sender] else { return }
             if let text = Self.message(in: content), !text.isEmpty { c.report(text, from: role, id: id) }
-            c.backgroundTask(sender, .init(status: .completed, at: at))
         default:
             break
         }

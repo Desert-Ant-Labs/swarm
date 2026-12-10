@@ -21,7 +21,8 @@ struct ConversationComposerBar: View {
             }
             Composer(conversation: conversation)
                 .environment(\.composerSingleRow, crease.compact)
-            if !crease.compact, conversation.usage != nil || conversation.hasBackgroundWork || conversation.modelName != nil {
+            let hasStatusRow = !crease.compact && (conversation.usage != nil || conversation.hasBackgroundWork || conversation.modelName != nil)
+            if hasStatusRow {
                 HStack(alignment: .center, spacing: Space.s) {
                     if conversation.hasBackgroundWork {
                         BackgroundTasksButton(conversation: conversation)
@@ -51,7 +52,10 @@ struct ConversationComposerBar: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { _ in
             homeIndicator = Self.windowHomeIndicator
         }
-        .padding(.bottom, keyboardUp || conversation.usage == nil ? Space.s : -max(homeIndicator - Space.s, 0))
+        // Keep the status row just above the home indicator's touch zone when the keyboard is down
+        // so its buttons stay tappable without lifting the input box far off the bottom.
+        .padding(.bottom, keyboardUp || (conversation.usage == nil && conversation.modelName == nil && !conversation.hasBackgroundWork)
+                 ? Space.s : -max(homeIndicator - Space.l, 0))
         .animation(Motion.gentle, value: conversation.prompt)
         #if os(macOS)
         .frame(maxWidth: .infinity)

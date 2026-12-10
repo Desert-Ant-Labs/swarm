@@ -6,8 +6,16 @@ struct BackgroundTasksButton: View {
     let conversation: Conversation
     @State private var showing = false
 
+    /// How far the tap area reaches vertically past the text on touch, taken back from layout.
+    #if os(iOS)
+    private static let reachV: CGFloat = Space.m
+    #else
+    private static let reachV: CGFloat = Space.xs
+    #endif
+
     var body: some View {
         let count = conversation.backgroundWorkCount
+        let footer = conversation.shownFooter
         Button {
             #if os(iOS)
             conversation.sheet = .background
@@ -18,18 +26,19 @@ struct BackgroundTasksButton: View {
             HStack(spacing: Space.xs) {
                 Image(systemName: "circle.dotted")
                     .imageScale(.small)
-                Text(Self.summary(count: count, footer: conversation.shownFooter))
+                Text(Self.summary(count: count, footer: footer, runningTitles: conversation.runningTasks.map(\.title)))
                     .lineLimit(1)
                     .truncationMode(.tail)
             }
             .font(ChatStyle.font(13))
             .foregroundStyle(.secondary)
             .padding(.horizontal, Space.s)
-            .padding(.vertical, Space.xs)
+            .padding(.vertical, Space.xs + Self.reachV)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help(conversation.shownFooter.joined(separator: "\n"))
+        .padding(.vertical, -Self.reachV)
+        .help(footer.joined(separator: "\n"))
         .accessibilityLabel("\(count) background tasks")
         #if os(macOS)
         .popover(isPresented: $showing, arrowEdge: .bottom) {
@@ -38,17 +47,22 @@ struct BackgroundTasksButton: View {
         #endif
     }
 
-    /// "12 in background · general-purpose: waiting on 9 shells": the count, then the first
-    /// line that says more than the count, without the terminal's marks and wide gaps.
-    nonisolated static func summary(count: Int, footer: [String]) -> String {
-        let detail = footer.lazy
+    /// "2 in background · Run unit tests": the count, then the first running task's title or
+    /// cleaned footer line without terminal bullets, clock prefixes or trailing "running".
+    nonisolated static func summary(count: Int, footer: [String], runningTitles: [String] = []) -> String {
+        let taskTitle = runningTitles.first { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        let footerDetail = footer.lazy
             .filter { $0.range(of: #"^\d+ background tasks?$"#, options: .regularExpression) == nil }
             .map { line in
                 line.replacing(/^[◯○◉●⏺]\s*/, with: "")
+                    .replacing(/^\[\d{2}:\d{2}:\d{2}\]\s*/, with: "")
                     .replacing(/\s{2,}/, with: ": ", maxReplacements: 1)
                     .replacing(/\s+/, with: " ")
+                    .replacing(/\s+running$/, with: "")
+                    .trimmingCharacters(in: .whitespaces)
             }
             .first { !$0.isEmpty }
+        let detail = taskTitle ?? footerDetail
         let lead = count > 0 ? "\(count) in background" : nil
         return [lead, detail].compactMap { $0 }.joined(separator: " · ")
     }
