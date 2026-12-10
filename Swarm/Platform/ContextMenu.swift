@@ -79,7 +79,13 @@ private struct MenuActionList: View {
     var body: some View {
         ForEach(items) { item in
             if item.children.isEmpty {
-                Button(item.title, systemImage: item.symbol, role: item.destructive ? .destructive : nil, action: item.action)
+                if item.destructive {
+                    // Explicit destructive tint so the app-level accent tint doesn't recolor the symbol.
+                    Button(item.title, systemImage: item.symbol, role: .destructive, action: item.action)
+                        .tint(Theme.destructive)
+                } else {
+                    Button(item.title, systemImage: item.symbol, action: item.action)
+                }
             } else {
                 Menu(item.title, systemImage: item.symbol) {
                     MenuActionList(items: item.children)

@@ -75,6 +75,7 @@ struct PinsPanel: View {
                     .contextMenu {
                         Button("Copy", systemImage: "doc.on.doc") { Pasteboard.string = pin.body }
                         Button("Unpin", systemImage: "pin.slash", role: .destructive) { model.pins.unpin(pin) }
+                            .tint(Theme.destructive)
                     }
                     .listRowBackground(Color.clear)
             }
@@ -211,6 +212,7 @@ private struct PinDetail: View {
                 Button("Copy", systemImage: "doc.on.doc") { Pasteboard.string = pin.body }
                 Divider()
                 Button("Unpin", systemImage: "pin.slash", role: .destructive) { model.pins.unpin(pin) }
+                    .tint(Theme.destructive)
             } label: {
                 Image(systemName: "ellipsis")
             }
