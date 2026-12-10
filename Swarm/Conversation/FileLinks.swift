@@ -26,7 +26,7 @@ enum FileLinks {
     }
 
     /// Something a message names that a right-click offers to copy on its own.
-    enum Copyable: Equatable {
+    enum Copyable: Equatable, Sendable {
         case path(String)
         case code(String)
 
@@ -79,15 +79,18 @@ enum FileLinks {
         return "[\(text)](\(scheme):\(encoded))"
     }
 
+    private static let trailingLine = NSRegularExpression.fixed(#"(:\d+){1,2}$"#)
+    private static let fileChars = NSRegularExpression.fixed(#"^[\w.~/@+\-]+$"#)
+
     /// `path` without a trailing :line or :line:column.
     private static func stripLine(_ s: String) -> String {
-        s.replacingOccurrences(of: #"(:\d+){1,2}$"#, with: "", options: .regularExpression)
+        trailingLine.replacing(in: s, with: "")
     }
 
     private static func looksLikeFile(_ s: String) -> Bool {
         let p = stripLine(s)
         guard !p.isEmpty, !p.contains(" "), !p.contains("://"),
-              p.range(of: #"^[\w.~/@+\-]+$"#, options: .regularExpression) != nil else { return false }
+              fileChars.matches(p) else { return false }
         if p.hasPrefix("/") || p.hasPrefix("~/") { return p.count > 1 && !p.hasSuffix("/") }
         let ext = (p as NSString).pathExtension.lowercased()
         return fileTypes.contains(ext) && (p.contains("/") || !p.hasPrefix("."))

@@ -114,7 +114,7 @@ struct FileInspector: View {
     }
 
     private var host: Host? {
-        model.session(id: id).flatMap { model.hosts.host(named: $0.host) }
+        model.hosts.host(named: TmuxSession.host(ofID: id))
     }
 
     private func browser(_ path: String, start: String, host: Host, isRoot: Bool) -> some View {

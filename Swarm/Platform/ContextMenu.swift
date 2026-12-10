@@ -55,10 +55,10 @@ extension View {
 /// file path and bit of inline code in it: a right-click can't tell which word it's on, so the
 /// menu names each one.
 enum MessageCopy {
-    static func items(_ markdown: String) -> [MenuAction] {
+    static func items(_ markdown: String, copyables: [FileLinks.Copyable]? = nil) -> [MenuAction] {
         [MenuAction("Copy as Text", symbol: "doc.on.doc") { Pasteboard.string = plainText(markdown) },
          MenuAction("Copy as Markdown", symbol: "text.document") { Pasteboard.string = markdown }]
-            + FileLinks.copyables(in: markdown).map(item)
+            + (copyables ?? FileLinks.copyables(in: markdown)).map(item)
     }
 
     private static func item(_ copyable: FileLinks.Copyable) -> MenuAction {

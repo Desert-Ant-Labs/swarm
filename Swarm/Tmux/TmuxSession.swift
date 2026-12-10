@@ -73,18 +73,22 @@ struct TmuxSession: Codable, Hashable, Identifiable, Sendable {
         return informativeHeadline
     }
 
+    private static let boxDrawing = NSRegularExpression.fixed(#"[─━—_=\-│┃╭╮╰╯]{3,}"#)
+    private static let multiSpace = NSRegularExpression.fixed(#"\s{2,}"#)
+    private static let homePrefix = NSRegularExpression.fixed(#"^/(Users|home)/[^/]+"#)
+    private static let userAtHost = NSRegularExpression.fixed(#"^[\w.-]+@[\w.-]+([\s:]|$)"#)
+
     var informativeHeadline: String? {
         guard let raw = screen.headline else { return nil }
         let words = String(String.UnicodeScalarView(raw.unicodeScalars.filter { $0.properties.generalCategory != .privateUse }))
-        let h = words.replacingOccurrences(of: #"[─━—_=\-│┃╭╮╰╯]{3,}"#, with: " ", options: .regularExpression)
-            .replacingOccurrences(of: #"\s{2,}"#, with: " ", options: .regularExpression)
+        let h = Self.multiSpace.replacing(in: Self.boxDrawing.replacing(in: words, with: " "), with: " ")
             .trimmingCharacters(in: .whitespaces.union(CharacterSet(charactersIn: "—–-:|·─━")))
         guard h.unicodeScalars.filter({ CharacterSet.letters.contains($0) }).count >= 3 else { return nil }
         let lower = h.lowercased()
-        let home = path.replacingOccurrences(of: #"^/(Users|home)/[^/]+"#, with: "~", options: .regularExpression)
+        let home = Self.homePrefix.replacing(in: path, with: "~")
         let repeats = [name, host, hostLabel, path, home, (path as NSString).lastPathComponent].map { $0.lowercased() }
         if repeats.contains(lower) { return nil }
-        if h.range(of: #"^[\w.-]+@[\w.-]+([\s:]|$)"#, options: .regularExpression) != nil { return nil }
+        if Self.userAtHost.matches(h) { return nil }
         if let last = h.last, "$%#❯>".contains(last), h.count < 80 { return nil }
         if !h.contains(" ") && h.count <= 32 { return nil }
         // Claude's tool output, such as a command it ran, isn't something it said.

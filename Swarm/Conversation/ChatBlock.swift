@@ -11,12 +11,36 @@ struct ChatBlock: Identifiable, Equatable, Sendable {
     /// The words a search looks through, lowercased: messages, replies and each step's summary and detail.
     /// Built once with the block, since Find ran it for every block on every keystroke.
     let searchText: String
+    /// Precomputed linkified markdown for assistant replies, built off the main actor.
+    let linkified: String?
+    /// Precomputed image paths in an assistant reply, built off the main actor.
+    let assistantImages: [String]
+    /// Precomputed copyable paths and inline code for context menus, built off the main actor.
+    let copyables: [FileLinks.Copyable]
 
     init(id: String, content: Content, date: Date? = nil) {
         self.id = id
         self.content = content
         self.date = date
         searchText = Self.searchText(of: content).lowercased()
+        switch content {
+        case .assistant(let t):
+            linkified = FileLinks.linkify(t)
+            assistantImages = ThreadMedia.assistantPaths(t)
+            copyables = FileLinks.copyables(in: t)
+        case .user(let t, _), .summary(let t), .skill(_, let t), .report(let t, _):
+            linkified = nil
+            assistantImages = []
+            copyables = FileLinks.copyables(in: t)
+        default:
+            linkified = nil
+            assistantImages = []
+            copyables = []
+        }
+    }
+
+    static func == (a: ChatBlock, b: ChatBlock) -> Bool {
+        a.id == b.id && a.content == b.content && a.date == b.date
     }
 
     private static func searchText(of content: Content) -> String {

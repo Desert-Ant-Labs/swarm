@@ -127,7 +127,7 @@ struct SessionRowsSection: View {
     private func sessionRow(_ row: Sidebar.Row, card: GroupCardSlice.Piece?, shortcut: Int?) -> some View {
         let s = row.session
         let selected = window.selectedID == s.id
-        return SessionRow(session: s, isOpen: model.terminals.existing(s.id) != nil,
+        return SessionRow(session: s,
                           isUnread: !selected && row.unread, isSelected: selected,
                           tag: row.tag, icon: row.icon, lastActive: row.lastActive, machineSymbol: row.machineSymbol,
                           shortcut: shortcut,

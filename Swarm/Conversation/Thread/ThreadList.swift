@@ -20,7 +20,7 @@ struct ThreadList: View {
         let current = find.current
         let found = find.matchSet
         let unreadID = UnreadJumpOverlay.unread(in: conversation, model: model)?.id
-        let state = Self.state(of: conversation)
+        let pinned = model.pins.pinnedMessages
         ScrollView {
             VStack(alignment: .leading, spacing: ChatStyle.space(Space.xl)) {
                 if scroll.hasEarlier(conversation) {
@@ -41,7 +41,8 @@ struct ThreadList: View {
                                 if visible { scroll.unreadSeen = true }
                             }
                     }
-                    ThreadRow(block: block, conversation: conversation, sent: sent)
+                    ThreadRow(block: block, conversation: conversation, sent: sent, isPinned: pinned.contains(block.id))
+                        .equatable()
                         .environment(\.threadMedia, media)
                         .environment(\.findWord, current == block.id ? find.word : nil)
                         .background { FindHighlight(found: found.contains(block.id), current: current == block.id) }
@@ -50,25 +51,9 @@ struct ThreadList: View {
                         .transition(conversation.tookPendingPlace.contains(block.id) ? .identity : ConversationView.arrival)
                         .id(block.id)
                 }
-                ThreadFooter(conversation: conversation, state: state)
+                ThreadFooter(conversation: conversation)
             }
-            .animation(scroll.animateArrivals && !scroll.prepending ? Motion.quick : nil, value: conversation.items.count)
-            .animation(Motion.quick, value: state)
-            // Behind the thread, not in it: a hidden view in the stack still took a gap of spacing,
-            // and the thread moved a line when it came with the agent starting, and again when it went.
-            // ⌘S, or ⇧⌘↩, sends the oldest queued message, whatever the agent's state reads.
-            .background {
-                if conversation.pending.contains(where: \.queued) {
-                    Button("Send Now") { Task { await conversation.sendQueuedNow() } }
-                        .keyboardShortcut("s", modifiers: .command)
-                        .opacity(0)
-                        .accessibilityHidden(true)
-                    Button("Send Now") { Task { await conversation.sendQueuedNow() } }
-                        .keyboardShortcut(.return, modifiers: [.command, .shift])
-                        .opacity(0)
-                        .accessibilityHidden(true)
-                }
-            }
+            .animation(scroll.animateArrivals && !scroll.prepending ? Motion.quick : nil, value: blocks.count)
             .frame(maxWidth: ChatStyle.space(Space.readable), alignment: .leading)
             .environment(\.chatOverhang, overhang)
             .padding(.horizontal, ChatStyle.space(Space.gutter))
@@ -90,6 +75,12 @@ struct ThreadList: View {
         .defaultScrollAnchor(.bottom)
         .onScrollPhaseChange { old, phase in
             if phase == .interacting || phase == .tracking || phase == .decelerating { scroll.scrolledByYou = true }
+            // Wait until deceleration settles at the bottom before trimming earlier blocks, so
+            // scrolling back to the end never hitches mid-gesture.
+            if phase == .idle, scroll.atBottom, scroll.shownBlocks > ThreadScroll.blockPage, !scroll.prepending {
+                var quiet = Transaction(); quiet.disablesAnimations = true
+                withTransaction(quiet) { scroll.shownBlocks = ThreadScroll.blockPage }
+            }
             #if os(iOS)
             // Let go past the pull distance: load what's above, as pull to refresh does, with
             // our own loader in place of the system's spinner.
@@ -112,14 +103,8 @@ struct ThreadList: View {
         .onScrollGeometryChange(for: Bool.self) { geo in
             geo.visibleRect.maxY >= geo.contentSize.height - 80
         } action: { _, isAtBottom in
-            scroll.atBottom = isAtBottom
+            if scroll.atBottom != isAtBottom { scroll.atBottom = isAtBottom }
             scroll.keepTop(isAtBottom ? nil : conversation.blocks)
-            // Back at the end, the stretch read above goes again: the stack isn't lazy, so every
-            // message laid out once stayed laid out, and each arrival cost more the longer you read.
-            if isAtBottom, scroll.shownBlocks > ThreadScroll.blockPage, !scroll.prepending {
-                var quiet = Transaction(); quiet.disablesAnimations = true
-                withTransaction(quiet) { scroll.shownBlocks = ThreadScroll.blockPage }
-            }
         }
         .onChange(of: conversation.items.count) { old, _ in
             guard old == 0 else { return }

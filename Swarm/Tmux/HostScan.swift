@@ -104,7 +104,7 @@ enum HostScan {
       fp=$(fingerprint)
       [ "$fp" = "$fp_was" ] || { fp_was=$fp; changed=$now; }
       if [ $((now - changed)) -le 2 ] || [ $((now - full)) -ge \#(Pace.fullScan) ]; then
-        full=$now
+        if [ $((now - full)) -ge \#(Pace.fullScan) ]; then force_full=1; full=$now; else force_full=0; fi
         scan > "$tmp/out.new"
         if cmp -s "$tmp/out.new" "$tmp/out"; then rm -f "$tmp/out.new"; else mv -f "$tmp/out.new" "$tmp/out"; fresh=1; fi
       fi
@@ -171,7 +171,8 @@ enum HostScan {
           done
         }
         scan() {
-          rm -f "$tmp"/list-* "$tmp"/session-*
+          rm -f "$tmp"/list-* "$tmp"/session-* "$tmp"/panes-*
+          mkdir -p "$tmp/cache"
           # Swarm's kit gone, such as after a cleanup of ~/.cache: the app puts it back.
           [ -x "$HOME/.cache/swarm/bin/swarm" ] && [ -e "$HOME/.local/state/swarm/host" ] || echo "@K~|~missing"
           PS=$(procs pid=,ppid=,comm=)
@@ -188,15 +189,29 @@ enum HostScan {
                 name=${line%%"$S"*}
                 pid=${line##*"$S"}
                 rest=${line%"$S"*}
-                tail=$($T capture-pane -p -J -t "=$name:" 2>/dev/null | sed 's/[[:space:]]*$//' | awk '$0 != "" || !b { print } { b = $0 == "" }' | tail -n 50 | base64 | tr -d '\n')
                 dir=${rest##*"$S"}
-                branch=$(git -C "$dir" symbolic-ref --short -q HEAD 2>/dev/null)
+                # Pull window_activity (4th field) to skip capture-pane when a session was quiet.
+                act=$(printf '%s\n' "$line" | awk -F'~\\|~' '{ print $4 }')
+                ck=$(printf '%s_%s' "$k" "$name" | tr -c 'A-Za-z0-9_' '_')
+                cf="$tmp/cache/$ck"
+                cact=""; cdir=""; tail=""; branch=""
+                if [ "${force_full:-1}" != 1 ] && [ -f "$cf" ]; then
+                  { IFS= read -r cact; IFS= read -r cdir; IFS= read -r branch; IFS= read -r tail; } < "$cf"
+                fi
+                if [ -z "$tail" ] || [ "$cact" != "$act" ]; then
+                  tail=$($T capture-pane -p -J -t "=$name:" 2>/dev/null | sed 's/[[:space:]]*$//' | awk '$0 != "" || !b { print } { b = $0 == "" }' | tail -n 50 | base64 | tr -d '\n')
+                fi
+                if [ -z "$cdir" ] || [ "$cdir" != "$dir" ]; then
+                  branch=$(git -C "$dir" symbolic-ref --short -q HEAD 2>/dev/null)
+                fi
+                printf '%s\n%s\n%s\n%s\n' "$act" "$dir" "$branch" "$tail" > "$cf.new" && mv -f "$cf.new" "$cf"
                 printf '%s%s%s%s%s%s%s%s%s\n' "$sock" "$S" "$rest" "$S" "$(busy_of "$pid")" "$S" "$tail" "$S" "$branch" > "$tmp/session-$k-$i"
               ) &
             done < "$tmp/list-$k"
-            $T list-panes -a -F "@P${S}${sock}${S}#{pane_id}${S}#{session_name}${S}#{pane_pid}${S}#{window_active}#{pane_active}" 2>/dev/null
+            $T list-panes -a -F "#{pane_id}${S}#{session_name}${S}#{pane_pid}${S}#{window_active}#{pane_active}${S}#{window_id}" 2>/dev/null > "$tmp/panes-$k"
+            awk -F'~\\|~' -v s="$S" -v sock="$sock" '{ printf "@P%s%s%s%s%s%s%s%s%s%s\n", s, sock, s, $1, s, $2, s, $3, s, $4 }' "$tmp/panes-$k"
             PANES="$PANES
-        $($T list-panes -a -F "#{pane_pid} #{session_name}:#{window_id}.#{pane_id}" 2>/dev/null)"
+        $(awk -F'~\\|~' '{ printf "%s %s:%s.%s\n", $3, $2, $5, $1 }' "$tmp/panes-$k")"
           done
           wait
           cat "$tmp"/session-* 2>/dev/null
@@ -243,8 +258,11 @@ enum HostScan {
 
     static func isoDate(_ s: String) -> Date? {
         guard !s.isEmpty else { return nil }
-        return (try? Date(s, strategy: .iso8601.year().month().day().time(includingFractionalSeconds: true)))
-            ?? (try? Date(s, strategy: .iso8601))
+        if s.contains(".") {
+            return (try? Date(s, strategy: .iso8601.year().month().day().time(includingFractionalSeconds: true)))
+                ?? (try? Date(s, strategy: .iso8601))
+        }
+        return try? Date(s, strategy: .iso8601)
     }
 
     /// Reads the scan's output into sessions, each joined to its live agent run.

@@ -51,7 +51,14 @@ struct Pin: Identifiable, Equatable {
 @MainActor
 @Observable
 final class PinStore {
-    private(set) var pins: [Pin] = []
+    private(set) var pins: [Pin] = [] {
+        didSet {
+            let next = Set(pins.compactMap(\.source.message))
+            if next != pinnedMessages { pinnedMessages = next }
+        }
+    }
+    /// O(1) lookup of pinned message ids for `ThreadList`.
+    private(set) var pinnedMessages: Set<String> = []
     private(set) var folder: URL?
     /// Whether the folder is iCloud Drive's, shared with the other devices.
     private(set) var shared = false
@@ -102,7 +109,7 @@ final class PinStore {
             .sorted { $0.pinned > $1.pinned }
     }
 
-    func isPinned(message: String) -> Bool { pins.contains { $0.source.message == message } }
+    func isPinned(message: String) -> Bool { pinnedMessages.contains(message) }
 
     func pin(_ text: String, source: Pin.Source) {
         guard let folder else { return }

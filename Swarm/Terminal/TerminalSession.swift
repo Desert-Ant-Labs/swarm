@@ -55,8 +55,12 @@ final class TerminalSession: NSObject {
     @ObservationIgnored private var suspended = false
     /// True once the PTY connected at least once, so later starts attach instead of creating.
     @ObservationIgnored private var hasAttached = false
-    /// Long enough that switching away and back stays instant.
+    /// Long enough that switching away and back stays instant without holding idle PTYs on iOS.
+    #if os(iOS)
+    private static let offscreenGrace: Duration = .seconds(6)
+    #else
     private static let offscreenGrace: Duration = .seconds(20)
+    #endif
 
     private enum Outbound {
         case data([UInt8])
@@ -270,6 +274,13 @@ final class TerminalSession: NSObject {
         }
     }
 
+    /// Marks an off-screen terminal suspended so it only reconnects when brought back on screen.
+    func markSuspendedIfOffscreen() {
+        guard !isShell else { return }
+        stop()
+        suspended = true
+    }
+
     func stop() {
         generation += 1
         suspension?.cancel()
@@ -461,16 +472,21 @@ final class TerminalRegistry {
         order.removeAll { $0 == id }
     }
 
-    /// Marks terminals stale after 20s away, since iOS suspends sockets and a dead connection looks open until used.
-    /// Also reapplies the palette, which the renderer can lose in the background.
+    /// Marks visible terminals stale after 20s away, since iOS suspends sockets and a dead
+    /// connection looks open until used. Off-screen terminals stay suspended until viewed so
+    /// foregrounding never reconnects hidden PTYs or drains sshd's channel budget.
     func resumeAll() {
         let away = backgroundedAt.map { Date.now.timeIntervalSince($0) } ?? 0
         backgroundedAt = nil
         for t in terminals.values {
-            DispatchQueue.main.async { t.applyColors() }
-            if away > 20, case .live = t.state { t.stale = true }
-            if t.view.window != nil { t.refreshIfStale() }
-            t.resumeIfNeeded()
+            if t.view.window != nil {
+                DispatchQueue.main.async { t.applyColors() }
+                if away > 20, case .live = t.state { t.stale = true }
+                t.refreshIfStale()
+                t.resumeIfNeeded()
+            } else {
+                t.markSuspendedIfOffscreen()
+            }
         }
     }
 

@@ -23,8 +23,10 @@ struct WorkspaceToolbar: ToolbarContent {
     @Environment(\.openWindow) private var openWindow
     #endif
 
-    private var session: TmuxSession? { model.session(id: id) }
-    private var hasConversation: Bool { session?.hasConversation == true }
+    /// Stable session identity so the toolbar doesn't redraw on every host scan.
+    private var identity: SessionStore.Identity? { model.sessions.identity(of: id) }
+    private var hasConversation: Bool { identity?.hasConversation == true }
+    private var agent: (any AgentPlugin)? { identity?.agent.flatMap(Agents.plugin) }
     private var mode: Mode { model.mode(for: id) }
     private var panelOpen: Bool {
         model.files.isOpen(id)
@@ -48,7 +50,7 @@ struct WorkspaceToolbar: ToolbarContent {
             }
         }
         #endif
-        if !isMinimal, hasConversation, let agent = session?.agent {
+        if !isMinimal, hasConversation, let agent {
             ToolbarItem(placement: .primaryAction) {
                 Button { Keyboard.dismiss(); model.toggleMode(for: id) } label: {
                     Group {
@@ -130,10 +132,10 @@ struct WorkspaceToolbar: ToolbarContent {
                     }
                     Divider()
                 }
-                if session?.hasConversation == true {
+                if hasConversation {
                     Button("Find", systemImage: "magnifyingglass") { window.findInConversation += 1 }
                 }
-                if session != nil {
+                if identity != nil {
                     Button("Session Info…", systemImage: "info.circle") { window.sessionInfo = id }
                         .keyboardShortcut("i", modifiers: .command)
                 }
@@ -156,9 +158,11 @@ struct WorkspaceToolbar: ToolbarContent {
                         window.selectedID = nil
                     }
                 }
-                if let session {
-                    Button("End Session", systemImage: "xmark", role: .destructive) { model.endSession(session) }
-                        .tint(Theme.destructive)
+                if identity != nil {
+                    Button("End Session", systemImage: "xmark", role: .destructive) {
+                        if let session = model.session(id: id) { model.endSession(session) }
+                    }
+                    .tint(Theme.destructive)
                 }
                 #if os(iOS)
                 Divider()

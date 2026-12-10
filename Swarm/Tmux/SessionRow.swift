@@ -6,7 +6,6 @@ import SwiftUI
 /// skips the rows that didn't change.
 struct SessionRow: View, Equatable {
     let session: TmuxSession
-    let isOpen: Bool
     var isUnread = false
     var isSelected = false
     var tag: SessionTag? = nil
@@ -23,7 +22,7 @@ struct SessionRow: View, Equatable {
 
     /// Leaves out `editTag`: a closure can't be compared, and it only ever opens this session's sheet.
     nonisolated static func == (a: SessionRow, b: SessionRow) -> Bool {
-        a.session == b.session && a.isOpen == b.isOpen && a.isUnread == b.isUnread && a.isSelected == b.isSelected
+        a.session == b.session && a.isUnread == b.isUnread && a.isSelected == b.isSelected
             && a.tag == b.tag && a.icon == b.icon && a.lastActive == b.lastActive && a.machineSymbol == b.machineSymbol
             && a.shortcut == b.shortcut && a.headlineLines == b.headlineLines
     }
@@ -120,6 +119,7 @@ struct SessionRow: View, Equatable {
 /// holding ⌘ redraws these and not the list.
 private struct RowStateOrAge: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.sidebarVisible) private var sidebarVisible
     let state: AgentState
     let lastActive: Date
     let shortcut: Int?
@@ -128,7 +128,7 @@ private struct RowStateOrAge: View {
         let key = shortcut != nil && model.commandHeld ? shortcut : nil
         Group {
             if state == .working || state == .needsYou {
-                StatusIndicator(state: state)
+                StatusIndicator(state: state, running: sidebarVisible)
                     .transition(.opacity.combined(with: .scale(scale: 0.6)))
             } else {
                 AgeText(date: lastActive)

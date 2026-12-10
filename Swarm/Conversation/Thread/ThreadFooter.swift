@@ -5,10 +5,10 @@ import SwiftUI
 struct ThreadFooter: View {
     @Environment(AppModel.self) private var model
     let conversation: Conversation
-    let state: AgentState
     @State private var sendNow: PendingMessage?
 
     var body: some View {
+        let state = ThreadList.state(of: conversation)
         ForEach(conversation.pending) { message in
             QueuedMessageRow(message: message, conversation: conversation,
                              working: state == .working, sendNow: $sendNow)
@@ -38,6 +38,18 @@ struct ThreadFooter: View {
             .animation(active ? Motion.quick : nil, value: active)
             .padding(.top, ChatStyle.space(Space.xxs))
             .accessibilityHidden(!active)
+            .background {
+                if conversation.pending.contains(where: \.queued) {
+                    Button("Send Now") { Task { await conversation.sendQueuedNow() } }
+                        .keyboardShortcut("s", modifiers: .command)
+                        .opacity(0)
+                        .accessibilityHidden(true)
+                    Button("Send Now") { Task { await conversation.sendQueuedNow() } }
+                        .keyboardShortcut(.return, modifiers: [.command, .shift])
+                        .opacity(0)
+                        .accessibilityHidden(true)
+                }
+            }
             .id("status")
     }
 }

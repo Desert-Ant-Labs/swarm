@@ -11,8 +11,10 @@ actor TranscriptReader {
         static let pollInterval: Duration = .milliseconds(1500)
         /// How long polling stands in after the stream kept failing.
         static let streamRetry: TimeInterval = 60
-        /// How often the transcript is found again, since `/clear` starts a new file.
-        static let relocateInterval: TimeInterval = 8
+        /// How often the transcript is found again after a slash command (such as `/clear`).
+        static let relocateAfterCommand: TimeInterval = 8
+        /// Fallback re-check interval while streaming when no command was sent.
+        static let relocateInterval: TimeInterval = 60
         /// How long after a command a newer transcript beside the current one counts as this
         /// session's new conversation.
         static let newConversationWindow: TimeInterval = 30
@@ -131,6 +133,8 @@ actor TranscriptReader {
                 if Task.isCancelled { return }
             }
             await poll()
+            // Start streaming right away after the initial read finds the file instead of sleeping 1.5s.
+            if mayStream, path != nil, offset > 0 { continue }
             try? await Task.sleep(for: Timing.pollInterval)
         }
     }
@@ -198,8 +202,10 @@ actor TranscriptReader {
                         break
                     }
                 }
-                // `/clear` starts a new file, which the stream doesn't follow.
-                if Date.now.timeIntervalSince(lastLocate) > Timing.relocateInterval {
+                // `/clear` starts a new file, which the stream doesn't follow. Re-check quickly
+                // right after a command was sent, and only as a slow fallback otherwise.
+                let interval = commandSentAt != nil ? Timing.relocateAfterCommand : Timing.relocateInterval
+                if Date.now.timeIntervalSince(lastLocate) > interval {
                     try? await locate()
                     guard self.path == path else { break }
                 }
@@ -303,9 +309,20 @@ actor TranscriptReader {
         send(news, as: .reread)
     }
 
-    /// New lines at the end, parsed with the live parser.
+    /// New lines at the end, parsed with the live parser. Skips emitting when nothing visible changed.
     private func read(_ data: Data, from path: String) {
+        let beforeBlocks = thread.blocks.version
+        let beforeTitle = thread.title
+        let beforeTodos = thread.todos
+        let beforeRunning = thread.runningTasks
+        let beforeFinished = thread.finishedTasks
+        let beforeFolder = thread.agentFolder
         let news = thread.append(TranscriptRecorder.events(of: data, with: parser), imagesIn: path)
+        let settingsChanged = news.settings.model != nil || news.settings.effort != nil || news.settings.permissions != nil
+        guard thread.blocks.version != beforeBlocks || !news.arrivals.isEmpty || settingsChanged
+                || thread.title != beforeTitle || thread.todos != beforeTodos
+                || thread.runningTasks != beforeRunning || thread.finishedTasks != beforeFinished
+                || thread.agentFolder != beforeFolder else { return }
         send(news, as: .arrival)
     }
 

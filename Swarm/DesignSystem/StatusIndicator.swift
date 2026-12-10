@@ -14,13 +14,19 @@ struct StatusIndicator: View {
                 WorkingRing(size: size, running: running)
                     .transition(.opacity.combined(with: .scale(scale: 0.6)))
             case .needsYou:
-                Circle()
-                    .fill(Theme.attention)
-                    .frame(width: size * 0.6, height: size * 0.6)
-                    .phaseAnimator([1.0, 0.55]) { dot, phase in dot.opacity(phase) } animation: { _ in
-                        .easeInOut(duration: 1.1)
-                    }
-                    .transition(.opacity.combined(with: .scale(scale: 0.4)))
+                if running {
+                    Circle()
+                        .fill(Theme.attention)
+                        .frame(width: size * 0.6, height: size * 0.6)
+                        .phaseAnimator([1.0, 0.55]) { dot, phase in dot.opacity(phase) } animation: { _ in
+                            .easeInOut(duration: 1.1)
+                        }
+                        .transition(.opacity.combined(with: .scale(scale: 0.4)))
+                } else {
+                    Circle()
+                        .fill(Theme.attention)
+                        .frame(width: size * 0.6, height: size * 0.6)
+                }
             case .idle, .none:
                 EmptyView()
             }

@@ -22,6 +22,7 @@ struct CompactRoot<Session: View>: View {
 
             ZStack(alignment: .topLeading) {
                 NavigationStack { SessionListView() }
+                    .environment(\.sidebarVisible, progress > 0)
                     .frame(width: width)
                     .offset(x: reduceMotion ? 0 : (progress - 1) * 40)
                     .opacity(reduceMotion ? (progress > 0 ? 1 : 0) : 1)

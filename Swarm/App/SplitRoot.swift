@@ -167,6 +167,7 @@ struct SplitRoot<Session: View, Panel: View>: View {
 
     private var sessionList: some View {
         SessionListView()
+            .environment(\.sidebarVisible, window.columns != .detailOnly)
             .navigationSplitViewColumnWidth(min: ColumnLayout.sidebarMinWidth, ideal: ColumnLayout.sidebarIdealWidth, max: ColumnLayout.sidebarMaxWidth)
             #if os(iOS)
             .sidebarWidth(min: ColumnLayout.sidebarMinWidth, ideal: CGFloat(sidebarWidth), max: ColumnLayout.sidebarMaxWidth)

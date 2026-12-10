@@ -160,9 +160,8 @@ final class AppModel {
     private var conversations: [String: Conversation] = [:]
     /// Their ids, the most recently opened last.
     private var conversationOrder: [String] = []
-    /// How many conversations stay in memory besides the ones a window shows. All of them were
-    /// kept, each with its whole history, and the app slowed the longer it ran.
-    private static let keptConversations = 4
+    /// How many conversations stay in memory besides the ones a window shows.
+    private static let keptConversations = 8
 
     /// Creates a session's terminal and conversation before the view draws them, since
     /// creating observed objects during a SwiftUI update is a mutation mid-update.
@@ -201,6 +200,16 @@ final class AppModel {
         conversations[session.id] = made
         return made
     }
+    /// Pauses active conversation streams while iOS suspends the app.
+    func pauseConversations() {
+        for c in conversations.values { c.pause() }
+    }
+
+    /// Resumes conversations that still have visible views after returning to the foreground.
+    func resumeConversations() {
+        for c in conversations.values { c.resume() }
+    }
+
     /// Lets go of conversations opened longest ago, keeping every one a window shows.
     private func trimConversations() {
         let shown = Set(windows.compactMap(\.selectedID))
@@ -420,6 +429,7 @@ final class AppModel {
         conversations[oldID]?.end()
         conversations[oldID] = nil
         conversationOrder.removeAll { $0 == oldID }
+        chromes[oldID] = nil
         files.discardState(for: oldID)
     }
 

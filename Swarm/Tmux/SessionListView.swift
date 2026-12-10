@@ -8,7 +8,9 @@ struct SessionListView: View {
     @Environment(WindowState.self) private var window
     @Environment(\.isRegularWidth) private var isRegularWidth
     @Environment(\.listFillsWindow) private var compact
+    @Environment(\.sidebarVisible) private var sidebarVisible
     @State private var dialogs = SessionListDialogs()
+    @State private var retainingClock = false
 
     var body: some View {
         // The store's snapshot, not its sessions: it changes only when a row would look
@@ -40,7 +42,21 @@ struct SessionListView: View {
             #if os(iOS)
             .containerBackground(Theme.sidebar, for: .navigation)
             #endif
-        .animation(Motion.quick, value: sidebar.animationKey)
+        .onChange(of: sidebarVisible, initial: true) { _, visible in
+            if visible, !retainingClock {
+                retainingClock = true
+                SidebarClock.shared.retain()
+            } else if !visible, retainingClock {
+                retainingClock = false
+                SidebarClock.shared.release()
+            }
+        }
+        .onDisappear {
+            if retainingClock {
+                retainingClock = false
+                SidebarClock.shared.release()
+            }
+        }
         .sensoryFeedback(.impact(weight: .light), trigger: Set(waiting)) { old, new in
             !new.subtracting(old).isEmpty
         }

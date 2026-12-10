@@ -121,6 +121,8 @@ final class SessionStore {
         self.marks = marks
         self.log = log
         marks.share = { [weak log] host, line in log?.share(host, line) }
+        marks.shareAll = { [weak log] line in log?.shareAll(line) }
+        marks.layoutHost = { [weak log] in log?.resolvedLayoutHost }
         log.arrange = { [weak self] in self?.arrange() }
         loadCache()
         refreshSidebar()
@@ -235,6 +237,7 @@ final class SessionStore {
         case .failed(let error, let number):
             guard isNewest(number, from: name) else { return }
             markHostFailed(name, error)
+            arrange()
         case .command(let command):
             onCommand(command)
             return
@@ -243,7 +246,6 @@ final class SessionStore {
             return
         }
         if !hasScanned { hasScanned = true }
-        arrange()
         publishSoon()
     }
 
@@ -270,10 +272,10 @@ final class SessionStore {
         provisioner.prepare(host, kitMissing: snapshot.kitMissing)
         for id in marks.noteScan(found, host: name) { onNewUnderOldName(id) }
         failingSince[name] = nil
-        // One write, and none when nothing changed: every write redraws the list and the open session.
-        let updated = sessions.filter { $0.host != name } + found
-        if updated != sessions { sessions = updated }
         if hostState[name] != .ok(found.count) { hostState[name] = .ok(found.count) }
+        // Arrange before writing `sessions` so multi-host scans write `sessions` and `index()` once.
+        let merged = sessions.filter { $0.host != name } + found
+        arrange(merged)
         for (old, new) in renames { onRename(old, new) }
     }
 
@@ -329,16 +331,17 @@ final class SessionStore {
     /// Puts sessions in the saved order (see `SessionOrdering`) and forgets the read marks of
     /// sessions gone from hosts that answered. Writes back only what changed: each write notifies
     /// every view that reads it, and saves the marks.
-    private func arrange() {
+    private func arrange(_ input: [TmuxSession]? = nil) {
+        let current = input ?? sessions
         let answered = Set(hostState.compactMap { if case .ok = $1 { $0 } else { nil } })
-        let result = SessionOrdering.arrange(sessions, order: marks.order, dragged: marks.placed, groups: marks.groups,
-                                             startedFrom: SessionOrdering.origins(startedFrom, of: sessions), answered: answered)
+        let result = SessionOrdering.arrange(current, order: marks.order, dragged: marks.placed, groups: marks.groups,
+                                             startedFrom: SessionOrdering.origins(startedFrom, of: current), answered: answered)
         let live = Set(result.sessions.map(\.id))
         startedFrom = startedFrom.filter { live.contains($0.key) || Date.now.timeIntervalSince1970 - $0.value.at < 600 }
         for (id, group) in result.joinGroup { marks.setGroup(group, for: id) }
         if result.sessions != sessions { sessions = result.sessions }
         if result.order != marks.order { marks.order = result.order }
-        marks.forgetReads(keeping: Set(result.sessions.map(\.id)), answered: answered)
+        marks.forgetReads(keeping: live, answered: answered)
     }
 
     // MARK: - Per session
@@ -417,8 +420,11 @@ final class SessionStore {
     /// What kind of machine each host is, detected once and remembered.
     var machines: [String: Machine] { provisioner.machines }
 
+    /// Flushes pending state log lines immediately, before the app suspends.
+    func flushStateLog() { log.flushNow() }
+
     /// Moves `id` just before `target`, or to the end without one, in a list that may skip rows.
-    func move(_ id: String, before target: String?) {
+    func move(_ id: String, before target: String?, share: Bool = true) {
         guard id != target, let from = sessions.firstIndex(where: { $0.id == id }) else { return }
         marks.placed.insert(id)
         var list = sessions
@@ -428,7 +434,7 @@ final class SessionStore {
         sessions = list
         let shown = list.map(\.id)
         marks.order = shown + marks.order.filter { !shown.contains($0) }
-        marks.shareOrder()
+        if share { marks.shareOrder() }
         refreshSidebar()
     }
 
