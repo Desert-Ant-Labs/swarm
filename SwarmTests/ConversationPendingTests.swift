@@ -80,4 +80,31 @@ struct ConversationPendingTests {
         menu.prompt = nil
         #expect(menu.shown(over: before) == menu)
     }
+
+    @Test func promoteMovesOnlyChosenMessageAheadOfQueuedRest() {
+        var pending = PendingMessages()
+        let sent = PendingMessage(text: "Already sending", queued: false)
+        let first = PendingMessage(text: "First", queued: true)
+        let second = PendingMessage(text: "Second", queued: true)
+        let third = PendingMessage(text: "Third", queued: true)
+        for m in [sent, first, second, third] { pending.add(m) }
+
+        pending.promote(second.id)
+
+        #expect(pending.all.map(\.id) == [sent.id, second.id, first.id, third.id])
+        #expect(pending.all.map(\.queued) == [false, false, true, true])
+    }
+
+    @Test func recallQueueWaitsBetweenRecallAndBackspace() throws {
+        let host = Host(name: "mini", address: "mini", user: "me")
+        let session = TmuxSession(host: "mini", name: "app", windows: 1, attached: false,
+                                  activity: .now, created: .now, command: "claude", path: "/app", tail: [])
+        let pane = PaneInput(host: host, tmux: TmuxCommand(session), source: ClaudeTranscripts())
+        let cmd = try #require(pane.recallQueueCommand(length: 60))
+        let up = try #require(cmd.range(of: "'Up'"))
+        let sleep = try #require(cmd.range(of: "sleep 0.4"))
+        let bspace = try #require(cmd.range(of: "-N 60 'BSpace'"))
+        #expect(up.upperBound < sleep.lowerBound)
+        #expect(sleep.upperBound < bspace.lowerBound)
+    }
 }

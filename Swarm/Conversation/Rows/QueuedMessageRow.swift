@@ -8,8 +8,11 @@ struct QueuedMessageRow: View {
     let conversation: Conversation
     /// Whether the agent is working.
     let working: Bool
-    /// Waiting its turn: sent while the agent was working, and it still is.
-    private var waits: Bool { working && message.queued }
+    /// Waiting its turn: sent while the agent was working, and it still is (or another queued
+    /// message is interrupting it now).
+    private var waits: Bool { (working || conversation.sendingQueued) && message.queued }
+    /// This specific message is being sent now.
+    private var sending: Bool { conversation.sendingQueuedID == message.id }
     /// The message tapped once; a second tap sends it now.
     @Binding var sendNow: PendingMessage?
 
@@ -18,9 +21,9 @@ struct QueuedMessageRow: View {
             UserBubble(text: message.text, host: conversation.host, segments: conversation.segments)
                 .environment(\.textSelectable, false)
                 .environment(\.imagesUseMessageMenu, true)
-                .opacity(waits && !conversation.sendingQueued ? 0.55 : 1)
-                .animation(Motion.quick, value: conversation.sendingQueued)
-            if waits, conversation.sendingQueued {
+                .opacity(waits && !sending ? 0.55 : 1)
+                .animation(Motion.quick, value: sending)
+            if sending {
                 HStack(spacing: ChatStyle.space(Space.xs)) {
                     Loading(size: .small)
                     Text("Sending")
@@ -42,7 +45,7 @@ struct QueuedMessageRow: View {
         .contentShape(Rectangle())
         .menu {
             var items = MessageCopy.items(message.text)
-            if waits {
+            if waits, !conversation.sendingQueued {
                 items.append(MenuAction("Send Now", symbol: "arrow.up.circle") {
                     Task { await conversation.sendQueuedNow(message) }
                 })
@@ -59,7 +62,7 @@ struct QueuedMessageRow: View {
         .swipeToDelete(action: delete)
         #endif
         .onTapGesture {
-            guard waits else { return }
+            guard waits, !conversation.sendingQueued else { return }
             if sendNow == message {
                 sendNow = nil
                 Task { await conversation.sendQueuedNow(message) }

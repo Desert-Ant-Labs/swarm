@@ -21,6 +21,12 @@ final class AgentInput {
         static let afterCode: Duration = .milliseconds(500)
         /// Between the interrupt and Enter, on the host: the agent needs a moment to put the queue back.
         static let interruptToEnter: Double = 0.7
+        /// How long to wait for the agent to stop working after an interrupt, or to start working
+        /// after sending a promoted message, before re-queueing the remaining messages.
+        static let waitForIdle: Duration = .milliseconds(2500)
+        static let waitForWorking: Duration = .milliseconds(3000)
+        static let initialStateWait: Duration = .milliseconds(400)
+        static let pollStep: Duration = .milliseconds(250)
         /// The longest the queue shows as sending when the agent doesn't take it up.
         static let sendingQueued: Duration = .seconds(10)
         static let afterChoice: Duration = .milliseconds(400)
@@ -33,8 +39,10 @@ final class AgentInput {
     private(set) var pending: PendingMessages
     /// An answer to the question card is on its way.
     private(set) var isAnswering = false
-    /// Send Now is on its way: the queued messages show as sending until the agent takes them.
-    private(set) var sendingQueued = false
+    /// The queued message currently being sent now, if any.
+    private(set) var sendingQueuedID: PendingMessage.ID?
+    /// Send Now is on its way for a queued message.
+    var sendingQueued: Bool { sendingQueuedID != nil }
     /// A message didn't get through: the send failed, or the agent idles with it unread because
     /// a terminal menu took the keys. Shown as a dot on the terminal button.
     private(set) var blocked = false
@@ -99,22 +107,29 @@ final class AgentInput {
         }
         let echo = PendingMessage(text: trimmed, queued: queued ?? shown.working)
         if !isCommand { withAnimation(Motion.quick) { pending.add(echo) } }
+        try await serialized {
+            do {
+                try await pane.send(trimmed, isCommand: isCommand)
+                sendFailed = false
+            } catch {
+                pending.remove(echo.id)
+                sendFailed = true
+                updateBlocked()
+                throw error
+            }
+            if isCommand { await reader.commandSent() }
+            await readScreen()
+        }
+    }
+
+    /// Runs `body` after any prior send finishes, so pane keys never interleave.
+    private func serialized<T>(_ body: () async throws -> T) async rethrows -> T {
         let previous = lastSend
         let (done, finish) = AsyncStream<Void>.makeStream()
         lastSend = Task { for await _ in done {} }
         defer { finish.finish() }
         await previous?.value
-        do {
-            try await pane.send(trimmed, isCommand: isCommand)
-            sendFailed = false
-        } catch {
-            pending.remove(echo.id)
-            sendFailed = true
-            updateBlocked()
-            throw error
-        }
-        if isCommand { await reader.commandSent() }
-        await readScreen()
+        return try await body()
     }
 
     /// Enters a sign-in code into the agent's waiting field.
@@ -135,55 +150,123 @@ final class AgentInput {
 
     func interrupt() async { await press(source.interruptKey) }
 
-    /// Sends one queued message now, the oldest without `message`, and leaves the rest queued.
-    /// Interrupting the agent makes it take its whole queue, so with more than one queued, the
-    /// queue comes back first, as Delete takes it, then the agent is interrupted, the message
-    /// goes in on its own and the rest are queued again, in order.
+    /// Sends one queued message now, the oldest without `message`, and leaves the rest queued in
+    /// order. Interrupting the agent makes it take its whole queue, so with more than one queued,
+    /// the queue is recalled and cleared first, the agent is interrupted until idle, only the chosen
+    /// message is sent, and the remaining messages are re-queued only once the agent is working again.
     func sendQueuedNow(_ message: PendingMessage? = nil) async {
-        let queued = pending.all.filter(\.queued)
-        guard !sendingQueued, let chosen = message ?? queued.first else { return }
-        guard queued.count > 1, source.recallQueue(length: 1) != nil else { return await sendAllQueuedNow() }
-        sendingQueued = true
-        defer { sendingQueued = false }
-        let length = queued.map(\.text.count).reduce(0, +) + max(queued.count - 1, 0) + 2
-        var recalled = false
-        guard await runKeys({ recalled = try await $0.recallQueue(length: length) }), recalled else { return }
-        for m in queued { pending.remove(m.id) }
-        guard await runKeys({ try await $0.press([source.interruptKey], pause: 0) }) else { return }
-        try? await Task.sleep(for: .seconds(Timing.interruptToEnter))
-        await readScreen()
-        try? await send(chosen.text)
-        for m in queued where m.id != chosen.id { try? await send(m.text, queued: true) }
+        guard !sendingQueued else { return }
+        await serialized {
+            let queued = pending.all.filter(\.queued)
+            let chosen: PendingMessage?
+            if let message {
+                chosen = queued.first { $0.id == message.id }
+            } else {
+                chosen = queued.first
+            }
+            guard let chosen else { return }
+            guard queued.count > 1, source.recallQueue(length: 1) != nil else {
+                await sendAllQueuedNow(chosen.id)
+                return
+            }
+            sendingQueuedID = chosen.id
+            defer { sendingQueuedID = nil }
+            let rest = queued.filter { $0.id != chosen.id }
+            let length = Self.recallLength(for: queued)
+            var recalled = false
+            guard await runKeys({ recalled = try await $0.recallQueue(length: length) }), recalled else { return }
+            guard await runKeys({ try await $0.press([source.interruptKey], pause: 0) }) else { return }
+            await waitForWorking(false, timeout: Timing.waitForIdle)
+            withAnimation(Motion.quick) { pending.promote(chosen.id) }
+            let isCommand = source.isCommand(chosen.text)
+            do {
+                try await pane.send(chosen.text, isCommand: isCommand)
+                sendFailed = false
+            } catch {
+                sendFailed = true
+                updateBlocked()
+                return
+            }
+            if isCommand { await reader.commandSent() }
+            await waitForWorking(true, timeout: Timing.waitForWorking)
+            for m in rest where pending.contains(m.id) {
+                do {
+                    try await pane.send(m.text, isCommand: false)
+                    sendFailed = false
+                } catch {
+                    pending.remove(m.id)
+                    sendFailed = true
+                    updateBlocked()
+                    break
+                }
+            }
+            await readScreen()
+        }
     }
 
-    /// Interrupts the agent so it takes up the queue, then Enter in case it put the queue back
-    /// in its input box.
+    /// Interrupts the agent so it takes up the single queued message, then Enter in case it put
+    /// the message back in its input box.
     /// Both keys go in one command, the pause on the host: two round trips and a wait here
     /// made it feel stuck over a phone link.
-    private func sendAllQueuedNow() async {
+    private func sendAllQueuedNow(_ id: PendingMessage.ID) async {
         guard !sendingQueued else { return }
-        sendingQueued = true
+        sendingQueuedID = id
+        defer { sendingQueuedID = nil }
         guard await runKeys({ try await $0.press([source.interruptKey, "Enter"], pause: Timing.interruptToEnter) }) else {
-            sendingQueued = false
             return
         }
         screen?.assume { $0.prompt = nil }
         await readScreen()
-        try? await Task.sleep(for: Timing.sendingQueued)
-        sendingQueued = false
+        let deadline = ContinuousClock.now + Timing.sendingQueued
+        while ContinuousClock.now < deadline, pending.contains(id) {
+            try? await Task.sleep(for: Timing.pollStep)
+        }
     }
 
     /// Takes queued messages back: one, or all of them. The agent keeps one queue, so taking one
     /// back recalls them all and queues the rest again, in order.
     func deleteQueued(_ message: PendingMessage? = nil) async {
-        let queued = pending.all
-        let keep = message.map { m in queued.filter { $0.id != m.id } } ?? []
-        let length = queued.map(\.text.count).reduce(0, +) + max(queued.count - 1, 0) + 2
-        var recalled = false
-        guard await runKeys({ recalled = try await $0.recallQueue(length: length) }), recalled else { return }
-        pending.removeAll()
-        for m in keep { try? await send(m.text, queued: m.queued || shown.working) }
+        await serialized {
+            let queued = pending.all.filter(\.queued)
+            let target = queued.isEmpty ? pending.all : queued
+            guard !target.isEmpty else { return }
+            let keep = message.map { m in target.filter { $0.id != m.id } } ?? []
+            let remove = message.map { [$0.id] } ?? target.map(\.id)
+            let length = Self.recallLength(for: target)
+            var recalled = false
+            guard await runKeys({ recalled = try await $0.recallQueue(length: length) }), recalled else { return }
+            withAnimation(Motion.quick) {
+                for id in remove { pending.remove(id) }
+            }
+            for m in keep where pending.contains(m.id) {
+                do {
+                    try await pane.send(m.text, isCommand: false)
+                    sendFailed = false
+                } catch {
+                    pending.remove(m.id)
+                    sendFailed = true
+                    updateBlocked()
+                    break
+                }
+            }
+            await readScreen()
+        }
+    }
+
+    /// Waits for `shown.working` to reach `target`, polling the screen up to `timeout`.
+    private func waitForWorking(_ target: Bool, timeout: Duration) async {
+        let deadline = ContinuousClock.now + timeout
+        try? await Task.sleep(for: Timing.initialStateWait)
         await readScreen()
+        while shown.working != target, ContinuousClock.now < deadline {
+            try? await Task.sleep(for: Timing.pollStep)
+            await readScreen()
+        }
+    }
+
+    /// Backspace count to clear a recalled queue, with margin for newlines and pasted tokens.
+    nonisolated static func recallLength(for messages: [PendingMessage]) -> Int {
+        messages.map { max($0.text.count, 32) }.reduce(0, +) + messages.count * 4 + 16
     }
 
     // MARK: - Menus

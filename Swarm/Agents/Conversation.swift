@@ -93,6 +93,7 @@ final class Conversation: ScreenShowing {
     var tookPendingPlace: Set<String> { input.pending.tookPlace }
     var isAnswering: Bool { input.isAnswering }
     var sendingQueued: Bool { input.sendingQueued }
+    var sendingQueuedID: PendingMessage.ID? { input.sendingQueuedID }
 
     /// One of your messages split into typed words and pasted blocks, the way this agent records pastes.
     func segments(of text: String) -> [MessageSegment] { source.segments(of: text) }
@@ -116,6 +117,9 @@ final class Conversation: ScreenShowing {
     /// so the session went on following in the background and the app slowed the longer it ran.
     @ObservationIgnored private var watchers: Set<UUID> = []
     @ObservationIgnored private var following: Task<Void, Never>?
+    @ObservationIgnored private var screenTask: Task<Void, Never>?
+    @ObservationIgnored private var extrasTask: Task<Void, Never>?
+    @ObservationIgnored private var lastExtrasCheck = Date.distantPast
 
     /// Follows the conversation while any view shows it.
     func start(for watcher: UUID) {
@@ -123,7 +127,15 @@ final class Conversation: ScreenShowing {
         if DemoMode.isOn { return }
         #endif
         watchers.insert(watcher)
-        guard following == nil else { return }
+        resume()
+    }
+
+    /// Resumes following if any view is still showing this conversation.
+    func resume() {
+        #if DEBUG
+        if DemoMode.isOn { return }
+        #endif
+        guard !watchers.isEmpty, following == nil else { return }
         let updates = reader.updates()
         following = Task { [weak self] in
             for await update in updates {
@@ -131,6 +143,16 @@ final class Conversation: ScreenShowing {
                 await self.apply(update)
             }
         }
+    }
+
+    /// Pauses following and in-flight child reads while the app is suspended, keeping `watchers`.
+    func pause() {
+        following?.cancel()
+        following = nil
+        screenTask?.cancel()
+        screenTask = nil
+        extrasTask?.cancel()
+        extrasTask = nil
     }
 
     /// A view showing the conversation went: following stops with the last one.
@@ -142,8 +164,7 @@ final class Conversation: ScreenShowing {
     /// Stops following it, whoever shows it: the session ended or changed.
     func end() {
         watchers = []
-        following?.cancel()
-        following = nil
+        pause()
     }
 
     /// Updates in order, each applied before the next: a screen read off the main actor is awaited
@@ -151,7 +172,11 @@ final class Conversation: ScreenShowing {
     private func apply(_ update: TranscriptUpdate) async {
         switch update {
         case .changed(let change):
-            if change.kind == .arrival { withAnimation(Motion.quick) { show(change) } } else { show(change) }
+            if change.kind == .arrival, change.thread.blocks.version != blocksVersion {
+                withAnimation(Motion.quick) { show(change) }
+            } else {
+                show(change)
+            }
         case .screen(let capture):
             show(await screenReader.read(capture))
         case .status(let status):
@@ -161,13 +186,30 @@ final class Conversation: ScreenShowing {
             self.pane = pane
             input.pane = PaneInput(host: host, tmux: TmuxCommand(session, pane: pane), source: source)
         case .polled:
-            Task { await readScreen() }
-            Task { await extras.readDue(conversationID: conversationID) }
+            if screenTask == nil {
+                screenTask = Task { [weak self] in
+                    defer { self?.screenTask = nil }
+                    await self?.readScreen()
+                }
+            }
+            checkExtrasIfDue()
         case .streamed:
             // A quiet stream still beats every few seconds, which is when a message sent a while
             // ago counts as stuck.
             input.updateBlocked()
-            Task { await extras.readDue(conversationID: conversationID) }
+            checkExtrasIfDue()
+        }
+    }
+
+    /// Checks whether extras (usage, account, commands) are due at most every 5s instead of
+    /// spawning a task on every stream chunk.
+    private func checkExtrasIfDue() {
+        guard extrasTask == nil, Date.now.timeIntervalSince(lastExtrasCheck) >= 5 else { return }
+        lastExtrasCheck = .now
+        let id = conversationID
+        extrasTask = Task { [weak self] in
+            defer { self?.extrasTask = nil }
+            await self?.extras.readDue(conversationID: id)
         }
     }
 

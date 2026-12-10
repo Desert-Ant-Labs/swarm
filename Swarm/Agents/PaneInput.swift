@@ -70,11 +70,22 @@ struct PaneInput {
         try await run(TmuxCommand.script(tmux.sendKeys([key])))
     }
 
+    /// The shell script that recalls queued messages and erases `length` characters, waiting after
+    /// the recall key so the agent puts the queue into its input box before backspace runs.
+    func recallQueueCommand(length: Int) -> String? {
+        guard let recall = source.recallQueue(length: length) else { return nil }
+        return TmuxCommand.script(
+            tmux.sendKeys(recall.keys, pause: 0.4),
+            TmuxCommand.sleep(0.4),
+            tmux.sendKey("BSpace", times: recall.erase),
+            TmuxCommand.sleep(0.15)
+        )
+    }
+
     /// Takes queued messages back and erases `length` characters. False when the agent
     /// has no queue.
     func recallQueue(length: Int) async throws -> Bool {
-        guard let recall = source.recallQueue(length: length) else { return false }
-        let cmd = TmuxCommand.script(tmux.sendKeys(recall.keys, pause: 0.4), tmux.sendKey("BSpace", times: recall.erase))
+        guard let cmd = recallQueueCommand(length: length) else { return false }
         try await run(cmd)
         return true
     }

@@ -22,11 +22,23 @@ struct PendingMessages {
 
     var isEmpty: Bool { all.isEmpty }
 
+    func contains(_ id: PendingMessage.ID) -> Bool { all.contains { $0.id == id } }
+
     mutating func add(_ message: PendingMessage) { all.append(message) }
 
     mutating func remove(_ id: PendingMessage.ID) { all.removeAll { $0.id == id } }
 
     mutating func removeAll() { all.removeAll() }
+
+    /// Marks `id` as sending now and moves it ahead of any remaining queued messages, keeping the
+    /// remaining queued messages in their original order.
+    mutating func promote(_ id: PendingMessage.ID) {
+        guard let index = all.firstIndex(where: { $0.id == id }) else { return }
+        var item = all.remove(at: index)
+        item.queued = false
+        let target = all.firstIndex(where: \.queued) ?? all.endIndex
+        all.insert(item, at: target)
+    }
 
     /// Forgets everything, for a transcript that started over.
     mutating func reset(keepingMessages: Bool) {
