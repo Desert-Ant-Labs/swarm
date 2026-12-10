@@ -13,12 +13,16 @@ struct ClaudeTranscripts: TranscriptSource {
         best=""
         panes=$(tmux \(session.tmuxFlags)list-panes -s -t \(shellQuoted("=" + session.name)) -F '#{pane_id}' 2>/dev/null)
         for f in $(ls -t "$HOME"/.claude/sessions/*.json 2>/dev/null); do
+          n=${f##*/}; n=${n%.json}
+          case $n in ''|*[!0-9]*) ;; *) kill -0 "$n" 2>/dev/null || continue ;; esac
           for p in $panes; do
             if grep -qF ".$p\\"" "$f"; then best=$f; break 2; fi
           done
         done
         if [ -z "$best" ]; then
           for f in $(ls -t "$HOME"/.claude/sessions/*.json 2>/dev/null); do
+            n=${f##*/}; n=${n%.json}
+            case $n in ''|*[!0-9]*) ;; *) kill -0 "$n" 2>/dev/null || continue ;; esac
             if grep -qF '"tmux":"\(name):' "$f"; then best=$f; break; fi
           done
         fi

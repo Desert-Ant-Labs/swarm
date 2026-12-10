@@ -109,4 +109,26 @@ struct RebornMarksTests {
         #expect(!terminal.reconnectCommand.contains("new-session"))
         #expect(terminal.reconnectCommand.contains("attach -t '=api'"))
     }
+
+    @Test func migrateReplacesMarksOfClosedEarlierSessionWithSameName() {
+        let defaults = UserDefaults(suiteName: "test-\(UUID().uuidString)")!
+        let marks = SessionMarks(defaults: defaults)
+        let closed = TmuxSession(host: "mini", name: "swarm", windows: 1, attached: false,
+                                 activity: Date(timeIntervalSince1970: 1000), created: Date(timeIntervalSince1970: 1000),
+                                 command: "zsh", path: "~", tail: ["old"])
+        let renamed = TmuxSession(host: "mini", name: "swarm-new", windows: 1, attached: false,
+                                  activity: Date(timeIntervalSince1970: 2050), created: Date(timeIntervalSince1970: 2000),
+                                  command: "agy", path: "~", tail: ["new"])
+        _ = marks.noteScan([closed], host: "mini")
+        marks.setUnread(999, for: closed.id, at: 1010)
+        // Closed session disappears, leaving its born time and marks behind; a new session starts.
+        _ = marks.noteScan([renamed], host: "mini")
+        marks.setTag(.blue, for: renamed.id, at: 2020)
+
+        marks.migrate(renamed.id, to: closed.id, host: "mini")
+
+        #expect(marks[closed.id].born == 2000)
+        #expect(marks[closed.id].unread.value == nil)
+        #expect(marks[closed.id].tag.value == .blue)
+    }
 }

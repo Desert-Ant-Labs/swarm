@@ -14,16 +14,22 @@ struct AntigravityPlugin: AgentPlugin {
 
     func matches(process: String) -> Bool { process == "agy" }
 
-    /// Each agy process in a pane, with its folder's conversation: the title Antigravity gave it and
-    /// whether it runs, from its summaries database when sqlite3 is there, and its last message
-    /// and the start of its last reply from the transcript's tail.
+    /// Each agy process in a pane, with the conversation whose `presence/<id>.lock` it holds open:
+    /// the title Antigravity gave it and whether it runs, from its summaries database when sqlite3
+    /// is there, and its last message and the start of its last reply from the transcript's tail.
+    /// Falls back to `last_conversations.json` only when `presence/` does not exist, so a new or
+    /// cleared session never recycles a closed session's reply in the same folder.
     var scanScript: String? {
         #"""
         ag="$HOME/.gemini/antigravity-cli"
-        for pid in $(pgrep -x agy 2>/dev/null); do
+        printf '%s\n' "$PS" | awk '{ n = $3; sub(/.*\//, "", n) } n == "agy" { print $1, $2 }' |
+        while read -r pid ppid; do
           tm=$(pane_of "$pid"); [ -n "$tm" ] || continue
-          cwd=$(cwd_of "$pid")
-          id=$(\#(AntigravityTranscripts.idScript))
+          id=$(\#(AntigravityTranscripts.presenceIDScript))
+          if [ -z "$id" ] && [ ! -d "$ag/presence" ]; then
+            cwd=$(cwd_of "$pid")
+            id=$(\#(AntigravityTranscripts.idScript))
+          fi
           st=""; title=""; last=""; reply=""
           case $id in ''|*[!A-Za-z0-9-]*) id="" ;; esac
           if [ -n "$id" ]; then
@@ -42,7 +48,7 @@ struct AntigravityPlugin: AgentPlugin {
               reply=$(printf '%s' "$recent" | grep '"type":"PLANNER_RESPONSE"' | grep '"content":"' | tail -n 1 | grep -oE '"content":"([^"\\]|\\.){0,250}' | head -n 1 | sed 's/^"content"://' | base64 | tr -d '\n')
             fi
           fi
-          printf '@A~|~antigravity~|~%s~|~%s~|~%s~|~%s~|~%s~|~~|~%s~|~%s~|~%s\n' "$pid" "$(ppid_of "$pid")" "$st" "$id" "$tm" "$title" "$last" "$reply"
+          printf '@A~|~antigravity~|~%s~|~%s~|~%s~|~%s~|~%s~|~~|~%s~|~%s~|~%s\n' "$pid" "$ppid" "$st" "$id" "$tm" "$title" "$last" "$reply"
         done
         """#
     }

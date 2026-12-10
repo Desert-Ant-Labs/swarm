@@ -6,8 +6,13 @@ import Foundation
 struct AntigravityTranscripts: TranscriptSource {
     static let home = "$HOME/.gemini/antigravity-cli"
 
+    /// Shell printing the conversation id from the open presence lock file of `$pid`
+    /// (`presence/<id>.lock`), reading `/proc` on Linux and `lsof` on macOS.
+    static let presenceIDScript =
+        #"if [ -d "/proc/$pid/fd" ]; then for fd in /proc/"$pid"/fd/*; do readlink "$fd" 2>/dev/null; done; else lsof -a -p "$pid" -Fn 2>/dev/null | sed -n 's/^n//p'; fi | sed -n 's|.*/presence/\([A-Za-z0-9-]*\)\.lock$|\1|p' | head -n 1"#
+
     /// Shell printing the conversation id last_conversations.json gives the folder in $cwd,
-    /// matching with or without a trailing slash.
+    /// matching with or without a trailing slash. Used only when `presence/` does not exist.
     static let idScript =
         #"lc="$HOME/.gemini/antigravity-cli/cache/last_conversations.json"; c=${cwd%/}; [ -n "$c" ] || c=/; { grep -F "\"$c\":" "$lc" 2>/dev/null; grep -F "\"$c/\":" "$lc" 2>/dev/null; } | head -n 1 | sed 's/.*:[[:space:]]*"\([^"]*\)".*/\1/'"#
 
@@ -15,12 +20,32 @@ struct AntigravityTranscripts: TranscriptSource {
         "\(home)/brain/\(id)/.system_generated/logs/transcript_full.jsonl"
     }
 
-    /// The folder's conversation. `/clear` starts a new one, which the folder's entry names once its
-    /// first message is in, and the reader locates again every few seconds.
+    /// The live `agy` process's conversation in this session, from its open `presence/<id>.lock`
+    /// file so a new or cleared session never inherits a closed session's transcript from
+    /// `last_conversations.json`.
     func locateScript(session: TmuxSession) -> String {
         """
-        cwd=\(shellQuoted(session.path))
-        id=$(\(Self.idScript))
+        export \(homebrewPATH)
+        ag="\(Self.home)"
+        procs() { ps -axo "$1" 2>/dev/null || ps -o "$1" 2>/dev/null; }
+        panes=$(tmux \(session.tmuxFlags)list-panes -s -t \(shellQuoted("=" + session.name)) -F '#{pane_pid}' 2>/dev/null | tr '\\n' ' ')
+        PS=$(procs pid=,ppid=,comm=)
+        pid=""
+        for p in $(printf '%s\\n' "$PS" | awk '{ n = $3; sub(/.*\\//, "", n) } n == "agy" { print $1 }'); do
+          q=$p
+          while [ -n "$q" ] && [ "$q" -gt 1 ]; do
+            case " $panes " in *" $q "*) pid=$p; break 2 ;; esac
+            q=$(printf '%s\\n' "$PS" | awk -v p="$q" '$1 == p { print $2; exit }')
+          done
+        done
+        id=""
+        if [ -n "$pid" ]; then
+          id=$(\(Self.presenceIDScript))
+        fi
+        if [ -z "$id" ] && [ ! -d "$ag/presence" ]; then
+          cwd=\(shellQuoted(session.path))
+          id=$(\(Self.idScript))
+        fi
         case $id in ''|*[!A-Za-z0-9-]*) exit 0 ;; esac
         f="\(Self.transcript("$id"))"
         [ -f "$f" ] || exit 0

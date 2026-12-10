@@ -398,4 +398,15 @@ warning: unrecognized --mode value "default" (valid: accept-edits, auto, plan)
         #expect(screen.footer == ["● [21:36:12] scripts/linux-check/run.sh running"])
         #expect(screen.headline == "Waiting for checks to finish.")
     }
+
+    @Test func scriptsReadLivePresenceLocksBeforeLastConversations() {
+        let scan = agent.scanScript ?? ""
+        #expect(scan.contains("presence/"))
+        #expect(scan.contains("[ ! -d \"$ag/presence\" ]"))
+        let session = TmuxSession(host: "mini", name: "app", windows: 1, attached: false, activity: .now, created: .now,
+                                  command: "agy", path: "/Users/me/app", tail: [])
+        let locate = AntigravityTranscripts().locateScript(session: session)
+        #expect(locate.contains("presence/"))
+        #expect(locate.contains("[ ! -d \"$ag/presence\" ]"))
+    }
 }

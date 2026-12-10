@@ -46,6 +46,9 @@ struct ClaudePlugin: AgentPlugin {
         EOF
           [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null || continue
           [ -n "$tm" ] || continue
+          ptm=$(pane_of "$pid")
+          [ -n "$ptm" ] && [ "${ptm##*.}" = "${tm##*.}" ] || continue
+          tm=$ptm
           ppid=$(ppid_of "$pid")
           title=""; last=""; reply=""
           for tf in "$HOME"/.claude/projects/*/"$sid".jsonl; do

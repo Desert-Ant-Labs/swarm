@@ -295,7 +295,12 @@ final class SessionMarks {
         }
         var next = sessions
         next[old] = nil
-        if next[new] == nil { next[new] = moved }
+        if var existing = next[new], existing.born == moved.born {
+            existing.adopt(synced: moved, tiesWin: false)
+            next[new] = existing
+        } else {
+            next[new] = moved
+        }
         sessions = next
 
         let now = Date.now.timeIntervalSince1970
