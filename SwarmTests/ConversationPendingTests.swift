@@ -107,4 +107,79 @@ struct ConversationPendingTests {
         #expect(up.upperBound < sleep.lowerBound)
         #expect(sleep.upperBound < bspace.lowerBound)
     }
+
+    @Test func answerCommandFlattensNewlines() {
+        let host = Host(name: "mini", address: "mini", user: "me")
+        let session = TmuxSession(host: "mini", name: "app", windows: 1, attached: false,
+                                  activity: .now, created: .now, command: "claude", path: "/app", tail: [])
+        let pane = PaneInput(host: host, tmux: TmuxCommand(session), source: ClaudeTranscripts())
+        let cmd = pane.answerCommand("first line\nsecond line\r\nthird", moving: ["3"], submit: ["Enter"])
+        #expect(cmd.contains("'first line second line third'"))
+        #expect(!cmd.contains("\n"))
+    }
+
+    @Test func sendActionBlocksModalPromptsWithoutFreeText() {
+        let freeText = AgentPrompt.Option(key: "3", label: "Type something.", isFreeText: true)
+        let survey = AgentPrompt(question: "Pick one?", options: [
+            .init(key: "1", label: "A"),
+            .init(key: "2", label: "B"),
+            freeText,
+        ])
+        let review = AgentPrompt(question: "Review your answers", options: [
+            .init(key: "1", label: "Submit answers"),
+            .init(key: "2", label: "Cancel"),
+        ])
+
+        #expect(AgentInput.sendAction(isCommand: false, prompt: nil) == .sendToPane)
+        #expect(AgentInput.sendAction(isCommand: false, prompt: survey) == .answerFreeText(freeText))
+        #expect(AgentInput.sendAction(isCommand: true, prompt: survey) == .blockedByPrompt)
+        #expect(AgentInput.sendAction(isCommand: false, prompt: review) == .blockedByPrompt)
+    }
+
+    @Test @MainActor func sendChecksLiveScreenAndNeverLeavesGhostBubbleOnReviewPrompt() async {
+        final class FakeScreen: ScreenShowing {
+            var screen = ScreenState()
+            let nextPrompt: AgentPrompt
+            init(nextPrompt: AgentPrompt) { self.nextPrompt = nextPrompt }
+            func readScreen() async { screen.prompt = nextPrompt }
+            func assume(_ change: (inout ScreenState) -> Void) { change(&screen) }
+        }
+
+        let host = Host(name: "mini", address: "mini", user: "me")
+        let session = TmuxSession(host: "mini", name: "app", windows: 1, attached: false,
+                                  activity: .now, created: .now, command: "claude", path: "/app", tail: [])
+        let source = ClaudeTranscripts()
+        let reader = TranscriptReader(host: host, session: session, source: source)
+        let input = AgentInput(pane: PaneInput(host: host, tmux: TmuxCommand(session), source: source),
+                               agent: ClaudePlugin(), source: source, reader: reader)
+        let review = AgentPrompt(question: "Review your answers", options: [
+            .init(key: "1", label: "Submit answers"),
+            .init(key: "2", label: "Cancel"),
+        ])
+        let screen = FakeScreen(nextPrompt: review)
+        input.screen = screen
+
+        do {
+            try await input.send("Wait, change question 1")
+            Issue.record("Expected AgentSendError.promptOpen")
+        } catch let error as AgentSendError {
+            #expect(error == .promptOpen)
+        } catch {
+            Issue.record("Unexpected error: \(error)")
+        }
+        #expect(input.pending.isEmpty)
+    }
+
+    @Test func codexMenuMarksFreeTextAndUsesArrows() throws {
+        let lines = [
+            "Which format?",
+            "› 1. JSON",
+            "  2. YAML",
+            "  3. Other",
+            "Enter to confirm",
+        ]
+        let prompt = try #require(ScreenText.menu(in: lines, cursors: "›>"))
+        #expect(prompt.options[2].isFreeText)
+        #expect(CodexPlugin().keysToFocusFreeText(prompt.options[2], in: prompt) == ["Down", "Down", "Enter"])
+    }
 }

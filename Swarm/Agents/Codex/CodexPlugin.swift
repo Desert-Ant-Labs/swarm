@@ -69,6 +69,10 @@ struct CodexPlugin: AgentPlugin {
         prompt.arrowKeys(to: option)
     }
 
+    func keysToFocusFreeText(_ option: AgentPrompt.Option, in prompt: AgentPrompt) -> [String] {
+        prompt.arrowKeys(to: option)
+    }
+
     /// An expired token reported on Codex's ■ error line. /logout quits Codex, which
     /// asks to sign in when started again.
     private func expiredLogin(_ lines: [String]) -> AgentSignIn? {

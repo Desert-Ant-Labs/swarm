@@ -399,6 +399,31 @@ warning: unrecognized --mode value "default" (valid: accept-edits, auto, plan)
         #expect(screen.headline == "Waiting for checks to finish.")
     }
 
+    @Test func questionWithWriteInAndIndentedDescriptions() throws {
+        let screen = Self.lines(#"""
+        Question
+        ────────────────────────────────────────────────────────────────────────────────
+
+        Question 1/2: Which storage format should we use?
+
+        > 1. SQLite
+             Fast queries and indexing
+          2. JSONL
+             Human-readable append log
+          3. Write-in...
+
+          ↑/↓ Navigate · enter Select · esc Skip
+        """#)
+        let prompt = try #require(agent.read(screen: screen).prompt)
+        #expect(prompt.options.count == 3)
+        #expect(prompt.options[0].detail == "Fast queries and indexing")
+        #expect(prompt.options[2].isFreeText)
+        #expect(agent.keysToFocusFreeText(prompt.options[2], in: prompt) == ["3"])
+        var focused = prompt
+        focused.selected = 2
+        #expect(agent.keysToFocusFreeText(focused.options[2], in: focused) == ["Enter"])
+    }
+
     @Test func scriptsReadLivePresenceLocksBeforeLastConversations() {
         let scan = agent.scanScript ?? ""
         #expect(scan.contains("presence/"))

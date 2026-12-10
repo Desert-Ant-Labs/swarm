@@ -12,6 +12,18 @@ protocol ScreenShowing: AnyObject {
     func assume(_ change: (inout ScreenState) -> Void)
 }
 
+/// Why a message from the composer couldn't be delivered to the agent.
+enum AgentSendError: Error, Equatable {
+    case promptOpen
+
+    var message: String {
+        switch self {
+        case .promptOpen:
+            "Answer or cancel the prompt first. Your message is back in the field."
+        }
+    }
+}
+
 /// The input half of a conversation: messages, answers, menu choices, modes and queue recalls,
 /// sent through the agent's pane one at a time, and the messages still on their way.
 @MainActor
@@ -90,36 +102,81 @@ final class AgentInput {
 
     // MARK: - Sending
 
-    /// Sends a message or command through the pane. The message shows as pending at once;
-    /// sends go one at a time, in order, so quick messages never paste into each other.
+    enum SendAction: Equatable {
+        case sendToPane
+        case answerFreeText(AgentPrompt.Option)
+        case blockedByPrompt
+    }
+
+    /// Decides what a send should do against the live prompt on screen. Typing into a modal menu
+    /// without a free-text row drops the keys in the terminal while leaving a fake sent bubble.
+    nonisolated static func sendAction(isCommand: Bool, prompt: AgentPrompt?) -> SendAction {
+        guard let prompt else { return .sendToPane }
+        if !isCommand, let other = prompt.options.first(where: \.isFreeText) {
+            return .answerFreeText(other)
+        }
+        return .blockedByPrompt
+    }
+
+    /// Sends a message or command through the pane. Reads the live screen inside the send queue
+    /// before typing so a newly opened survey or prompt never swallows a message as a fake sent bubble.
     /// `queued` says it waits its turn, for messages put back in the agent's queue: going in
     /// behind one the agent hasn't started on yet, they read the screen as idle and lost their label.
     func send(_ text: String, queued: Bool? = nil) async throws {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
         let isCommand = source.isCommand(trimmed)
-        // A question with a free-text row is open: the message is the answer, typed into that row
-        // and submitted. Typed into the menu as a message, its letters went nowhere.
-        if !isCommand, let other = shown.prompt?.options.first(where: \.isFreeText) {
-            if await answer(trimmed, in: other, finishingForm: true) { return }
-            // Still open and not answered, another answer going out: the message goes back in the field.
-            if shown.prompt != nil { throw CancellationError() }
+        let optimistic: PendingMessage?
+        if !isCommand, shown.prompt == nil {
+            let echo = PendingMessage(text: trimmed, queued: queued ?? shown.working)
+            withAnimation(Motion.quick) { pending.add(echo) }
+            optimistic = echo
+        } else {
+            optimistic = nil
         }
-        let echo = PendingMessage(text: trimmed, queued: queued ?? shown.working)
-        if !isCommand { withAnimation(Motion.quick) { pending.add(echo) } }
         try await serialized {
-            do {
-                try await pane.send(trimmed, isCommand: isCommand)
-                sendFailed = false
-            } catch {
-                pending.remove(echo.id)
-                sendFailed = true
-                updateBlocked()
-                throw error
-            }
-            if isCommand { await reader.commandSent() }
             await readScreen()
+            switch Self.sendAction(isCommand: isCommand, prompt: shown.prompt) {
+            case .answerFreeText(let other):
+                if let optimistic { pending.remove(optimistic.id) }
+                if await answerUnlocked(trimmed, in: other, finishingForm: true, refresh: false) { return }
+                if shown.prompt != nil {
+                    throw sendFailed ? CancellationError() : AgentSendError.promptOpen
+                }
+                let echo = PendingMessage(text: trimmed, queued: queued ?? shown.working)
+                withAnimation(Motion.quick) { pending.add(echo) }
+                try await sendToPane(trimmed, isCommand: isCommand, echoID: echo.id)
+            case .blockedByPrompt:
+                if let optimistic { pending.remove(optimistic.id) }
+                throw AgentSendError.promptOpen
+            case .sendToPane:
+                let echoID: PendingMessage.ID?
+                if let optimistic {
+                    echoID = optimistic.id
+                } else if !isCommand {
+                    let echo = PendingMessage(text: trimmed, queued: queued ?? shown.working)
+                    withAnimation(Motion.quick) { pending.add(echo) }
+                    echoID = echo.id
+                } else {
+                    echoID = nil
+                }
+                try await sendToPane(trimmed, isCommand: isCommand, echoID: echoID)
+            }
         }
+    }
+
+    private func sendToPane(_ text: String, isCommand: Bool, echoID: PendingMessage.ID?) async throws {
+        do {
+            try await pane.send(text, isCommand: isCommand)
+            sendFailed = false
+        } catch {
+            if let echoID { pending.remove(echoID) }
+            sendFailed = true
+            updateBlocked()
+            throw error
+        }
+        if isCommand { await reader.commandSent() }
+        await readScreen()
     }
 
     /// Runs `body` after any prior send finishes, so pane keys never interleave.
@@ -135,17 +192,22 @@ final class AgentInput {
     /// Enters a sign-in code into the agent's waiting field.
     func enterCode(_ code: String) async {
         let trimmed = code.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, await runKeys({ try await $0.enterCode(trimmed) }) else { return }
-        screen?.assume { $0.signIn = nil }
-        try? await Task.sleep(for: Timing.afterCode)
-        await readScreen()
+        guard !trimmed.isEmpty else { return }
+        await serialized {
+            guard await runKeys({ try await $0.enterCode(trimmed) }) else { return }
+            screen?.assume { $0.signIn = nil }
+            try? await Task.sleep(for: Timing.afterCode)
+            await readScreen()
+        }
     }
 
     func press(_ key: String) async {
-        guard await runKeys({ try await $0.press(key) }) else { return }
-        screen?.assume { $0.prompt = nil }
-        try? await Task.sleep(for: Timing.afterKey)
-        await readScreen()
+        await serialized {
+            guard await runKeys({ try await $0.press(key) }) else { return }
+            screen?.assume { $0.prompt = nil }
+            try? await Task.sleep(for: Timing.afterKey)
+            await readScreen()
+        }
     }
 
     func interrupt() async { await press(source.interruptKey) }
@@ -273,7 +335,13 @@ final class AgentInput {
 
     /// Picks a menu choice with the keys the plugin gives.
     func choose(_ option: AgentPrompt.Option) async {
-        await answering { prompt in
+        await serialized {
+            await chooseUnlocked(option)
+        }
+    }
+
+    private func chooseUnlocked(_ option: AgentPrompt.Option, refresh: Bool = true) async {
+        await answeringUnlocked(refresh: refresh) { prompt in
             guard let option = prompt.matching(option) else { return false }
             let keys = agent.keys(choosing: option, in: prompt)
             guard !keys.isEmpty else { return false }
@@ -287,30 +355,43 @@ final class AgentInput {
     @discardableResult
     func answer(_ text: String, in option: AgentPrompt.Option, finishingForm: Bool = false) async -> Bool {
         guard !text.isEmpty else { return false }
-        var inForm = false
-        let sent = await answering { prompt in
-            guard let option = prompt.matching(option) else { return false }
-            inForm = prompt.inForm
-            // In the field a number key types itself, so it only moves there from another row.
-            // With checkboxes a number key ticks its row and stays put, so arrows move there instead.
-            let moving = prompt.cursorInField ? []
-                : (option.key.isEmpty || prompt.isMultiSelect ? Array(prompt.arrowKeys(to: option).dropLast()) : [option.key])
-            // Typing ticks a checkbox field, and Enter on it would untick it: its Submit row, under
-            // it, moves on instead.
-            let submit = prompt.isMultiSelect ? ["Down", "Enter"] : ["Enter"]
-            return await runKeys { try await $0.answer(text, moving: moving, submit: submit) }
+        return await serialized {
+            await answerUnlocked(text, in: option, finishingForm: finishingForm, refresh: true)
         }
-        if sent, finishingForm, inForm { await submitForm() }
-        return sent
+    }
+
+    @discardableResult
+    private func answerUnlocked(_ text: String, in option: AgentPrompt.Option, finishingForm: Bool, refresh: Bool) async -> Bool {
+        guard !text.isEmpty, !isAnswering else { return false }
+        isAnswering = true
+        defer { isAnswering = false }
+        if refresh { await readScreen() }
+        guard let prompt = shown.prompt, let option = prompt.matching(option) else { return false }
+        let inForm = prompt.inForm
+        let moving = agent.keysToFocusFreeText(option, in: prompt)
+        // Typing ticks a checkbox field, and Enter on it would untick it: its Submit row, under
+        // it, moves on instead.
+        let submit = prompt.isMultiSelect ? ["Down", "Enter"] : ["Enter"]
+        guard await runKeys({ try await $0.answer(text, moving: moving, submit: submit) }) else { return false }
+        try? await Task.sleep(for: Timing.afterChoice)
+        await readScreen()
+        if finishingForm, inForm { await submitFormUnlocked() }
+        return true
     }
 
     /// Sends a form after one answer, the others left unanswered, as a message answers the whole
     /// form: Tab steps to the review, whose submit choice sends it.
-    private func submitForm() async {
+    private func submitFormUnlocked() async {
         for _ in 0..<8 {
             guard let prompt = shown.prompt, prompt.inForm else { return }
             if prompt.isReview {
-                if let submit = agent.submitChoice(inReview: prompt) { await choose(submit) }
+                if let submit = agent.submitChoice(inReview: prompt) {
+                    let keys = agent.keys(choosing: submit, in: prompt)
+                    if !keys.isEmpty, await runKeys({ try await $0.press(keys, pause: Timing.menuKeyPause) }) {
+                        try? await Task.sleep(for: Timing.afterChoice)
+                        await readScreen()
+                    }
+                }
                 return
             }
             guard await runKeys({ try await $0.press("Tab") }) else { return }
@@ -323,11 +404,11 @@ final class AgentInput {
     /// cursor or a second tap once sent number keys into the free-text field. The card stays,
     /// marked busy, until the screen shows the next question or none.
     @discardableResult
-    private func answering(_ send: (AgentPrompt) async -> Bool) async -> Bool {
+    private func answeringUnlocked(refresh: Bool = true, _ send: (AgentPrompt) async -> Bool) async -> Bool {
         guard !isAnswering else { return false }
         isAnswering = true
         defer { isAnswering = false }
-        await readScreen()
+        if refresh { await readScreen() }
         guard let prompt = shown.prompt, await send(prompt) else { return false }
         try? await Task.sleep(for: Timing.afterChoice)
         await readScreen()
@@ -376,6 +457,7 @@ final class AgentInput {
     private func runKeys(_ keys: (PaneInput) async throws -> Void) async -> Bool {
         do {
             try await keys(pane)
+            sendFailed = false
             return true
         } catch {
             sendFailed = true

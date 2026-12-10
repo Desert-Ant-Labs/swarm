@@ -101,6 +101,7 @@ struct Composer: View {
         .onDisappear { model.saveDraft() }
         .onChange(of: conversation.suggestion, initial: true) { model.suggestionChanged() }
         .onChange(of: conversation.working) { model.workingChanged() }
+        .onChange(of: conversation.prompt) { model.promptChanged() }
         .background {
             Color.clear
                 .glassEffect(.regular.interactive(), in: .rounded(ChatStyle.cardRadius))

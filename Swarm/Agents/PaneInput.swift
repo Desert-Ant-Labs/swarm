@@ -50,15 +50,23 @@ struct PaneInput {
         try await run(cmd)
     }
 
-    /// Moves to a free-text answer with `keys`, clears what's typed there, types the text and
-    /// submits it with `submit`.
-    func answer(_ text: String, moving keys: [String], submit: [String] = ["Enter"]) async throws {
+    /// The shell command that moves to a free-text answer with `keys`, clears what's typed there,
+    /// types the text on one line and submits it with `submit`. Newlines become spaces so a
+    /// multiline message doesn't submit early inside a single-line prompt field.
+    func answerCommand(_ text: String, moving keys: [String], submit: [String] = ["Enter"]) -> String {
+        let singleLine = text.replacingOccurrences(of: #"\r\n|\r|\n"#, with: " ", options: .regularExpression)
         var steps: [String] = []
         if !keys.isEmpty { steps += [tmux.sendKeys(keys, pause: 0.25), TmuxCommand.sleep(0.3)] }
         // Ctrl-E, then Ctrl-U clears the whole field. End would jump the menu to its last row.
         steps += [tmux.sendKeys(["C-e", "C-u"], pause: 0.1), TmuxCommand.sleep(0.15)]
-        steps += [tmux.sendLiteral(text), TmuxCommand.sleep(0.2), tmux.sendKeys(submit, pause: 0.25)]
-        try await run(TmuxCommand.script(steps.joined(separator: " && ")))
+        steps += [tmux.sendLiteral(singleLine), TmuxCommand.sleep(0.2), tmux.sendKeys(submit, pause: 0.25)]
+        return TmuxCommand.script(steps.joined(separator: " && "))
+    }
+
+    /// Moves to a free-text answer with `keys`, clears what's typed there, types the text and
+    /// submits it with `submit`.
+    func answer(_ text: String, moving keys: [String], submit: [String] = ["Enter"]) async throws {
+        try await run(answerCommand(text, moving: keys, submit: submit))
     }
 
     /// Presses keys in a row with a pause between each.

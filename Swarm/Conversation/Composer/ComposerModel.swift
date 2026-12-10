@@ -64,6 +64,10 @@ final class ComposerModel {
         if conversation.working { heldSuggestion = nil }
     }
 
+    func promptChanged() {
+        if sendError == AgentSendError.promptOpen.message { sendError = nil }
+    }
+
     func restoreDraft() {
         if draft.isEmpty, let saved = UserDefaults.standard.string(forKey: draftKey) {
             if ComposerDraft.isStale(saved, sent: UserDefaults.standard.string(forKey: sentKey)) {
@@ -211,7 +215,7 @@ final class ComposerModel {
             } catch {
                 draft = ComposerDraft.restoring(typed, into: draft)
                 attachments.putBack(sent)
-                sendError = "Couldn't send. Your message is back in the field."
+                sendError = (error as? AgentSendError)?.message ?? "Couldn't send. Your message is back in the field."
             }
         }
     }

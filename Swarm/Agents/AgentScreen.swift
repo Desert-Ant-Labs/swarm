@@ -169,7 +169,10 @@ enum ScreenText {
             if let m = line.firstMatch(of: #/^(\d{1,2})\.\s+(.+)$/#) {
                 if first == nil { first = i }
                 if mark { marked = true; selected = options.count }
-                options.append(.init(key: String(m.output.1), label: String(m.output.2)))
+                let label = String(m.output.2)
+                var opt = AgentPrompt.Option(key: String(m.output.1), label: label)
+                opt.isFreeText = label == "Type something." || label == "Type something" || label == "Other" || label.hasPrefix("Write-in")
+                options.append(opt)
             } else if first != nil, !line.isEmpty {
                 let lower = line.lowercased()
                 if ["press enter", "enter to", "esc to", "to navigate"].contains(where: lower.contains) { break }

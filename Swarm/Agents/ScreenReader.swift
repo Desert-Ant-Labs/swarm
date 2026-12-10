@@ -39,7 +39,8 @@ struct ScreenState: Equatable, Sendable {
 /// agent's input box, and reads the capture through the agent's plugin off the main actor.
 struct ScreenReader: Sendable {
     private enum Limits {
-        static let linesRead = 30
+        /// Tall surveys (tabs, wrapped question, four options with descriptions and notes) can exceed 30 lines.
+        static let linesRead = 60
         static let tailLines = 10
     }
 

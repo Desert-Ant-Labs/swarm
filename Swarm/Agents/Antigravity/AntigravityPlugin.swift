@@ -73,6 +73,12 @@ struct AntigravityPlugin: AgentPlugin {
         AntigravityScreen.content(lines)
     }
 
+    /// Selecting Write-in opens the input box: if the cursor is already on it, Enter opens it.
+    func keysToFocusFreeText(_ option: AgentPrompt.Option, in prompt: AgentPrompt) -> [String] {
+        if prompt.cursorInField { return ["Enter"] }
+        return option.key.isEmpty ? prompt.arrowKeys(to: option) : [option.key]
+    }
+
     /// The resume hint Antigravity prints as it quits.
     let boilerplate = ["agy --conversation", "to resume this conversation"]
 }
@@ -217,15 +223,18 @@ enum AntigravityScreen {
               let first = option(lines[cursor]) else { return nil }
         let numbered = first.number != nil
         // Downward from the cursor's option, then upward, each option with its wrapped lines.
-        var rows: [(number: Int?, label: String, cursor: Bool)] = [(first.number, first.label, true)]
+        var rows: [(number: Int?, label: String, detail: String?, cursor: Bool)] = [(first.number, first.label, nil, true)]
         var i = cursor + 1
         while i < hint {
             let line = lines[i]
             if line.trimmingCharacters(in: .whitespaces).isEmpty { break }
             if let o = option(line), numbered ? o.number == (rows.last?.number ?? 0) + 1 : o.number == nil {
-                rows.append((o.number, o.label, false))
+                rows.append((o.number, o.label, nil, false))
             } else if numbered, let c = line.first, !c.isWhitespace {
                 rows[rows.count - 1].label += " " + line.trimmingCharacters(in: .whitespaces)
+            } else if numbered, line.hasPrefix("   ") {
+                let text = line.trimmingCharacters(in: .whitespaces)
+                rows[rows.count - 1].detail = [rows[rows.count - 1].detail, text].compactMap { $0 }.joined(separator: " ")
             } else {
                 break
             }
@@ -233,15 +242,20 @@ enum AntigravityScreen {
         }
         var start = cursor
         var wrapped: [String] = []
+        var wrappedDetails: [String] = []
         var j = cursor - 1
         while j >= top {
             let line = lines[j]
-            if let o = option(line), numbered ? o.number == (rows.first?.number ?? 0) - 1 : (o.number == nil && wrapped.isEmpty) {
-                rows.insert((o.number, ([o.label] + wrapped).joined(separator: " "), false), at: 0)
+            if let o = option(line), numbered ? o.number == (rows.first?.number ?? 0) - 1 : (o.number == nil && wrapped.isEmpty && wrappedDetails.isEmpty) {
+                let detail = wrappedDetails.isEmpty ? nil : wrappedDetails.joined(separator: " ")
+                rows.insert((o.number, ([o.label] + wrapped).joined(separator: " "), detail, false), at: 0)
                 wrapped = []
+                wrappedDetails = []
                 start = j
             } else if numbered, let c = line.first, !c.isWhitespace, !line.hasSuffix("?") {
                 wrapped.insert(line.trimmingCharacters(in: .whitespaces), at: 0)
+            } else if numbered, line.hasPrefix("   "), !line.trimmingCharacters(in: .whitespaces).isEmpty {
+                wrappedDetails.insert(line.trimmingCharacters(in: .whitespaces), at: 0)
             } else {
                 break
             }
@@ -255,9 +269,9 @@ enum AntigravityScreen {
                 label = String(label.dropLast("(current)".count)).trimmingCharacters(in: .whitespaces)
                 current = true
             }
-            var o = AgentPrompt.Option(key: row.number.map(String.init) ?? "", label: label)
+            var o = AgentPrompt.Option(key: row.number.map(String.init) ?? "", label: label, detail: row.detail)
             o.isCurrent = current
-            o.isFreeText = label.hasPrefix("Write-in")
+            o.isFreeText = label.hasPrefix("Write-in") || label == "Type something." || label == "Type something" || label == "Other"
             return o
         }
         // Above the options, under the menu's rule: what it asks about, then the question. An

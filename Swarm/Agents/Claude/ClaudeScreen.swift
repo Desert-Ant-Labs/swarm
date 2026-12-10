@@ -142,6 +142,15 @@ enum ClaudeScreen {
         var selected: Int?
         var labelIndent = 0
         let start = lastMenuStart(in: lines) ?? 0
+        // Find the last numbered option before any hint or chat input box, so wrapped option
+        // descriptions with shallower indentation don't stop the loop before "Type something.".
+        var lastOption = start
+        for (i, line) in lines.enumerated() where i >= start {
+            if line.contains("❯\u{00A0}") { break }
+            let t = strip(line)
+            if t.hasPrefix("Enter to") || t.contains("Esc to") || t.contains("to navigate") { break }
+            if line.firstMatch(of: option) != nil { lastOption = i }
+        }
         for (i, line) in lines.enumerated() where i >= start {
             if let m = line.firstMatch(of: option) {
                 if firstOption == nil { firstOption = i }
@@ -155,7 +164,7 @@ enum ClaudeScreen {
             if t.isEmpty || isRule(line) { continue }
             if t.hasPrefix("Enter to") || t.contains("Esc to") || t.contains("to navigate") { break }
             if t.hasPrefix("Notes:") { continue }
-            if !options.isEmpty, indent(line) >= labelIndent - 1 {
+            if !options.isEmpty, indent(line) >= labelIndent - 1 || i < lastOption {
                 let last = options.count - 1
                 options[last].detail = [options[last].detail, t].compactMap { $0 }.joined(separator: " ")
                 continue
@@ -164,18 +173,34 @@ enum ClaudeScreen {
         }
         guard options.count >= 2, let first = firstOption else { return nil }
         options = options.map(columns)
-        for i in options.indices where options[i].label == "Type something."
-            || (i == options.count - 2 && options.count >= 3 && options[i + 1].label == "Chat about this") {
+        // Strip any checkbox prefix so multi-select "[ ] Type something." matches too.
+        func strippedChoice(_ label: String) -> String {
+            label.replacingOccurrences(of: #"^\[.\]\s*"#, with: "", options: .regularExpression)
+        }
+        func isFreeTextPlaceholder(_ text: String) -> Bool {
+            text == "Type something." || text == "Type something" || text == "Other" || text == "Other..." || text == "Other…"
+        }
+        var foundFreeText = false
+        for i in options.indices where isFreeTextPlaceholder(strippedChoice(options[i].label)) {
             options[i].isFreeText = true
-            // The row shows its placeholder until something is typed, a checkbox in front on a multi-select.
-            let text = options[i].label.replacingOccurrences(of: #"^\[.\]\s*"#, with: "", options: .regularExpression)
-            options[i].typed = text == "Type something." || text == "Type something" ? nil : text
+            options[i].typed = nil
+            foundFreeText = true
+        }
+        if !foundFreeText {
+            let nonFreeText: Set<String> = ["Next", "Submit", "Submit answers", "Continue"]
+            for i in options.indices where i >= 1 && i + 1 < options.count && options[i + 1].label == "Chat about this" {
+                let text = strippedChoice(options[i].label)
+                guard !nonFreeText.contains(text) else { continue }
+                options[i].isFreeText = true
+                options[i].typed = text
+            }
         }
         if lines.indices.contains(where: { i in
             i >= first && (
                 lines[i].contains("❯\u{00A0}")
                 || (i > first && i > 0 && isRule(lines[i - 1])
-                    && lines[i].trimmingCharacters(in: .whitespaces).hasPrefix("❯")))
+                    && lines[i].trimmingCharacters(in: .whitespaces).hasPrefix("❯")
+                    && lines[i].firstMatch(of: option) == nil))
         }) { return nil }
 
         var question: [String] = []
@@ -185,12 +210,29 @@ enum ClaudeScreen {
             let raw = lines[k]
             let t = strip(raw)
             if t.isEmpty { if question.isEmpty { k -= 1; continue } else { break } }
-            if isRule(raw) || t.contains("☐") || t.contains("✔") || t.hasPrefix("←") {
-                if t.hasPrefix("←") { tabs = t }
+            if isRule(raw) || t.contains("☐") || t.contains("✔") || t.contains("☒") || t.contains("☑") || t.hasPrefix("←") {
+                if t.hasPrefix("←") || t.contains("☐") || t.contains("✔") || t.contains("☒") || t.contains("☑") { tabs = t }
                 break
             }
             question.insert(t, at: 0)
             k -= 1
+        }
+        // The tab bar sits above a blank line over the question (or over the Review heading),
+        // below the prompt's top rule.
+        if tabs == nil {
+            var tIndex = k
+            var scanned = 0
+            while tIndex >= 0, scanned < 8 {
+                let raw = lines[tIndex]
+                if isRule(raw) { break }
+                let candidate = strip(raw)
+                if candidate.hasPrefix("←") || candidate.contains("☐") || candidate.contains("✔") || candidate.contains("☒") || candidate.contains("☑") {
+                    tabs = candidate
+                    break
+                }
+                tIndex -= 1
+                scanned += 1
+            }
         }
         let answers = reviewed(question)
         let text = answers.isEmpty ? question.joined(separator: " ") : "Review your answers"

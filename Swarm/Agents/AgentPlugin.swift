@@ -42,6 +42,8 @@ protocol AgentPlugin: Sendable {
     func state(status: String?, screen: AgentScreen) -> AgentState
     /// The keys that pick `option` in the agent's menu.
     func keys(choosing option: AgentPrompt.Option, in prompt: AgentPrompt) -> [String]
+    /// The keys that move to and focus a free-text row before typing into it.
+    func keysToFocusFreeText(_ option: AgentPrompt.Option, in prompt: AgentPrompt) -> [String]
     /// The choice that sends a form's answers from its review. Nil leaves the form for the
     /// user to submit.
     func submitChoice(inReview prompt: AgentPrompt) -> AgentPrompt.Option?
@@ -86,6 +88,14 @@ extension AgentPlugin {
     func keys(choosing option: AgentPrompt.Option, in prompt: AgentPrompt) -> [String] {
         if option.key.isEmpty || prompt.cursorInField { return prompt.arrowKeys(to: option) }
         return prompt.needsEnter ? [option.key, "Enter"] : [option.key]
+    }
+
+    /// In Claude's menus, focusing the free-text row opens the field directly; a number key moves
+    /// there except on checkboxes, where arrows move without ticking.
+    func keysToFocusFreeText(_ option: AgentPrompt.Option, in prompt: AgentPrompt) -> [String] {
+        if prompt.cursorInField { return [] }
+        if option.key.isEmpty || prompt.isMultiSelect { return Array(prompt.arrowKeys(to: option).dropLast()) }
+        return [option.key]
     }
 
     func state(status: String?, screen: AgentScreen) -> AgentState {
