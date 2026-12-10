@@ -7,7 +7,10 @@ struct CompactRoot<Session: View>: View {
     @Environment(AppModel.self) private var model
     @Environment(WindowState.self) private var window
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @GestureState private var drag: CGFloat = 0
+    /// Live horizontal offset while swiping the open drawer closed; stored as @State (not @GestureState)
+    /// so lifting the finger animates smoothly from the dragged offset instead of snapping back to 0 first.
+    @State private var drag: CGFloat = 0
+    @State private var dragHorizontal: Bool?
     /// How far the edge swipe has pulled the session aside.
     @State private var edgeDrag: CGFloat = 0
 
@@ -22,19 +25,22 @@ struct CompactRoot<Session: View>: View {
 
             ZStack(alignment: .topLeading) {
                 NavigationStack { SessionListView() }
-                    .environment(\.sidebarVisible, progress > 0)
+                    .environment(\.sidebarVisible, open)
                     .frame(width: width)
                     .offset(x: reduceMotion ? 0 : (progress - 1) * 40)
                     .opacity(reduceMotion ? (progress > 0 ? 1 : 0) : 1)
+                    .allowsHitTesting(open)
+                    .accessibilityHidden(!open)
 
                 if !nothingOpen {
+                    let corner = Radius.l * 2 * progress
                     session()
-                        .clipShape(.rounded(progress > 0 ? Radius.l * 2 : 0))
+                        .clipShape(.rounded(corner))
                         .background {
-                            RoundedRectangle.rounded(Radius.l * 2)
+                            RoundedRectangle.rounded(corner)
                                 .fill(Theme.canvas)
                                 .shadow(color: .black.opacity(0.18 * progress), radius: 24, x: -4)
-                                .opacity(progress > 0 ? 1 : 0)
+                                .opacity(progress)
                         }
                         .overlay {
                             if open {
@@ -49,14 +55,25 @@ struct CompactRoot<Session: View>: View {
             }
             .background(Theme.sidebar.ignoresSafeArea())
             .gesture(nothingOpen || !open ? nil : DragGesture(minimumDistance: 10)
-                .updating($drag) { v, state, _ in
-                    guard abs(v.translation.width) > abs(v.translation.height) * 1.5 else { return }
-                    state = v.translation.width
+                .onChanged { v in
+                    if dragHorizontal == nil {
+                        dragHorizontal = abs(v.translation.width) > abs(v.translation.height) * 1.5
+                    }
+                    guard dragHorizontal == true else { return }
+                    drag = min(v.translation.width, 0)
                 }
                 .onEnded { v in
-                    guard abs(v.translation.width) > abs(v.translation.height) * 1.5 else { return }
+                    let wasHorizontal = dragHorizontal == true
+                    dragHorizontal = nil
+                    guard wasHorizontal else {
+                        if drag != 0 { withAnimation(Motion.gentle) { drag = 0 } }
+                        return
+                    }
                     let end = width + v.predictedEndTranslation.width
-                    withAnimation(Motion.gentle) { window.isSessionDrawerOpen = end > width / 2 }
+                    withAnimation(Motion.gentle) {
+                        window.isSessionDrawerOpen = end > width / 2
+                        drag = 0
+                    }
                 })
             #if os(iOS)
             .gesture(EdgePan(

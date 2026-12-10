@@ -8,8 +8,13 @@ struct ConversationView: View {
     @Environment(AppModel.self) private var model
     @Environment(WindowState.self) private var window
     let conversation: Conversation
-    /// Where the composer goes on a folded Duo, so it never sits on the crease.
-    @State private var area = CreaseFit.Area()
+    private struct LayoutState: Equatable {
+        var crease = CreaseFit()
+        var keyboardUp = false
+    }
+
+    /// Where the composer goes on a folded Duo, and whether the keyboard is up.
+    @State private var layout = LayoutState()
     @State private var scroll = ThreadScroll()
     @State private var find = ThreadFind()
     /// This view, to the conversation it follows.
@@ -27,26 +32,23 @@ struct ConversationView: View {
     /// what's above moves up at once; a row that also slid up moved a second way, and read as a jump.
     static let arrival: AnyTransition = .opacity
 
-    #if os(iOS)
-    private var crease: CreaseFit { CreaseFit(area) }
-    /// The keyboard's safe area is well above the home indicator's.
-    private var keyboardUp: Bool { area.safeBottom > ConversationComposerBar.windowHomeIndicator + Space.l }
-    #else
-    private var crease: CreaseFit { CreaseFit() }
-    private var keyboardUp: Bool { false }
-    #endif
-
     var body: some View {
         ThreadList(conversation: conversation, scroll: scroll, find: find, media: media)
             .overlay { ThreadLoading(conversation: conversation) }
             .overlay { ThreadEmptyState(conversation: conversation) }
             .overlay(alignment: .bottom) { ScrollToBottomButton(conversation: conversation, scroll: scroll) }
             .composerBar {
-                ConversationComposerBar(conversation: conversation, crease: crease, keyboardUp: keyboardUp)
+                ConversationComposerBar(conversation: conversation, crease: layout.crease, keyboardUp: layout.keyboardUp)
             }
             .sensoryFeedback(.impact(weight: .light), trigger: conversation.prompt != nil)
             #if os(iOS)
-            .onGeometryChange(for: CreaseFit.Area.self) { CreaseFit.area($0) } action: { new in withAnimation(Motion.gentle) { area = new } }
+            .onGeometryChange(for: LayoutState.self) { proxy in
+                let area = CreaseFit.area(proxy)
+                return LayoutState(crease: CreaseFit(area),
+                                   keyboardUp: area.safeBottom > ConversationComposerBar.windowHomeIndicator + Space.l)
+            } action: { new in
+                withAnimation(Motion.gentle) { layout = new }
+            }
             #endif
             .onAppear {
                 Logger.conversation.notice("view shown for \(conversation.session.id, privacy: .public), \(conversation.items.count) items")

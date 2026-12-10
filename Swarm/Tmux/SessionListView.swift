@@ -11,6 +11,9 @@ struct SessionListView: View {
     @Environment(\.sidebarVisible) private var sidebarVisible
     @State private var dialogs = SessionListDialogs()
     @State private var retainingClock = false
+    /// Row animations settle after the sidebar slide finishes so opening or closing doesn't
+    /// re-evaluate every row mid-animation.
+    @State private var animateRows = false
 
     var body: some View {
         // The store's snapshot, not its sessions: it changes only when a row would look
@@ -21,6 +24,7 @@ struct SessionListView: View {
             List(selection: listSelection) {
                 keyPrompt(sidebar)
                 SessionRowsSection(sidebar: sidebar, dialogs: dialogs, selects: listSelects, compact: compact)
+                    .environment(\.sidebarVisible, animateRows)
                 hiddenToggle(sidebar.hiddenCount)
             }
             .overlay(alignment: .bottom) { attentionPill(waiting, proxy: proxy) }
@@ -42,16 +46,23 @@ struct SessionListView: View {
             #if os(iOS)
             .containerBackground(Theme.sidebar, for: .navigation)
             #endif
-        .onChange(of: sidebarVisible, initial: true) { _, visible in
-            if visible, !retainingClock {
-                retainingClock = true
-                SidebarClock.shared.retain()
-            } else if !visible, retainingClock {
+        .task(id: sidebarVisible) {
+            if !sidebarVisible, retainingClock {
                 retainingClock = false
                 SidebarClock.shared.release()
             }
+            if animateRows != sidebarVisible {
+                try? await Task.sleep(for: .milliseconds(360))
+                guard !Task.isCancelled else { return }
+                animateRows = sidebarVisible
+            }
+            if sidebarVisible, !retainingClock {
+                retainingClock = true
+                SidebarClock.shared.retain()
+            }
         }
         .onDisappear {
+            animateRows = false
             if retainingClock {
                 retainingClock = false
                 SidebarClock.shared.release()

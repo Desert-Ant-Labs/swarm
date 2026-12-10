@@ -11,8 +11,8 @@ struct ThreadList: View {
     @Bindable var scroll: ThreadScroll
     let find: ThreadFind
     let media: ThreadMediaSource
-    /// The room on each side of the reading column, out to the window's margins.
-    @State private var overhang: CGFloat = 0
+    /// The room on each side of the reading column, observed only by wide tables.
+    @State private var layout = ThreadLayout()
 
     var body: some View {
         let blocks = conversation.blocks
@@ -55,7 +55,7 @@ struct ThreadList: View {
             }
             .animation(scroll.animateArrivals && !scroll.prepending ? Motion.quick : nil, value: blocks.count)
             .frame(maxWidth: ChatStyle.space(Space.readable), alignment: .leading)
-            .environment(\.chatOverhang, overhang)
+            .environment(layout)
             .padding(.horizontal, ChatStyle.space(Space.gutter))
             .padding(.top, ChatStyle.space(Space.l))
             .padding(.bottom, ChatStyle.space(Space.xl))
@@ -69,7 +69,7 @@ struct ThreadList: View {
         #endif
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
             let room = max((width - ChatStyle.space(Space.gutter) * 2 - ChatStyle.space(Space.readable)) / 2, 0)
-            if abs(room - overhang) >= 1 { overhang = room }
+            if abs(room - layout.overhang) >= 1 { layout.overhang = room }
         }
         .scrollPosition($scroll.position)
         .defaultScrollAnchor(.bottom)

@@ -191,7 +191,7 @@ final class SidebarClock {
     func retain() {
         readers += 1
         guard timer == nil else { return }
-        now = .now
+        if Date.now.timeIntervalSince(now) >= 30 { now = .now }
         timer = Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(30))

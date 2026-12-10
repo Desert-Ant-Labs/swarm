@@ -13,7 +13,8 @@ struct WorkspaceView: View {
     #if os(iOS)
     /// The toolbar is the Duo's vertical rail, detected as a trailing inset much larger than the leading one.
     @State private var onRail = false
-    @State private var width: CGFloat = 1000
+    /// Narrow column beside the sidebar, where Files and Screen fold into the ••• menu.
+    @State private var isNarrow = false
     #endif
     @Environment(\.listFillsWindow) private var listFillsWindow
     @Environment(\.isRegularWidth) private var isRegularWidth
@@ -31,7 +32,7 @@ struct WorkspaceView: View {
     /// column beside the sidebar), so Files and Screen move into the ••• menu.
     private var isToolbarCrowded: Bool {
         #if os(iOS)
-        onRail ? keyboardUp : (!listFillsWindow && width < 520)
+        onRail ? keyboardUp : (!listFillsWindow && isNarrow)
         #else
         false
         #endif
@@ -117,7 +118,7 @@ struct WorkspaceView: View {
         .background { ScreenShortcut(id: id, host: terminal.host) }
         #if os(iOS)
         .onGeometryChange(for: Bool.self) { $0.safeAreaInsets.trailing - $0.safeAreaInsets.leading > 40 } action: { onRail = $0 }
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .onGeometryChange(for: Bool.self) { $0.size.width < 520 } action: { isNarrow = $0 }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in chrome.keyboardUp = true }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in chrome.keyboardUp = false }
         #endif

@@ -81,6 +81,8 @@ enum ColumnLayout {
     static let pinsIdealWidth: CGFloat = 360
     /// A panel narrower than this was squeezed by the window, not set by the user, so the width isn't saved.
     static let panelSavedMinWidth = 330
+    /// Narrower regular-width windows float the sidebar over the session instead of tiling beside it.
+    static let sidebarOverlayBreakpoint: CGFloat = 760
     /// Narrower windows tuck the sidebar away while the files panel is open.
     static let sidebarTuckBreakpoint: CGFloat = 1180
     /// The session list slid over a session at phone width: at most this wide, leaving `drawerSessionPeek` in view.

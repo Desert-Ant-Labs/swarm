@@ -10,9 +10,10 @@ struct CreaseFit: Equatable {
 
     init() {}
 
-    /// The conversation's frame, its bottom safe area (the keyboard's, while it's up) and the crease.
+    /// The conversation's height, its bottom safe area (the keyboard's, while it's up) and the crease.
+    /// Stores height rather than full global frame so horizontal sidebar slides never re-evaluate the conversation.
     struct Area: Equatable {
-        var frame: CGRect = .zero
+        var height: CGFloat = 0
         var safeBottom: CGFloat = 0
         var fold: CGRect?
     }
@@ -24,12 +25,12 @@ struct CreaseFit: Equatable {
             fold = proxy.reservedRegions(kind: .division)
                 .first(where: { $0.isActive && $0.frame.width > $0.frame.height })?.frame
         }
-        return Area(frame: proxy.frame(in: .global), safeBottom: proxy.safeAreaInsets.bottom, fold: fold)
+        return Area(height: proxy.size.height, safeBottom: proxy.safeAreaInsets.bottom, fold: fold)
     }
 
     init(_ space: Area) {
         guard let fold = space.fold else { return }
-        let bottom = space.frame.height - space.safeBottom
+        let bottom = space.height - space.safeBottom
         guard fold.minY < bottom, fold.maxY > 0 else { return }
         let below = bottom - fold.maxY - Space.s
         if below >= 60 {

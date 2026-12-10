@@ -55,7 +55,11 @@ struct SplitRoot<Session: View, Panel: View>: View {
                     enabled: window.columns == .detailOnly))
                 #endif
         }
+        #if os(macOS)
         .navigationSplitViewStyle(.balanced)
+        #else
+        .navigationSplitViewStyle(.automatic)
+        #endif
         #if os(iOS)
         .toolbar(removing: .sidebarToggle)
         .overlay(alignment: .leading) { SidebarDragGuide(width: sidebarDragWidth) }
@@ -124,8 +128,16 @@ struct SplitRoot<Session: View, Panel: View>: View {
                 withAnimation(Motion.gentle) { window.columns = .all }
             }
         }
-        .onChange(of: window.selectedID, initial: true) { _, id in
-            if id == nil { withAnimation(Motion.quick) { window.columns = .all } }
+        .onChange(of: window.selectedID, initial: true) { old, id in
+            if id == nil {
+                withAnimation(Motion.quick) { window.columns = .all }
+                return
+            }
+            #if os(iOS)
+            if old != id, sidebarOverlays, window.columns != .detailOnly {
+                withAnimation(Motion.gentle) { window.columns = .detailOnly }
+            }
+            #endif
         }
     }
 
@@ -170,9 +182,9 @@ struct SplitRoot<Session: View, Panel: View>: View {
             .environment(\.sidebarVisible, window.columns != .detailOnly)
             .navigationSplitViewColumnWidth(min: ColumnLayout.sidebarMinWidth, ideal: ColumnLayout.sidebarIdealWidth, max: ColumnLayout.sidebarMaxWidth)
             #if os(iOS)
-            .sidebarWidth(min: ColumnLayout.sidebarMinWidth, ideal: CGFloat(sidebarWidth), max: ColumnLayout.sidebarMaxWidth)
+            .sidebarWidth(min: ColumnLayout.sidebarMinWidth, ideal: CGFloat(sidebarWidth), max: ColumnLayout.sidebarMaxWidth, overlay: sidebarOverlays)
             .overlay(alignment: .trailing) {
-                if isRegularWidth {
+                if isRegularWidth && !sidebarOverlays {
                     ColumnResizeHandle(edge: .trailing, width: CGFloat(sidebarWidth),
                                        dragging: { sidebarDragWidth = $0 }, ended: sidebarDragEnded)
                 }
@@ -182,6 +194,12 @@ struct SplitRoot<Session: View, Panel: View>: View {
     }
 
     #if os(iOS)
+    /// Narrow regular-width windows (such as the Duo or narrow iPad Split View) float the sidebar
+    /// over the conversation so opening or closing it never crushes and reflows the thread.
+    private var sidebarOverlays: Bool {
+        windowWidth > 0 ? windowWidth < ColumnLayout.sidebarOverlayBreakpoint : window.onRail
+    }
+
     private func sidebarDragEnded(_ w: CGFloat) {
         sidebarDragWidth = nil
         if let landing = SidebarResize.landing(w) {

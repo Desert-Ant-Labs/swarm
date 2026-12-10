@@ -49,9 +49,7 @@ struct ConversationComposerBar: View {
         .padding(.bottom, crease.lift)
         .frame(maxWidth: ChatStyle.space(Space.readable) + Space.xl * 2)
         .padding(.horizontal, Space.m)
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { _ in
-            homeIndicator = Self.windowHomeIndicator
-        }
+        .onGeometryChange(for: CGFloat.self) { _ in Self.windowHomeIndicator } action: { homeIndicator = $0 }
         // Keep the status row just above the home indicator's touch zone when the keyboard is down
         // so its buttons stay tappable without lifting the input box far off the bottom.
         .padding(.bottom, keyboardUp || (conversation.usage == nil && conversation.modelName == nil && !conversation.hasBackgroundWork)

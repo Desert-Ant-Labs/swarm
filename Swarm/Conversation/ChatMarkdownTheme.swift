@@ -15,20 +15,23 @@ extension MarkdownUI.Theme {
     @MainActor private static var chatThemes: [CGFloat: MarkdownUI.Theme] = [:]
 }
 
-extension EnvironmentValues {
-    /// How far past each side of the reading column the window has room, for wide tables to spread into.
-    @Entry var chatOverhang: CGFloat = 0
+/// How far past each side of the reading column the window has room, for wide tables to spread into.
+/// Held as a reference type so width changes only redraw `WideTable` instances, never `ThreadList` or text rows.
+@MainActor @Observable
+final class ThreadLayout {
+    var overhang: CGFloat = 0
 }
 
 /// A table at its natural width: at the column's left edge when it fits, else centered in the
 /// room beside the column, scrolling sideways past the window's margins.
 struct WideTable<Content: View>: View {
     @ViewBuilder var content: Content
-    @Environment(\.chatOverhang) private var overhang
+    @Environment(ThreadLayout.self) private var layout: ThreadLayout?
     @State private var natural: CGFloat = 0
     @State private var column: CGFloat = 0
 
     var body: some View {
+        let overhang = layout?.overhang ?? 0
         let full = column + overhang * 2
         let lead = natural <= column ? overhang : max((full - natural) / 2, 0)
         ScrollView(.horizontal, showsIndicators: false) {

@@ -2,11 +2,11 @@ import SwiftUI
 import UIKit
 
 extension View {
-    /// Sets the sidebar's width on the split view itself. iOS keeps a SwiftUI sidebar at least
-    /// about 320 points wide whatever `navigationSplitViewColumnWidth` asks; the split view
-    /// under it takes a narrower one.
-    func sidebarWidth(min: CGFloat, ideal: CGFloat, max: CGFloat) -> some View {
-        background(SplitColumnWidth(min: min, ideal: ideal, max: max).frame(width: 0, height: 0))
+    /// Sets the sidebar's width and split behavior on the split view itself. iOS keeps a SwiftUI
+    /// sidebar at least about 320 points wide whatever `navigationSplitViewColumnWidth` asks, and
+    /// `.balanced` tiles even on narrow screens; the split view under it takes both directly.
+    func sidebarWidth(min: CGFloat, ideal: CGFloat, max: CGFloat, overlay: Bool = false) -> some View {
+        background(SplitColumnWidth(min: min, ideal: ideal, max: max, overlay: overlay).frame(width: 0, height: 0))
     }
 }
 
@@ -14,17 +14,20 @@ private struct SplitColumnWidth: UIViewControllerRepresentable {
     let min: CGFloat
     let ideal: CGFloat
     let max: CGFloat
+    let overlay: Bool
 
     func makeUIViewController(context: Context) -> Probe { Probe() }
 
     func updateUIViewController(_ probe: Probe, context: Context) {
         probe.widths = (min, ideal, max)
+        probe.overlay = overlay
         probe.apply()
     }
 
     /// Placed in the sidebar's column, so its split view controller is the one to set.
     final class Probe: UIViewController {
         var widths: (min: CGFloat, ideal: CGFloat, max: CGFloat) = (0, 0, 0)
+        var overlay = false
 
         override func didMove(toParent parent: UIViewController?) {
             super.didMove(toParent: parent)
@@ -41,6 +44,9 @@ private struct SplitColumnWidth: UIViewControllerRepresentable {
             if split.minimumPrimaryColumnWidth != widths.min { split.minimumPrimaryColumnWidth = widths.min }
             if split.maximumPrimaryColumnWidth != widths.max { split.maximumPrimaryColumnWidth = widths.max }
             if split.preferredPrimaryColumnWidth != widths.ideal { split.preferredPrimaryColumnWidth = widths.ideal }
+            let behavior: UISplitViewController.SplitBehavior = overlay ? .overlay : .tile
+            if split.preferredSplitBehavior != behavior { split.preferredSplitBehavior = behavior }
+            if !split.presentsWithGesture { split.presentsWithGesture = true }
         }
     }
 }
