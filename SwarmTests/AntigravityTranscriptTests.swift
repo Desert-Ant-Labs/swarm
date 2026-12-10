@@ -205,4 +205,23 @@ struct AntigravityTranscriptTests {
         #expect(BackgroundTasksButton.summary(count: 1, footer: ["● [06:31:09] scripts/test.sh running"])
                 == "1 in background · scripts/test.sh")
     }
+
+    @Test func manageSubagentsDoesNotSpawnPhantomAgentAndExtractsSubagentLog() {
+        let invoke = #"{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-10T10:00:00Z","tool_calls":[{"name":"invoke_subagent","args":{"Role":"Audio Ports Lead","TypeName":"self","Prompt":"Check audio"}}]}"#
+        let invokeResult = #"{"step_index":2,"source":"USER","type":"GENERIC","status":"DONE","created_at":"2026-12-10T10:00:01Z","content":"{\"conversationId\":\"aaaa1111-0000-4000-8000-000000000001\",\"logAbsoluteUri\":\"file:///tmp/brain/aaaa/transcript.jsonl\"}"}"#
+        let listCall = #"{"step_index":3,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-10T10:01:00Z","tool_calls":[{"name":"manage_subagents","args":{"Action":"list"}}]}"#
+        let listResult = #"{"step_index":4,"source":"USER","type":"GENERIC","status":"DONE","created_at":"2026-12-10T10:01:01Z","content":"[{\"conversationId\":\"aaaa1111-0000-4000-8000-000000000001\",\"state\":\"running\"}]"}"#
+        let killCall = #"{"step_index":5,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-10T10:02:00Z","tool_calls":[{"name":"manage_subagents","args":{"Action":"kill","ConversationIds":["aaaa1111-0000-4000-8000-000000000001"]}}]}"#
+        let killResult = #"{"step_index":6,"source":"USER","type":"GENERIC","status":"DONE","created_at":"2026-12-10T10:02:01Z","content":"Killed 1 subagent"}"#
+
+        let found = events(invoke, invokeResult, listCall, listResult, killCall, killResult)
+        let started = found.compactMap { event -> BackgroundTask.Update? in
+            if case .backgroundTask("aaaa1111-0000-4000-8000-000000000001", let u) = event, u.status == .running { return u }
+            return nil
+        }
+        #expect(started.count == 1)
+        #expect(started.first?.title == "Audio Ports Lead")
+        #expect(started.first?.outputFile == "/tmp/brain/aaaa/transcript.jsonl")
+        #expect(found.contains { if case .backgroundTask("aaaa1111-0000-4000-8000-000000000001", let u) = $0 { u.status == .stopped } else { false } })
+    }
 }

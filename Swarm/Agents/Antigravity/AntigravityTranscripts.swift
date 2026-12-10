@@ -255,16 +255,29 @@ final class AntigravityTranscriptParser: TranscriptParser {
             let error = d["error"] as? String
             let status = d["status"] as? String
             let at = (d["created_at"] as? String).flatMap(HostScan.isoDate)
-            if call.category == .agent, let agent = content.firstMatch(of: #/"conversationId":\s*"([0-9a-f-]{36})"/#) {
+            if call.name == "invoke_subagent", let agent = content.firstMatch(of: #/"conversationId":\s*"([0-9a-f-]{36})"/#) {
                 let agentID = String(agent.output.1)
                 subagents[agentID] = call.summary
-                c.backgroundTask(agentID, .init(kind: .agent, title: call.summary, status: .running, at: at))
+                c.backgroundTask(agentID, .init(kind: .agent, title: call.summary, status: .running,
+                                                outputFile: Self.subagentLog(in: content), at: at))
                 c.toolResult(of: callID, text: "Started", isError: false)
                 return
             }
+            if call.name == "manage_subagents" {
+                if call.summary == "Stop subagents" {
+                    for id in call.detail.split(separator: ",").map(String.init) where !id.isEmpty {
+                        c.backgroundTask(id, .init(status: .stopped, at: at))
+                    }
+                } else if call.summary == "Stop all subagents" {
+                    for id in subagents.keys {
+                        c.backgroundTask(id, .init(status: .stopped, at: at))
+                    }
+                }
+            }
             if status == "RUNNING", let task = Self.backgroundTask(in: content) {
                 backgroundCalls[task] = callID
-                c.backgroundTask(task, .init(kind: .shell, title: call.summary, status: .running,
+                let kind: BackgroundTask.Kind = call.name == "schedule" ? .monitor : .shell
+                c.backgroundTask(task, .init(kind: kind, title: call.summary, status: .running,
                                              outputFile: Self.taskLog(in: content), at: at))
                 c.toolResult(of: callID, text: "Running in the background", isError: false)
                 return
@@ -433,6 +446,10 @@ final class AntigravityTranscriptParser: TranscriptParser {
         content.firstMatch(of: #/file://(/\S+\.log)/#).map { String($0.output.1) }
     }
 
+    private static func subagentLog(in content: String) -> String? {
+        content.firstMatch(of: #/"logAbsoluteUri":\s*"file://(/[^"]+)"/#).map { String($0.output.1) }
+    }
+
     /// ask_question's answers, `A1: …` one a line, in the questions' order.
     static func answers(in result: String) -> [String] {
         result.components(separatedBy: "\n").compactMap { line in
@@ -515,6 +532,19 @@ final class AntigravityTranscriptParser: TranscriptParser {
             default: "Check a background task"
             }
             return ToolCall(id: id, name: name, category: .other, summary: label, detail: str("TaskId") ?? "")
+        case "manage_subagents":
+            let label = switch str("Action") {
+            case "list": "List subagents"
+            case "kill": "Stop subagents"
+            case "kill_all": "Stop all subagents"
+            default: "Manage subagents"
+            }
+            let ids = (args["ConversationIds"] as? [String] ?? []).joined(separator: ",")
+            return ToolCall(id: id, name: name, category: .other, summary: label, detail: ids)
+        case "schedule":
+            let prompt = (str("Prompt") ?? "").split(separator: "\n").first.map(String.init) ?? ""
+            let label = prompt.isEmpty ? "Scheduled timer" : String(prompt.prefix(80))
+            return ToolCall(id: id, name: name, category: .other, summary: label, detail: str("CronExpression") ?? "")
         default:
             let isAgent = name.contains("subagent") || name.contains("agent")
             let detail = (try? JSONSerialization.data(withJSONObject: args, options: [.sortedKeys, .prettyPrinted]))
