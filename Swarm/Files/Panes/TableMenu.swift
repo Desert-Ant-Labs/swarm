@@ -3,6 +3,12 @@ import MarkdownUI
 import ImageIO
 import UniformTypeIdentifiers
 
+extension EnvironmentValues {
+    /// The full Markdown document or message containing the current view, so `TableMenu`
+    /// can pick up a heading or title line right above a table.
+    @Entry var markdownSource: String? = nil
+}
+
 extension View {
     /// Right-click or long-press a Markdown table to copy it as aligned text or as a picture.
     /// `textSize` is the table's body text size, so a copied picture matches it.
@@ -15,14 +21,16 @@ private struct TableMenu: ViewModifier {
     let content: MarkdownContent
     let textSize: CGFloat
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.markdownSource) private var markdownSource
 
     func body(content view: Content) -> some View {
         view.menu {
             guard let table = CopiedTable(markdown: content.renderMarkdown()) else { return [] }
+            let title = markdownSource.flatMap { CopiedTable.title(before: table, in: $0) }
             return [
                 MenuAction("Copy Table", symbol: "tablecells") { Pasteboard.setTable(table) },
                 MenuAction("Copy Table as Image", symbol: "photo") {
-                    if let png = TableImage.png(table, textSize: textSize, colorScheme: colorScheme) {
+                    if let png = TableImage.png(table, title: title, textSize: textSize, colorScheme: colorScheme) {
                         Pasteboard.setImage(png, ext: "png")
                     }
                 },
@@ -35,25 +43,48 @@ private struct TableMenu: ViewModifier {
 /// not MarkdownUI's table, whose lines between rows need a second layout pass a renderer doesn't make.
 struct TableImage: View {
     let table: CopiedTable
+    var title: String? = nil
     let textSize: CGFloat
+    var padding: CGFloat? = nil
 
     var body: some View {
         let last = table.sources.count - 1
-        Grid(alignment: .leading, horizontalSpacing: 0, verticalSpacing: 0) {
-            ForEach(table.sources.indices, id: \.self) { row in
-                GridRow {
-                    ForEach(table.alignments.indices, id: \.self) { column in
-                        cell(table.sources[row][column], header: row == 0, alignment: table.alignments[column])
-                    }
-                }
-                if row < last {
-                    Theme.hairline.frame(height: 1).gridCellUnsizedAxes(.horizontal)
+        VStack(alignment: .leading, spacing: textSize * 0.85) {
+            if let title, !title.isEmpty {
+                CappedWidth(max: max(estimatedWidth, textSize * 24)) {
+                    Markdown(title)
+                        .markdownTheme(.tableImage(textSize: textSize))
+                        .markdownTextStyle {
+                            FontWeight(.semibold)
+                            FontSize(.em(1.05))
+                        }
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
+            Grid(alignment: .leading, horizontalSpacing: 0, verticalSpacing: 0) {
+                ForEach(table.sources.indices, id: \.self) { row in
+                    GridRow {
+                        ForEach(table.alignments.indices, id: \.self) { column in
+                            cell(table.sources[row][column], header: row == 0, alignment: table.alignments[column])
+                        }
+                    }
+                    if row < last {
+                        Theme.hairline.frame(height: 1).gridCellUnsizedAxes(.horizontal)
+                    }
+                }
+            }
+            .fixedSize()
         }
-        .fixedSize()
-        .padding(textSize * 1.5)
+        .padding(padding ?? textSize * 1.5)
         .background(Theme.canvas)
+    }
+
+    /// Rough natural width of the grid so a long title wraps cleanly to the table's width.
+    private var estimatedWidth: CGFloat {
+        table.alignments.indices.reduce(CGFloat(0)) { total, col in
+            let chars = table.rows.map { $0[col].count }.max() ?? 0
+            return total + min(CGFloat(chars) * textSize * 0.56, textSize * 17) + textSize * 1.6
+        }
     }
 
     /// A cell as the app draws one: wrapping past 17 ems, as `MarkdownUI.Theme.prose` does.
@@ -73,8 +104,8 @@ struct TableImage: View {
     }
 
     /// The table as PNG bytes, at the screen's sharpness, in the appearance it shows in.
-    @MainActor static func png(_ table: CopiedTable, textSize: CGFloat, colorScheme: ColorScheme) -> Data? {
-        let renderer = ImageRenderer(content: TableImage(table: table, textSize: textSize).environment(\.colorScheme, colorScheme))
+    @MainActor static func png(_ table: CopiedTable, title: String? = nil, textSize: CGFloat, colorScheme: ColorScheme) -> Data? {
+        let renderer = ImageRenderer(content: TableImage(table: table, title: title, textSize: textSize).environment(\.colorScheme, colorScheme))
         #if os(iOS)
         renderer.scale = 3
         #else

@@ -4,12 +4,13 @@ import MarkdownUI
 import AppKit
 #endif
 
-/// One item of a view's right-click or long-press menu.
+/// One item of a view's right-click or long-press menu (or a submenu when `children` is non-empty).
 struct MenuAction: Identifiable {
     let id = UUID()
     let title: String
     let symbol: String
     var destructive = false
+    var children: [MenuAction] = []
     let action: () -> Void
 
     init(_ title: String, symbol: String, destructive: Bool = false, action: @escaping () -> Void) {
@@ -17,6 +18,13 @@ struct MenuAction: Identifiable {
         self.symbol = symbol
         self.destructive = destructive
         self.action = action
+    }
+
+    init(_ title: String, symbol: String, children: [MenuAction]) {
+        self.title = title
+        self.symbol = symbol
+        self.children = children
+        self.action = {}
     }
 }
 
@@ -32,9 +40,7 @@ extension View {
         modifier(MenuRegionModifier(items: items, highlights: true))
         #else
         contextMenu {
-            ForEach(items()) { item in
-                Button(item.title, systemImage: item.symbol, role: item.destructive ? .destructive : nil, action: item.action)
-            }
+            MenuActionList(items: items())
         }
         #endif
     }
@@ -51,14 +57,40 @@ extension View {
     }
 }
 
-/// Copy as Text and Copy as Markdown, for a message written in Markdown, then a Copy for each
-/// file path and bit of inline code in it: a right-click can't tell which word it's on, so the
-/// menu names each one.
+#if !os(macOS)
+private struct MenuActionList: View {
+    let items: [MenuAction]
+
+    var body: some View {
+        ForEach(items) { item in
+            if item.children.isEmpty {
+                Button(item.title, systemImage: item.symbol, role: item.destructive ? .destructive : nil, action: item.action)
+            } else {
+                Menu(item.title, systemImage: item.symbol) {
+                    MenuActionList(items: item.children)
+                }
+            }
+        }
+    }
+}
+#endif
+
+/// Streamlined copy menu for a message: top-level Copy (plain text) plus a Copy As submenu holding
+/// Markdown, optional Image rendering, and any extracted file paths or inline code snippets.
 enum MessageCopy {
-    static func items(_ markdown: String, copyables: [FileLinks.Copyable]? = nil) -> [MenuAction] {
-        [MenuAction("Copy as Text", symbol: "doc.on.doc") { Pasteboard.string = plainText(markdown) },
-         MenuAction("Copy as Markdown", symbol: "text.document") { Pasteboard.string = markdown }]
-            + (copyables ?? FileLinks.copyables(in: markdown)).map(item)
+    static func items(_ markdown: String, copyables: [FileLinks.Copyable]? = nil,
+                      copyAsImage: (() -> Void)? = nil) -> [MenuAction] {
+        var secondary: [MenuAction] = [
+            MenuAction("Copy as Markdown", symbol: "text.document") { Pasteboard.string = markdown },
+        ]
+        if let copyAsImage {
+            secondary.append(MenuAction("Copy as Image", symbol: "photo", action: copyAsImage))
+        }
+        secondary += (copyables ?? FileLinks.copyables(in: markdown)).map(item)
+        return [
+            MenuAction("Copy", symbol: "doc.on.doc") { Pasteboard.string = plainText(markdown) },
+            MenuAction("Copy As", symbol: "square.on.square", children: secondary),
+        ]
     }
 
     private static func item(_ copyable: FileLinks.Copyable) -> MenuAction {
@@ -212,14 +244,21 @@ private struct MenuRegion: NSViewRepresentable {
         return item
     }
 
-    /// A menu item that runs a `MenuAction`.
+    /// A menu item that runs a `MenuAction`, or opens a submenu when `children` is non-empty.
     private final class MenuItem: NSMenuItem {
         private let run: () -> Void
 
         init(_ item: MenuAction) {
             run = item.action
-            super.init(title: item.title, action: #selector(runAction), keyEquivalent: "")
-            target = self
+            super.init(title: item.title, action: item.children.isEmpty ? #selector(runAction) : nil, keyEquivalent: "")
+            if item.children.isEmpty {
+                target = self
+            } else {
+                let sub = NSMenu()
+                sub.autoenablesItems = false
+                for child in item.children { sub.addItem(MenuItem(child)) }
+                submenu = sub
+            }
             image = NSImage(systemSymbolName: item.symbol, accessibilityDescription: nil)
         }
 

@@ -17,6 +17,7 @@ struct ConversationView: View {
     @State private var layout = LayoutState()
     @State private var scroll = ThreadScroll()
     @State private var find = ThreadFind()
+    @State private var selection = ThreadSelection()
     /// This view, to the conversation it follows.
     @State private var watcher = UUID()
     @State private var media: ThreadMediaSource
@@ -33,12 +34,18 @@ struct ConversationView: View {
     static let arrival: AnyTransition = .opacity
 
     var body: some View {
-        ThreadList(conversation: conversation, scroll: scroll, find: find, media: media)
+        ThreadList(conversation: conversation, scroll: scroll, find: find, selection: selection, media: media)
             .overlay { ThreadLoading(conversation: conversation) }
             .overlay { ThreadEmptyState(conversation: conversation) }
             .overlay(alignment: .bottom) { ScrollToBottomButton(conversation: conversation, scroll: scroll) }
             .composerBar {
-                ConversationComposerBar(conversation: conversation, crease: layout.crease, keyboardUp: layout.keyboardUp)
+                if selection.isActive {
+                    ThreadSelectionBar(conversation: conversation, selection: selection, crease: layout.crease)
+                        .transition(.opacity.combined(with: .move(edge: .bottom)))
+                } else {
+                    ConversationComposerBar(conversation: conversation, crease: layout.crease, keyboardUp: layout.keyboardUp)
+                        .transition(.opacity)
+                }
             }
             .sensoryFeedback(.impact(weight: .light), trigger: conversation.prompt != nil)
             #if os(iOS)
@@ -70,6 +77,10 @@ struct ConversationView: View {
             }
             #endif
             .onChange(of: window.findInConversation) { withAnimation(Motion.quick) { find.shown = true } }
+            .onChange(of: window.selectInConversation) {
+                Keyboard.dismiss()
+                withAnimation(Motion.quick) { selection.begin() }
+            }
             // Paths in messages open in the session's file panel after the click, since resizing the window
             // mid-click loops AppKit layout and aborts; on Mac the link resigns focus first for the same reason.
             .environment(\.openURL, OpenURLAction { url in

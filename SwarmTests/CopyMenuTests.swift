@@ -16,7 +16,120 @@ struct CopyMenuTests {
 
     @Test func plainTextOffersNothingExtra() {
         #expect(FileLinks.copyables(in: "All done, nothing to copy.").isEmpty)
-        #expect(MessageCopy.items("All done.").map(\.title) == ["Copy as Text", "Copy as Markdown"])
+        let items = MessageCopy.items("All done.")
+        #expect(items.map(\.title) == ["Copy", "Copy As"])
+        #expect(items[1].children.map(\.title) == ["Copy as Markdown"])
+
+        let withImage = MessageCopy.items("Changed `App.swift`.", copyAsImage: {})
+        #expect(withImage.map(\.title) == ["Copy", "Copy As"])
+        #expect(withImage[1].children.map(\.title) == ["Copy as Markdown", "Copy as Image", "Copy App.swift"])
+    }
+
+    @Test func tableTitleIncludesHeadingBoldOrColonLeadIn() throws {
+        let md = """
+        ### Latency by model
+
+        | Model | Median |
+        | --- | ---: |
+        | Fast | 12ms |
+
+        Here are the full numbers from the longer ten-run benchmark across every device we tested:
+
+        | Device | Throughput |
+        | --- | ---: |
+        | Phone | 140/s |
+
+        **Memory footprint**
+
+        | Variant | Size |
+        | --- | ---: |
+        | Small | 18MB |
+
+        This is a regular two-line paragraph explaining
+        the context before another table.
+
+        | Key | Value |
+        | --- | --- |
+        | Mode | Auto |
+
+        ### Second key-value table
+
+        | Key | Value |
+        | --- | --- |
+        | Theme | Dark |
+        """
+        let t1 = try #require(CopiedTable(markdown: "| Model | Median |\n| --- | ---: |\n| Fast | 12ms |"))
+        let t2 = try #require(CopiedTable(markdown: "| Device | Throughput |\n| --- | ---: |\n| Phone | 140/s |"))
+        let t3 = try #require(CopiedTable(markdown: "| Variant | Size |\n| --- | ---: |\n| Small | 18MB |"))
+        let t4 = try #require(CopiedTable(markdown: "| Key | Value |\n| --- | --- |\n| Mode | Auto |"))
+        let t5 = try #require(CopiedTable(markdown: "| Key | Value |\n| --- | --- |\n| Theme | Dark |"))
+
+        #expect(CopiedTable.title(before: t1, in: md) == "Latency by model")
+        #expect(CopiedTable.title(before: t2, in: md) == "Here are the full numbers from the longer ten-run benchmark across every device we tested:")
+        #expect(CopiedTable.title(before: t3, in: md) == "Memory footprint")
+        #expect(CopiedTable.title(before: t4, in: md) == nil)
+        #expect(CopiedTable.title(before: t5, in: md) == "Second key-value table")
+    }
+
+    @Test @MainActor func threadSelectionTogglesRangesAndExportsInOrder() {
+        let blocks = [
+            ChatBlock(id: "1", content: .user("Check latency", [])),
+            ChatBlock(id: "2", content: .tools([ToolCall(id: "t1", name: "Bash", category: .command, summary: "Run bench", detail: "bench")])),
+            ChatBlock(id: "3", content: .assistant("Median is 12ms.")),
+            ChatBlock(id: "4", content: .assistant("All tests pass.")),
+        ]
+        let sel = ThreadSelection()
+        sel.begin(with: "1")
+        #expect(sel.isActive && sel.selected == ["1"])
+
+        // Shift-click range from 1 to 3 selects 1, 2, 3.
+        sel.toggle("3", in: blocks, extendingRange: true)
+        #expect(sel.ordered(in: blocks).map(\.id) == ["1", "2", "3"])
+
+        // Single block exports without speaker prefix; multi-speaker adds speaker labels.
+        let single = ThreadExport.markdown(for: [blocks[2]], agentName: "Claude")
+        #expect(single == "Median is 12ms.")
+
+        let multi = ThreadExport.markdown(for: [blocks[0], blocks[2], blocks[3]], agentName: "Claude")
+        #expect(multi == "**You**\n\nCheck latency\n\n**Claude**\n\nMedian is 12ms.\n\nAll tests pass.")
+
+        sel.clear()
+        #expect(!sel.isActive && sel.selected.isEmpty)
+    }
+
+    @Test @MainActor func dragSelectionSweepsReversesAndTracksRowBounds() {
+        let blocks = [
+            ChatBlock(id: "1", content: .user("One", [])),
+            ChatBlock(id: "2", content: .assistant("Two")),
+            ChatBlock(id: "3", content: .assistant("Three")),
+            ChatBlock(id: "4", content: .assistant("Four")),
+        ]
+        let sel = ThreadSelection()
+        sel.begin(with: "1")
+
+        // Dragging down from 2 to 4 adds 2..4 on top of base {"1"}.
+        let base = sel.selected
+        sel.applyDrag(from: "2", to: "4", in: blocks, base: base, adding: true)
+        #expect(sel.selected == ["1", "2", "3", "4"])
+
+        // Pulling back to 3 before releasing undoes 4 cleanly.
+        sel.applyDrag(from: "2", to: "3", in: blocks, base: base, adding: true)
+        #expect(sel.selected == ["1", "2", "3"])
+
+        // Starting a drag on a selected row deselects the dragged range.
+        let base2 = sel.selected
+        sel.applyDrag(from: "2", to: "3", in: blocks, base: base2, adding: false)
+        #expect(sel.selected == ["1"])
+
+        // Hit-testing resolves rows, gaps, and edge clamping during drags.
+        let tracker = SelectionDragTracker()
+        tracker.frames = ["1": 0...40, "2": 60...100, "3": 120...160]
+        let shown = Array(blocks.prefix(3))
+        #expect(tracker.blockID(at: 20, in: shown, clamped: false) == "1")
+        #expect(tracker.blockID(at: 52, in: shown, clamped: false, tolerance: 10) == "2")
+        #expect(tracker.blockID(at: -40, in: shown, clamped: false, tolerance: 10) == nil)
+        #expect(tracker.blockID(at: -40, in: shown, clamped: true) == "1")
+        #expect(tracker.blockID(at: 240, in: shown, clamped: true) == "3")
     }
 
     @Test func longValuesAreCutInTheMiddle() {

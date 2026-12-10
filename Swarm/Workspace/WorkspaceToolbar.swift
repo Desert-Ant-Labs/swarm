@@ -134,6 +134,7 @@ struct WorkspaceToolbar: ToolbarContent {
                 }
                 if hasConversation {
                     Button("Find", systemImage: "magnifyingglass") { window.findInConversation += 1 }
+                    Button("Select Messages", systemImage: "checkmark.circle") { window.selectInConversation += 1 }
                 }
                 if identity != nil {
                     Button("Session Info…", systemImage: "info.circle") { window.sessionInfo = id }

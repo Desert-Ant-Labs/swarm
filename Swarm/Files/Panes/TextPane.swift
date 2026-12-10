@@ -289,6 +289,7 @@ struct TextPane: View {
                 }
                 .markdownImageProvider(RemoteImageProvider(host: doc.host))
                 .markdownTheme(presenting ? .presenter : .swarm)
+                .environment(\.markdownSource, preview)
                 .markdownCodeSyntaxHighlighter(.swarm)
                 .textSelection(.enabled).selectableTextTint()
             }

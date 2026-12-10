@@ -1,5 +1,8 @@
 import SwiftUI
 import os
+#if os(macOS)
+import AppKit
+#endif
 
 /// The conversation's messages, scrolled and paged. It writes the scroll state it measures into
 /// `scroll` and reads none of it but what lays the rows out, so scrolling doesn't redraw them.
@@ -10,9 +13,14 @@ struct ThreadList: View {
     let conversation: Conversation
     @Bindable var scroll: ThreadScroll
     let find: ThreadFind
+    let selection: ThreadSelection
     let media: ThreadMediaSource
     /// The room on each side of the reading column, observed only by wide tables.
     @State private var layout = ThreadLayout()
+    /// Vertical bounds of shown rows for drag-to-select (plain reference box so frame writes never redraw).
+    @State private var drag = SelectionDragTracker()
+
+    private static let selectionSpace = "threadSelectionSpace"
 
     var body: some View {
         let blocks = conversation.blocks
@@ -33,23 +41,97 @@ struct ThreadList: View {
                         .frame(maxWidth: .infinity)
                         .padding(.bottom, ChatStyle.space(Space.s))
                 }
-                ForEach(scroll.shown(blocks)) { block in
-                    if block.id == unreadID {
-                        UnreadLine()
-                            .onScrollVisibilityChange(threshold: 0.5) { visible in
-                                scroll.unreadVisible = visible
-                                if visible { scroll.unreadSeen = true }
+                let selecting = selection.isActive
+                let shown = Array(scroll.shown(blocks))
+                VStack(alignment: .leading, spacing: ChatStyle.space(Space.xl)) {
+                    ForEach(shown) { block in
+                        if block.id == unreadID {
+                            UnreadLine()
+                                .onScrollVisibilityChange(threshold: 0.5) { visible in
+                                    scroll.unreadVisible = visible
+                                    if visible { scroll.unreadSeen = true }
+                                }
+                        }
+                        let isChosen = selecting && selection.selected.contains(block.id)
+                        HStack(alignment: .top, spacing: Space.m) {
+                            if selecting {
+                                Image(systemName: isChosen ? "checkmark.circle.fill" : "circle")
+                                    .font(.title3)
+                                    .foregroundStyle(isChosen ? AnyShapeStyle(Theme.accent) : AnyShapeStyle(.tertiary))
+                                    .padding(.top, Space.xs)
+                                    .transition(.opacity.combined(with: .scale(scale: 0.75)))
                             }
-                    }
-                    ThreadRow(block: block, conversation: conversation, sent: sent, isPinned: pinned.contains(block.id))
-                        .equatable()
-                        .environment(\.threadMedia, media)
-                        .environment(\.findWord, current == block.id ? find.word : nil)
-                        .background { FindHighlight(found: found.contains(block.id), current: current == block.id) }
+                            ThreadRow(block: block, conversation: conversation, sent: sent,
+                                      isPinned: pinned.contains(block.id), isSelecting: selecting,
+                                      onSelect: {
+                                          Keyboard.dismiss()
+                                          withAnimation(Motion.quick) { selection.begin(with: block.id) }
+                                      })
+                                .equatable()
+                                .environment(\.threadMedia, media)
+                                .environment(\.findWord, current == block.id ? find.word : nil)
+                                .allowsHitTesting(!selecting)
+                        }
+                        .background {
+                            if isChosen {
+                                RoundedRectangle.rounded(Radius.m)
+                                    .fill(Theme.accent.opacity(0.08))
+                                    .padding(-Space.s)
+                            } else {
+                                FindHighlight(found: found.contains(block.id), current: current == block.id)
+                            }
+                        }
+                        #if os(iOS)
+                        .overlay {
+                            if selecting {
+                                Color.clear
+                                    .contentShape(Rectangle())
+                                    .onTapGesture {
+                                        withAnimation(Motion.quick) {
+                                            selection.toggle(block.id, in: blocks, extendingRange: false)
+                                        }
+                                    }
+                            }
+                        }
+                        #endif
+                        .onGeometryChange(for: ClosedRange<CGFloat>.self) { proxy in
+                            let r = proxy.frame(in: .named(Self.selectionSpace))
+                            return r.minY...r.maxY
+                        } action: { range in
+                            drag.frames[block.id] = range
+                        }
                         // A sent message arriving replaces its pending copy in the same spot: an
                         // entrance there drew both at once, and the thread jumped a message's height.
                         .transition(conversation.tookPendingPlace.contains(block.id) ? .identity : ConversationView.arrival)
                         .id(block.id)
+                    }
+                }
+                .coordinateSpace(name: Self.selectionSpace)
+                .overlay(alignment: .leading) {
+                    if selecting {
+                        #if os(macOS)
+                        Color.clear
+                            .padding(.horizontal, -ChatStyle.space(Space.gutter))
+                            .contentShape(Rectangle())
+                            .gesture(selectionDragGesture(blocks: blocks, shown: shown, minimumDistance: 0))
+                        #else
+                        // Swiping down the checkmark rail paints a range without blocking vertical scroll.
+                        Color.clear
+                            .frame(width: 44)
+                            .contentShape(Rectangle())
+                            .onTapGesture(coordinateSpace: .named(Self.selectionSpace)) { location in
+                                guard let hit = drag.blockID(at: location.y, in: shown, clamped: false,
+                                                             tolerance: ChatStyle.space(Space.xl) / 2) else { return }
+                                withAnimation(Motion.quick) {
+                                    selection.toggle(hit, in: blocks, extendingRange: false)
+                                }
+                            }
+                            .gesture(selectionDragGesture(blocks: blocks, shown: shown, minimumDistance: 6))
+                        #endif
+                    }
+                }
+                .onChange(of: selecting) { _, active in
+                    if !active { drag.reset() }
                 }
                 ThreadFooter(conversation: conversation)
             }
@@ -156,6 +238,60 @@ struct ThreadList: View {
             guard !Task.isCancelled else { return }
         }
         if model.jumps[id] == entry { model.jumps[id] = nil }
+    }
+
+    private func selectionDragGesture(blocks: [ChatBlock], shown: [ChatBlock], minimumDistance: CGFloat) -> some Gesture {
+        let tolerance = ChatStyle.space(Space.xl) / 2
+        return DragGesture(minimumDistance: minimumDistance, coordinateSpace: .named(Self.selectionSpace))
+            .onChanged { value in
+                if drag.startID == nil {
+                    guard let hit = drag.blockID(at: value.startLocation.y, in: shown, clamped: false, tolerance: tolerance) else { return }
+                    #if os(macOS)
+                    let extend = NSEvent.modifierFlags.contains(.shift)
+                    #else
+                    let extend = false
+                    #endif
+                    drag.snapshot = selection.selected
+                    if extend, let anchor = selection.anchorID {
+                        drag.startID = anchor
+                        drag.adding = true
+                        drag.lastHoverID = hit
+                        withAnimation(Motion.quick) {
+                            selection.applyDrag(from: anchor, to: hit, in: blocks, base: drag.snapshot, adding: true)
+                        }
+                    } else {
+                        drag.startID = hit
+                        drag.adding = !selection.selected.contains(hit)
+                        drag.lastHoverID = hit
+                        withAnimation(Motion.quick) {
+                            selection.applyDrag(from: hit, to: hit, in: blocks, base: drag.snapshot, adding: drag.adding)
+                        }
+                    }
+                    // When dragging already moved past the start row on the first callback (iOS minimumDistance > 0),
+                    // sweep straight through to the current location too.
+                    if let current = drag.blockID(at: value.location.y, in: shown, clamped: true, tolerance: tolerance),
+                       current != drag.lastHoverID, let start = drag.startID {
+                        drag.lastHoverID = current
+                        withAnimation(Motion.quick) {
+                            selection.applyDrag(from: start, to: current, in: blocks, base: drag.snapshot, adding: drag.adding)
+                        }
+                    }
+                    return
+                }
+                guard let start = drag.startID,
+                      let hover = drag.blockID(at: value.location.y, in: shown, clamped: true, tolerance: tolerance),
+                      hover != drag.lastHoverID else { return }
+                drag.lastHoverID = hover
+                withAnimation(Motion.quick) {
+                    selection.applyDrag(from: start, to: hover, in: blocks, base: drag.snapshot, adding: drag.adding)
+                }
+            }
+            .onEnded { _ in
+                if let end = drag.lastHoverID ?? drag.startID {
+                    selection.anchorID = end
+                }
+                drag.reset()
+            }
     }
 
     #if DEBUG && targetEnvironment(simulator)

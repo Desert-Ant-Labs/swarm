@@ -16,6 +16,7 @@ struct AssistantText: View, Equatable {
         VStack(alignment: .leading, spacing: ChatStyle.space(Space.m)) {
             Markdown(findWord.map { FindMarks.mark(markdown: linkified, $0) } ?? linkified)
                 .markdownTheme(.chat)
+                .environment(\.markdownSource, text)
                 .markdownTextStyle(\.strikethrough) {
                     if findWord != nil { BackgroundColor(FindMarks.color) } else { StrikethroughStyle(.single) }
                 }
