@@ -42,6 +42,11 @@ struct SessionRowsSection: View {
                             Button("Ungroup", systemImage: "folder.badge.minus") {
                                 withAnimation(Motion.gentle) { model.sessions.ungroup(name) }
                             }
+                        } preview: {
+                            SessionGroupRow(name: name, members: members, collapsed: collapsed.contains(name),
+                                            minHeight: minRowHeight, dropTarget: .constant(nil))
+                                .frame(width: 280, alignment: .leading)
+                                .background(Theme.sidebarGroup)
                         }
                 }
             }
@@ -121,6 +126,11 @@ struct SessionRowsSection: View {
                 Divider()
                 Button("Close Shell", systemImage: "xmark", role: .destructive) { model.closeShell(shell.id) }
                     .tint(Theme.destructive)
+            } preview: {
+                ShellRow(shell: shell)
+                    .fixedInk(colorScheme)
+                    .frame(width: 280, alignment: .leading)
+                    .background(selected ? Theme.sidebarSelected : Theme.elevated)
             }
     }
 
@@ -152,6 +162,16 @@ struct SessionRowsSection: View {
                 Button { dialogs.rename(s) } label: { Label("Rename", systemImage: "pencil") }
                     .tint(Theme.neutral)
             }
-            .contextMenu { SessionRowMenu(row: row, groupNames: sidebar.groupNames, dialogs: dialogs) }
+            .contextMenu {
+                SessionRowMenu(row: row, groupNames: sidebar.groupNames, dialogs: dialogs)
+            } preview: {
+                SessionRow(session: s,
+                           isUnread: !selected && row.unread, isSelected: selected,
+                           tag: row.tag, icon: row.icon, lastActive: row.lastActive, machineSymbol: row.machineSymbol,
+                           shortcut: nil)
+                    .fixedInk(colorScheme)
+                    .frame(width: 280, alignment: .leading)
+                    .background(selected ? Theme.sidebarSelected : Theme.elevated)
+            }
     }
 }
