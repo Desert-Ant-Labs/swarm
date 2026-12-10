@@ -34,7 +34,7 @@ enum DemoMode {
         let sessions = [
             session("web-app", "claude", minutesAgo: 2, tail: DebugFlag.demoQuestions.isSet ? question : idle, branch: "dark-mode"),
             session("api", "codex", on: mini, minutesAgo: 0, tail: working("Running the integration tests")),
-            session("ios-app", "claude", minutesAgo: 1, tail: idle),
+            session("ios-app", "agy", minutesAgo: 1, tail: idle),
             session("paper-notes", "claude", minutesAgo: 40, tail: idle),
             session("benchmarks", "zsh", on: mini, minutesAgo: 12, tail: ["$ "]),
             session("docs", "claude", minutesAgo: 180, tail: idle),
