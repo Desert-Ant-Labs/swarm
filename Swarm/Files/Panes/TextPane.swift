@@ -83,6 +83,7 @@ struct TextPane: View {
 
         }
         .reloadsFromHost(doc)
+        .onChange(of: doc.version) { _, _ in preview = doc.text }
         .onChange(of: doc.text) { _, new in
             debounce?.cancel()
             debounce = Task {
@@ -200,7 +201,8 @@ struct TextPane: View {
                         }))
                     Divider()
                 }
-                Button("Reload", systemImage: "arrow.clockwise") { Task { await doc.load(); preview = doc.text } }
+                Button("Reload", systemImage: "arrow.clockwise") { Task { await doc.reload() } }
+                    .keyboardShortcut("r", modifiers: .command)
                 Button("Copy Path", systemImage: "doc.on.doc") { Pasteboard.string = doc.path }
                 Button("Copy Contents", systemImage: "doc.on.clipboard") { Pasteboard.string = doc.text }
                 DownloadButton(host: doc.host, path: doc.path)
@@ -247,7 +249,7 @@ struct TextPane: View {
         if doc.isMarkdown {
             markdownView
         } else if doc.isHTML {
-            HTMLPreview(html: preview, path: doc.path, host: doc.host)
+            HTMLPreview(html: preview, path: doc.path, host: doc.host, version: doc.version)
         } else {
             CodeView(text: preview, fileName: doc.name, wrap: wrapLines,
                      fontSize: presenting ? Self.presenterSize - 6 : CodeView.fontSize,

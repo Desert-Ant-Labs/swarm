@@ -40,6 +40,7 @@ struct ShortcutsView: View {
         ("Files", [
             Item(keys: "⌘E", what: "Edit"),
             Item(keys: "⌘S", what: "Save"),
+            Item(keys: "⌘R", what: "Reload"),
             Item(keys: "⌘↑", what: "Up a folder"),
         ]),
         ("Swarm", [

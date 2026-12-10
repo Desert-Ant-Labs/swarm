@@ -50,6 +50,8 @@ struct FileWindowMenu: View {
             Menu {
                 FileWindowMenuItems()
                 if let doc {
+                    Button("Reload", systemImage: "arrow.clockwise") { Task { await doc.reload() } }
+                        .keyboardShortcut("r", modifiers: .command)
                     DownloadButton(host: doc.host, path: doc.path)
                     #if os(iOS)
                     if doc.kind == .image { SaveToPhotosButton(host: doc.host, path: doc.path) }
