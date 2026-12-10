@@ -26,5 +26,23 @@ struct ViewConversationTests {
         #expect(all == all.sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending })
         let subset = NewSessionView.orderedAgents(installed: ["pi", "claude", "antigravity"]).map(\.name)
         #expect(subset == ["Antigravity", "Claude Code", "Pi"])
+        let missingAgy = NewSessionView.orderedAgents(installed: ["claude"]).map(\.name)
+        #expect(missingAgy == ["Antigravity", "Claude Code"])
+    }
+
+    @Test func launchCommandInstallsAntigravityWhenMissing() {
+        let agy = AntigravityPlugin()
+        let installing = agy.launchCommand(named: "work", installIfMissing: true)
+        #expect(installing.contains("https://antigravity.google/cli/install.sh"))
+        #expect(installing.hasSuffix("&& agy"))
+        #expect(agy.launchCommand(named: "work", installIfMissing: false) == "agy")
+        #expect(ClaudePlugin().launchCommand(named: "work", installIfMissing: true) == "claude -n 'work'")
+    }
+
+    @Test @MainActor func newSessionDefaultNameUsesMachineAndAvoidsRunningNames() {
+        #expect(NewSessionView.defaultSessionName(for: "mini", running: []) == "mini")
+        #expect(NewSessionView.defaultSessionName(for: "mini", running: ["mini"]) == "mini-2")
+        #expect(NewSessionView.defaultSessionName(for: "mini", running: ["mini", "mini-2"]) == "mini-3")
+        #expect(NewSessionView.defaultSessionName(for: "", running: []) == "")
     }
 }

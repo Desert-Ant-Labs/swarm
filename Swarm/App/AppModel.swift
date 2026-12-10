@@ -325,12 +325,13 @@ final class AppModel {
     /// Starts or attaches a tmux session, running `agent` in it if given, and making the folder first with `createFolder`.
     /// `origin` is the session it was started from, whose group it joins.
     func startSession(name: String, directory: String?, agent: (any AgentPlugin)? = nil, createFolder: Bool = false,
-                      from origin: String? = nil, host: Host) {
+                      installIfMissing: Bool = false, from origin: String? = nil, host: Host) {
         let clean = SessionStore.sanitize(name)
         guard !clean.isEmpty else { return }
         let existing = sessions.sessions.contains { $0.host == host.name && $0.socket == nil && $0.name == clean }
         if !existing { discardState(for: TmuxSession.id(host: host.name, socket: nil, name: clean)) }
-        let (_, id) = terminals.newSession(name: clean, directory: directory, run: agent?.command(named: clean),
+        let run = agent?.launchCommand(named: clean, installIfMissing: !existing && installIfMissing)
+        let (_, id) = terminals.newSession(name: clean, directory: directory, run: run,
                                            createFolder: createFolder && !existing,
                                            host: host, fontSize: prefs.fontSize)
         if let origin, origin != id {
@@ -339,12 +340,29 @@ final class AppModel {
             sessions.marks.shareStart(of: id, from: origin, at: now)
         }
         selectedID = id
+        isSessionDrawerOpen = false
         Task {
             try? await Task.sleep(for: Timing.newSessionListDelay)
             await sessions.refresh()
         }
-        if !existing, let agent, let rename = agent.renameCommand {
-            Task { await nameConversation(of: id, after: agent, with: rename, host: host) }
+        if !existing, let agent {
+            if installIfMissing {
+                Task { await refreshInstallsOnceStarted(of: id, agent: agent, host: host) }
+            }
+            if let rename = agent.renameCommand {
+                Task { await nameConversation(of: id, after: agent, with: rename, host: host) }
+            }
+        }
+    }
+
+    /// Updates cached installed agents on `host` once an auto-installed agent is seen running.
+    private func refreshInstallsOnceStarted(of id: String, agent: any AgentPlugin, host: Host) async {
+        for _ in 0..<45 {
+            try? await Task.sleep(for: .seconds(2))
+            if sessions.sessions.contains(where: { $0.id == id && $0.agent?.kind == agent.kind }) {
+                _ = await AgentInstalls.find(on: host)
+                return
+            }
         }
     }
 

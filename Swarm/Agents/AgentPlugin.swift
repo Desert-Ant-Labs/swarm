@@ -19,6 +19,8 @@ protocol AgentPlugin: Sendable {
     var command: String { get }
     /// The command that starts it with its conversation named after the session, e.g. `claude -n api`.
     func command(named name: String) -> String
+    /// Shell command that installs the agent on macOS or Linux when it isn't on the machine yet.
+    var installCommand: String? { get }
     /// The slash command that names the conversation once the agent is up, for an agent with no
     /// flag for it, e.g. `/rename`.
     var renameCommand: String? { get }
@@ -72,7 +74,16 @@ struct AgentMark: Sendable {
 
 extension AgentPlugin {
     func command(named name: String) -> String { command }
+    var installCommand: String? { nil }
     var renameCommand: String? { nil }
+
+    /// Starts the agent, installing it first when `installIfMissing` is true and the plugin provides
+    /// an installer. Adds `~/.local/bin` to PATH so a freshly installed binary launches right away.
+    func launchCommand(named name: String, installIfMissing: Bool) -> String {
+        let run = command(named: name)
+        guard installIfMissing, let install = installCommand else { return run }
+        return "export PATH=\"$HOME/.local/bin:$PATH\"; command -v \(shellQuoted(command)) >/dev/null 2>&1 || \(install) && \(run)"
+    }
     var scanScript: String? { nil }
     var transcripts: (any TranscriptSource)? { nil }
     var boilerplate: [String] { [] }

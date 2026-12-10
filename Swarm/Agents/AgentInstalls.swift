@@ -25,7 +25,7 @@ enum AgentInstalls {
     /// The agent commands the login shell finds.
     private static var lookup: RemoteCommand<Set<String>> {
         let names = Agents.all.map { shellQuoted($0.command) }.joined(separator: " ")
-        let script = "for c in \(names); do command -v \"$c\" >/dev/null 2>&1 && echo \"@agent:$c\"; done"
+        let script = "export PATH=\"$HOME/.local/bin:$PATH\"; for c in \(names); do command -v \"$c\" >/dev/null 2>&1 && echo \"@agent:$c\"; done"
         return RemoteCommand(.line("\"${SHELL:-/bin/sh}\" -lic \(shellQuoted(script)) </dev/null 2>/dev/null"),
                              timeout: 15, retry: .idempotent) { out in
             Set(out.split(whereSeparator: \.isNewline).compactMap { line -> String? in

@@ -7,6 +7,7 @@ struct AntigravityPlugin: AgentPlugin {
     let name = "Antigravity"
     let shortName = "Antigravity"
     let command = "agy"
+    let installCommand: String? = "curl -fsSL https://antigravity.google/cli/install.sh | bash"
     /// agy has no flag to name a conversation, so the app types this once it is up.
     let renameCommand: String? = "/rename"
     let mark = AgentMark.drawn { AntigravityMark.image(size: $0) }

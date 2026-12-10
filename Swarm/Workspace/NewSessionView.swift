@@ -99,8 +99,12 @@ struct NewSessionView: View {
                              + (agent == nil ? "." : ", without starting \(agent!.shortName)."))
                     } else {
                         VStack(alignment: .leading, spacing: Space.xs) {
-                            if clean != name.trimmingCharacters(in: .whitespaces), !clean.isEmpty {
-                                Text("Will be called \(clean). tmux doesn't allow : . or spaces in names.")
+                            let trimmed = name.trimmingCharacters(in: .whitespaces)
+                            if !trimmed.isEmpty, typedClean != trimmed, !typedClean.isEmpty {
+                                Text("Will be called \(typedClean). tmux doesn't allow : . or spaces in names.")
+                            }
+                            if agentNeedsInstall, let agent {
+                                Text("\(agent.name) isn't installed on \(hostName) yet. Start installs it first.")
                             }
                             if folderExists == false {
                                 Text("New folder. Start creates it.")
@@ -152,7 +156,7 @@ struct NewSessionView: View {
     }
 
     private var nameField: some View {
-        TextField("Name", text: $name, prompt: Text(isShell ? "shell" : "Name"))
+        TextField("Name", text: $name, prompt: Text(namePlaceholder))
             .mono(16)
             #if os(iOS)
             .textInputAutocapitalization(.never)
@@ -160,6 +164,26 @@ struct NewSessionView: View {
             .autocorrectionDisabled()
             .submitLabel(.go)
             .onSubmit(create)
+    }
+
+    private var namePlaceholder: String {
+        if isShell { return "shell" }
+        return defaultSessionName.isEmpty ? "Name" : defaultSessionName
+    }
+
+    /// Free session name based on the chosen machine when the Name field is left empty.
+    private var defaultSessionName: String {
+        let running = Set(model.sessions.sessions.filter { $0.host == hostName && $0.socket == nil }.map(\.name))
+        return Self.defaultSessionName(for: hostName, running: running)
+    }
+
+    static func defaultSessionName(for hostName: String, running: Set<String>) -> String {
+        let base = SessionStore.sanitize(hostName)
+        guard !base.isEmpty else { return "" }
+        var next = base
+        var n = 2
+        while running.contains(next) { next = "\(base)-\(n)"; n += 1 }
+        return next
     }
 
     /// Names the session after its folder until you type a name yourself: app, or app-2
@@ -215,7 +239,10 @@ struct NewSessionView: View {
         }
     }
 
-    private var clean: String { SessionStore.sanitize(name) }
+    private var typedClean: String { SessionStore.sanitize(name) }
+
+    /// The session name Start uses: what you typed, or the machine's default name when blank.
+    private var clean: String { typedClean.isEmpty ? defaultSessionName : typedClean }
 
     private var folder: String { directory.trimmingCharacters(in: .whitespaces) }
 
@@ -243,13 +270,22 @@ struct NewSessionView: View {
         model.sessions.machines[host]?.symbol ?? "macmini"
     }
 
-    /// The agents installed on this machine, or every agent until the scan returns, sorted by name.
+    /// Whether the chosen agent is missing on `hostName` and will be installed when starting.
+    private var agentNeedsInstall: Bool {
+        guard let agent, agent.installCommand != nil, let found = installed[hostName] else { return false }
+        return !found.contains(agent.kind.rawValue)
+    }
+
+    /// The agents installed on this machine plus any that can self-install, or every agent until
+    /// the scan returns, sorted by name.
     private var agents: [any AgentPlugin] {
         Self.orderedAgents(installed: installed[hostName])
     }
 
     static func orderedAgents(installed found: [String]?) -> [any AgentPlugin] {
-        let list = found.map { kinds in Agents.all.filter { kinds.contains($0.kind.rawValue) } } ?? Agents.all
+        let list = found.map { kinds in
+            Agents.all.filter { kinds.contains($0.kind.rawValue) || $0.installCommand != nil }
+        } ?? Agents.all
         return list.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     }
 
@@ -287,7 +323,11 @@ struct NewSessionView: View {
         }
         // Unless the check found the folder, mkdir -p it: harmless when it exists, and Start
         // may come before the check answers.
-        model.startSession(name: clean, directory: folder, agent: agent, createFolder: folderExists != true, host: host)
+        let installIfMissing = agent.map { a in
+            a.installCommand != nil && !(installed[hostName]?.contains(a.kind.rawValue) ?? false)
+        } ?? false
+        model.startSession(name: clean, directory: folder, agent: agent, createFolder: folderExists != true,
+                           installIfMissing: installIfMissing, host: host)
         dismiss()
     }
 }
