@@ -25,7 +25,7 @@ struct QueuedMessageRow: View {
                 .animation(Motion.quick, value: sending)
             if sending {
                 HStack(spacing: ChatStyle.space(Space.xs)) {
-                    Loading(size: .small)
+                    Loading(size: .mini)
                     Text("Sending")
                 }
                 .font(ChatStyle.font(.caption, weight: .medium))
