@@ -169,6 +169,105 @@ struct AntigravityTranscripts: TranscriptSource {
         return Self.builtIns.filter { !seen.contains($0.name) } + found
     }
 
+    /// Background tasks and subagents across the whole transcript, read by perl on the host so
+    /// long-running subagents and tasks started before the tail window still carry their titles,
+    /// start times, and log paths.
+    func backgroundTasks(in path: String, on host: Host) async -> [(id: String, update: BackgroundTask.Update)] {
+        let script = #"""
+        use JSON::PP;
+        my (@w, %sa);
+        sub clean { my $s = shift // ""; $s =~ s/[\t\r\n]+/ /g; substr($s, 0, 160) }
+        sub emit { print join("\t", map { clean($_) } @_), "\n" }
+        sub fpath { my $u = shift // ""; $u =~ s/^file:\/\///; $u }
+        open(my $h, "<", $ARGV[0]) or exit 0;
+        while (my $l = <$h>) {
+          next unless $l =~ /"type"\s*:\s*"(?:USER_INPUT|PLANNER_RESPONSE|GENERIC|SYSTEM_MESSAGE)"/;
+          if ($l =~ /"type"\s*:\s*"USER_INPUT"/) { @w = (); next }
+          if ($l =~ /"type"\s*:\s*"PLANNER_RESPONSE"/) {
+            next unless $l =~ /"tool_calls"/;
+            my $d = eval { decode_json($l) } or next;
+            for my $tc (@{$d->{tool_calls} // []}) {
+              my $n = $tc->{name} // ""; my $a = ref $tc->{args} eq "HASH" ? $tc->{args} : {};
+              my $t = $n eq "invoke_subagent" ? ($a->{Role} // $a->{TypeName} // "Subagent")
+                    : $n eq "run_command" ? ($a->{toolSummary} || (split /\n/, ($a->{CommandLine} // ""))[0] || "")
+                    : $n eq "schedule" ? ((split /\n/, ($a->{Prompt} // ""))[0] || "Scheduled timer")
+                    : "";
+              push @w, [$n, $t, $a];
+            }
+            next;
+          }
+          if ($l =~ /"type"\s*:\s*"GENERIC"/) {
+            next if $l =~ /"source"\s*:\s*"SYSTEM"/;
+            next unless @w;
+            my $c = shift @w;
+            my ($n, $t, $a) = @$c;
+            next unless $n eq "invoke_subagent" || $n eq "manage_subagents" || $n eq "send_message" || $n eq "run_command" || $n eq "schedule" || $n eq "manage_task";
+            my $d = eval { decode_json($l) } or next;
+            my $ts = $d->{created_at} // ""; my $body = $d->{content} // "";
+            if ($n eq "invoke_subagent" && $body =~ /"conversationId"\s*:\s*"([0-9a-f-]{36})"/) {
+              my $id = $1; my ($log) = $body =~ /"logAbsoluteUri"\s*:\s*"([^"]+)"/;
+              $sa{$id} = $t; emit($id, "agent", "running", $t, fpath($log), $ts);
+            } elsif ($n eq "send_message" && !defined($d->{error}) && ($a->{Recipient} // "") =~ /^([0-9a-f-]{36})$/) {
+              emit($1, "agent", "running", $sa{$1} // "", "", $ts);
+            } elsif ($n eq "manage_subagents") {
+              my $act = $a->{Action} // "";
+              if ($act eq "kill") { emit($_, "agent", "stopped", "", "", $ts) for @{$a->{ConversationIds} // []} }
+              elsif ($act eq "kill_all") { emit($_, "agent", "stopped", "", "", $ts) for keys %sa }
+              elsif ($act eq "list" && $body =~ /(\[.*\])/s) {
+                my $arr = eval { decode_json($1) };
+                if (ref $arr eq "ARRAY") {
+                  for my $e (@$arr) {
+                    my $id = $e->{conversationId} // next; my $r = $e->{role} // "";
+                    $sa{$id} = $r if $r ne "";
+                    my $st = lc($e->{state} // "");
+                    my $m = ($st eq "running" || $st eq "working") ? "running" : ($st eq "failed" || $st eq "error") ? "failed" : ($st eq "stopped" || $st eq "killed") ? "stopped" : "completed";
+                    emit($id, "agent", $m, $r, fpath($e->{transcript}), $e->{lastStepTime} // $ts);
+                  }
+                }
+              }
+            } elsif (($d->{status} // "") eq "RUNNING" && $body =~ /task id:\s*(\S+\/task-\d+)/i) {
+              my $id = $1; my ($log) = $body =~ /Task logs are available at:\s*(\S+)/;
+              emit($id, $n eq "schedule" ? "monitor" : "bash", "running", $t, fpath($log), $ts);
+            } elsif ($n eq "manage_task") {
+              my $act = $a->{Action} // "";
+              if ($act eq "kill" && ($a->{TaskId} // "") ne "") { emit($a->{TaskId}, "", "stopped", "", "", $ts) }
+              elsif ($body =~ /Task:\s*(\S+\/task-\d+)\s*\nStatus:\s*([A-Z]+)/) {
+                my $m = lc($2); emit($1, "", $m, "", "", $ts) if $m ne "running";
+              }
+            }
+            next;
+          }
+          if ($l =~ /"type"\s*:\s*"SYSTEM_MESSAGE"/) {
+            next unless $l =~ /sender=/;
+            my $d = eval { decode_json($l) } or next;
+            my $ts = $d->{created_at} // ""; my $body = $d->{content} // "";
+            if ($body =~ /sender=(\S+\/task-\d+)/) {
+              my $id = $1;
+              my $st = $body =~ /still running/ ? "running" : ($body =~ /was cance(?:l|ll)ed/ ? "stopped" : ($body =~ /exited with code (\d+)/ && $1 ne "0") ? "failed" : "completed");
+              emit($id, "", $st, "", "", $ts);
+            } elsif ($body =~ /sender=([0-9a-f-]{36})\b/) {
+              emit($1, "agent", "completed", $sa{$1} // "", "", $ts);
+            }
+          }
+        }
+        """#
+        let cmd = "perl -e \(shellQuoted(script)) \(shellQuoted(path)) 2>/dev/null"
+        let read = RemoteCommand(.line(cmd), retry: .idempotent, parse: Self.parseBackgroundTasks)
+        return (try? await ConnectionPool.shared.run(read, on: host)) ?? []
+    }
+
+    static func parseBackgroundTasks(_ out: String) -> [(id: String, update: BackgroundTask.Update)] {
+        out.split(separator: "\n").compactMap { line -> (id: String, update: BackgroundTask.Update)? in
+            let f = line.split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
+            guard f.count >= 6, !f[0].isEmpty else { return nil }
+            return (f[0], BackgroundTask.Update(kind: BackgroundTask.kind(named: f[1]),
+                                                title: f[3].isEmpty ? nil : f[3],
+                                                status: BackgroundTask.status(named: f[2]),
+                                                outputFile: f[4].isEmpty ? nil : f[4],
+                                                at: HostScan.isoDate(f[5])))
+        }
+    }
+
     static let builtIns: [SlashCommand] = [
         ("add-dir", "Add a working directory"),
         ("agents", "Manage subagents"),
@@ -212,6 +311,8 @@ final class AntigravityTranscriptParser: TranscriptParser {
     private var backgroundCalls: [String: String] = [:]
     /// The subagents started, by conversation id, with the role each was given.
     private var subagents: [String: String] = [:]
+    /// Last emitted status per subagent id, so repeated `manage_subagents list` polls don't emit duplicates.
+    private var subagentStates: [String: BackgroundTask.Status] = [:]
 
     func ingest(_ line: Data, into c: TranscriptBuilder) {
         guard let d = try? JSONSerialization.jsonObject(with: line) as? [String: Any] else { return }
@@ -259,20 +360,33 @@ final class AntigravityTranscriptParser: TranscriptParser {
             if call.name == "invoke_subagent", let agent = content.firstMatch(of: #/"conversationId":\s*"([0-9a-f-]{36})"/#) {
                 let agentID = String(agent.output.1)
                 subagents[agentID] = call.summary
+                subagentStates[agentID] = .running
                 c.backgroundTask(agentID, .init(kind: .agent, title: call.summary, status: .running,
                                                 outputFile: Self.subagentLog(in: content), at: at))
                 c.toolResult(of: callID, text: "Started", isError: false)
                 return
             }
+            if call.name == "send_message", error == nil,
+               call.detail.wholeMatch(of: #/[0-9a-f-]{36}/#) != nil {
+                // Continuing an existing subagent wakes it back up.
+                if subagentStates[call.detail] != .running {
+                    subagentStates[call.detail] = .running
+                    c.backgroundTask(call.detail, .init(kind: .agent, title: subagents[call.detail], status: .running, at: at))
+                }
+            }
             if call.name == "manage_subagents" {
                 if call.summary == "Stop subagents" {
                     for id in call.detail.split(separator: ",").map(String.init) where !id.isEmpty {
+                        subagentStates[id] = .stopped
                         c.backgroundTask(id, .init(status: .stopped, at: at))
                     }
                 } else if call.summary == "Stop all subagents" {
                     for id in subagents.keys {
+                        subagentStates[id] = .stopped
                         c.backgroundTask(id, .init(status: .stopped, at: at))
                     }
+                } else if call.summary == "List subagents" {
+                    ingestSubagentList(content, at: at, into: c)
                 }
             }
             if status == "RUNNING", let task = Self.backgroundTask(in: content) {
@@ -316,15 +430,119 @@ final class AntigravityTranscriptParser: TranscriptParser {
                 }
                 return
             }
-            // A subagent's message: always mark the subagent finished even if its start fell before the read window.
+            // A subagent's message: always mark the subagent finished and show its report even if its start fell before the read window.
             guard let m = content.firstMatch(of: #/sender=([0-9a-f-]{36})\b/#) else { return }
             let sender = String(m.output.1)
+            subagentStates[sender] = .completed
             c.backgroundTask(sender, .init(status: .completed, at: at))
-            guard let role = subagents[sender] else { return }
-            if let text = Self.message(in: content), !text.isEmpty { c.report(text, from: role, id: id) }
+            if let text = Self.message(in: content), !text.isEmpty { c.report(text, from: subagents[sender], id: id) }
+        case "CHECKPOINT":
+            let at = (d["created_at"] as? String).flatMap(HostScan.isoDate)
+            ingestCheckpoint(content, at: at, into: c)
         default:
             break
         }
+    }
+
+    /// Parses the JSON array returned by `manage_subagents(Action: "list")` to discover subagents
+    /// started before the transcript tail window and update their live state and transcript log path.
+    private func ingestSubagentList(_ content: String, at: Date?, into c: TranscriptBuilder) {
+        if content.localizedCaseInsensitiveContains("no active subagent") {
+            for (id, state) in subagentStates where state == .running {
+                subagentStates[id] = .completed
+                c.backgroundTask(id, .init(status: .completed, at: at))
+            }
+            return
+        }
+        guard let start = content.firstIndex(of: "["), let end = content.lastIndex(of: "]"), start < end,
+              let data = String(content[start...end]).data(using: .utf8),
+              let list = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else { return }
+        for entry in list {
+            guard let id = entry["conversationId"] as? String, !id.isEmpty else { continue }
+            let role = (entry["role"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+            if let role { subagents[id] = role }
+            let rawState = (entry["state"] as? String)?.lowercased() ?? ""
+            let mapped: BackgroundTask.Status = switch rawState {
+            case "running", "working": .running
+            case "failed", "error": .failed
+            case "stopped", "killed", "canceled", "cancelled": .stopped
+            default: .completed
+            }
+            let logPath = (entry["transcript"] as? String).flatMap(Self.fileURLPath)
+            let isNew = subagentStates[id] == nil
+            if isNew || subagentStates[id] != mapped {
+                subagentStates[id] = mapped
+                let title = role ?? subagents[id]
+                let stepAt = (entry["lastStepTime"] as? String).flatMap(HostScan.isoDate) ?? at
+                c.backgroundTask(id, .init(kind: .agent, title: title, status: mapped, outputFile: logPath, at: stepAt))
+            }
+        }
+    }
+
+    /// Restores subagent roles/logs/running state and active background tasks from a compaction CHECKPOINT.
+    private func ingestCheckpoint(_ content: String, at: Date?, into c: TranscriptBuilder) {
+        for block in Self.jsonObjects(in: content) {
+            if let result = block["result"] as? [String: Any],
+               let id = result["conversationId"] as? String, !id.isEmpty {
+                let spec = block["spec"] as? [String: Any]
+                let role = (spec?["role"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+                    ?? (spec?["typeName"] as? String)?.capitalized
+                if let role { subagents[id] = role }
+                let running = block["running"] as? Bool ?? false
+                let status: BackgroundTask.Status = running ? .running : .completed
+                let logPath = (result["logAbsoluteUri"] as? String).flatMap(Self.fileURLPath)
+                if subagentStates[id] == nil || (running && subagentStates[id] != .running) {
+                    subagentStates[id] = status
+                    c.backgroundTask(id, .init(kind: .agent, title: role ?? subagents[id], status: status, outputFile: logPath, at: at))
+                }
+            } else if let taskID = block["taskId"] as? String, !taskID.isEmpty {
+                let title = (block["toolSummary"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+                    ?? (block["description"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+                let toolName = block["toolName"] as? String
+                let kind: BackgroundTask.Kind = toolName == "schedule" ? .monitor : .shell
+                let logPath = (block["logUri"] as? String).flatMap(Self.fileURLPath)
+                let startAt = (block["startTime"] as? String).flatMap(HostScan.isoDate) ?? at
+                c.backgroundTask(taskID, .init(kind: kind, title: title, status: .running, outputFile: logPath, at: startAt))
+            }
+        }
+    }
+
+    private static func fileURLPath(_ uri: String) -> String? {
+        guard uri.hasPrefix("file://") else { return uri.hasPrefix("/") ? uri : nil }
+        return URL(string: uri)?.path ?? String(uri.dropFirst("file://".count))
+    }
+
+    /// Extracts top-level JSON objects embedded in a CHECKPOINT markdown block.
+    private static func jsonObjects(in text: String) -> [[String: Any]] {
+        var objects: [[String: Any]] = []
+        var depth = 0
+        var inString = false
+        var escaped = false
+        var start: String.Index?
+        for idx in text.indices {
+            let ch = text[idx]
+            if inString {
+                if escaped { escaped = false }
+                else if ch == "\\" { escaped = true }
+                else if ch == "\"" { inString = false }
+                continue
+            }
+            if ch == "\"" { inString = true; continue }
+            if ch == "{" {
+                if depth == 0 { start = idx }
+                depth += 1
+            } else if ch == "}", depth > 0 {
+                depth -= 1
+                if depth == 0, let s = start {
+                    if let data = String(text[s...idx]).data(using: .utf8),
+                       let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+                        objects.append(obj)
+                    }
+                    start = nil
+                }
+            }
+        }
+        return objects
     }
 
     /// Your words: what <USER_REQUEST> holds, or the whole message without Antigravity's metadata.
@@ -542,6 +760,8 @@ final class AntigravityTranscriptParser: TranscriptParser {
             }
             let ids = (args["ConversationIds"] as? [String] ?? []).joined(separator: ",")
             return ToolCall(id: id, name: name, category: .other, summary: label, detail: ids)
+        case "send_message":
+            return ToolCall(id: id, name: name, category: .agent, summary: "Message subagent", detail: str("Recipient") ?? "")
         case "schedule":
             let prompt = (str("Prompt") ?? "").split(separator: "\n").first.map(String.init) ?? ""
             let label = prompt.isEmpty ? "Scheduled timer" : String(prompt.prefix(80))

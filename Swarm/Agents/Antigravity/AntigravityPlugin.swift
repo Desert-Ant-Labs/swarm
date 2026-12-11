@@ -105,16 +105,32 @@ enum AntigravityScreen {
             if !text.isEmpty { screen.status = text }
         }
         screen.headline = headline(above)
+        screen.queued = queuedMessages(in: lines)
         if let statusIndex = lines.lastIndex(where: { !$0.trimmingCharacters(in: .whitespaces).isEmpty }) {
-            let s = settings(statusLine: lines[statusIndex])
+            let statusLine = lines[statusIndex]
+            let s = settings(statusLine: statusLine)
             screen.mode = s.mode
             screen.model = s.model
             screen.effort = s.effort
             screen.backgroundCount = s.backgroundCount
-            if screen.prompt == nil, let box = inputBox(lines), box + 2 < statusIndex {
-                screen.footer = lines[(box + 2)..<statusIndex]
-                    .map { $0.trimmingCharacters(in: .whitespaces) }
-                    .filter { !$0.isEmpty && !isRule($0) && !$0.lowercased().hasPrefix("press up to edit") && !$0.hasPrefix("└ ") }
+            let lowerStatus = statusLine.trimmingCharacters(in: .whitespaces).lowercased()
+            let isStatusBar = s.model != nil || s.backgroundCount > 0
+                || lowerStatus.contains("for shortcuts") || lowerStatus.contains("esc to cancel")
+                || lowerStatus.hasPrefix("press up to edit")
+            if screen.prompt == nil || screen.prompt?.allowsTyping == true, let box = inputBox(lines) {
+                let end = isStatusBar ? statusIndex : (statusIndex + 1)
+                if box + 2 < end {
+                    let footerLines = lines[(box + 2)..<end]
+                        .map { $0.trimmingCharacters(in: .whitespaces) }
+                        .filter { !$0.isEmpty && !isRule($0) && !$0.lowercased().hasPrefix("press up to edit") && !$0.hasPrefix("└ ") }
+                    for line in footerLines {
+                        if let agent = parseActiveAgent(line) {
+                            screen.activeAgents.append(agent)
+                        } else {
+                            screen.footer.append(line)
+                        }
+                    }
+                }
             }
         }
         screen.signIn = signIn(in: lines)
@@ -130,6 +146,23 @@ enum AntigravityScreen {
         return (0x2801...0x28FF).contains(first.value)
     }
 
+    /// A running subagent line in the footer: `● Agent(self: GPU Kernel Optimize...` or `● Agent(Researcher)`.
+    static func parseActiveAgent(_ line: String) -> String? {
+        var text = line.trimmingCharacters(in: .whitespaces)
+        for prefix in ["● ", "◯ ", "◉ ", "⏺ "] where text.hasPrefix(prefix) {
+            text = String(text.dropFirst(prefix.count)).trimmingCharacters(in: .whitespaces)
+            break
+        }
+        guard text.hasPrefix("Agent(") else { return nil }
+        text = String(text.dropFirst("Agent(".count))
+        if text.hasSuffix(")") { text = String(text.dropLast()) }
+        if let m = text.firstMatch(of: #/^[A-Za-z0-9_-]+:\s+(.+)$/#) {
+            text = String(m.output.1)
+        }
+        text = text.replacingOccurrences(of: "...", with: "…").trimmingCharacters(in: .whitespaces)
+        return text.isEmpty ? nil : text
+    }
+
     /// A rule across the screen from its left edge; the model picker's search field is underlined
     /// with an indented one.
     private static func isRule(_ line: String) -> Bool {
@@ -143,6 +176,29 @@ enum AntigravityScreen {
         return lines.indices.dropFirst(start).last { i in
             i > 0 && i + 1 < lines.count && isRule(lines[i - 1]) && isRule(lines[i + 1]) && lines[i].hasPrefix(">")
         }
+    }
+
+    /// Queued messages shown right above the input box (`▸ ...`), stripped of the send-immediately hint.
+    static func queuedMessages(in lines: [String]) -> [String] {
+        guard let box = inputBox(lines), box >= 2 else { return [] }
+        var found: [String] = []
+        var i = box - 2
+        while i >= 0 {
+            let trimmed = lines[i].trimmingCharacters(in: .whitespaces)
+            if trimmed.hasPrefix("▸ ") {
+                let cleaned = String(trimmed.dropFirst(2))
+                    .replacing(#/\s*\(alt\+m\s+to\s+send\s+immediately\)\s*$/#, with: "")
+                    .replacingOccurrences(of: "...", with: "…")
+                    .trimmingCharacters(in: .whitespaces)
+                if !cleaned.isEmpty { found.insert(cleaned, at: 0) }
+            } else if trimmed.hasPrefix("└ Tip") || trimmed.isEmpty {
+                // Tips can sit beside queued messages above the box.
+            } else {
+                break
+            }
+            i -= 1
+        }
+        return found
     }
 
     /// The screen above the input box, or above the open menu's title rule.
@@ -169,7 +225,7 @@ enum AntigravityScreen {
         }
         let after = start.map { lines[($0 + 1)...] } ?? lines[...]
         return after.map { $0.trimmingCharacters(in: .whitespaces) }
-            .filter { !$0.hasPrefix("? ") }
+            .filter { !$0.hasPrefix("? ") && !$0.hasPrefix("│") && !$0.hasPrefix("┃") }
             .first { ScreenText.isProse($0) || (!$0.isEmpty && !ScreenText.isChrome($0) && !isRule($0)) }
     }
 
@@ -222,7 +278,13 @@ enum AntigravityScreen {
 
     /// The open menu: its options, the cursor's, the question over them and what it asks about.
     /// Numbered options wrap onto lines that start at the left edge, which join their option.
+    /// Falls back to an inline subagent approval banner above the input box (`ctrl+k approve · alt+j manage`).
     static func prompt(in lines: [String]) -> AgentPrompt? {
+        if let modal = modalPrompt(in: lines) { return modal }
+        return subagentApproval(in: content(lines))
+    }
+
+    private static func modalPrompt(in lines: [String]) -> AgentPrompt? {
         // The slash command list shows the same hint, with Tab to complete: not a question.
         guard let hint = hintLine(lines), !lines[hint].contains("tab Complete") else { return nil }
         let top = max(hint - 40, 0)
@@ -317,6 +379,82 @@ enum AntigravityScreen {
             guard let heading = trimmed.first(where: { !$0.isEmpty }) else { return nil }
             prompt = AgentPrompt(question: heading, options: options, selected: rows.firstIndex { $0.cursor })
         }
+        return prompt
+    }
+
+    /// An inline subagent permission banner above the input box:
+    /// `│ self needs approval for Bash`, a rule, the tool call, and `│ ctrl+k approve · alt+j manage`.
+    private static func subagentApproval(in lines: [String]) -> AgentPrompt? {
+        func unborder(_ line: String) -> String? {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            guard let first = trimmed.first, first == "│" || first == "┃" else { return nil }
+            return String(trimmed.dropFirst()).trimmingCharacters(in: .whitespaces)
+        }
+
+        let startSearch = max(lines.count - 40, 0)
+        // Find the bottom shortcut line of the latest bordered approval box.
+        guard let hintIdx = lines.indices.dropFirst(startSearch).last(where: { i in
+            guard let body = unborder(lines[i]) else { return false }
+            let lower = body.lowercased()
+            return lower.contains("ctrl+") && lower.contains("approve")
+        }), let hintText = unborder(lines[hintIdx]) else { return nil }
+
+        // Only match if nothing substantial (prose or a new turn) appeared after the banner.
+        for j in (hintIdx + 1)..<lines.count {
+            let t = lines[j].trimmingCharacters(in: .whitespaces)
+            if t.isEmpty || isSpinner(t) || isRule(t) { continue }
+            return nil
+        }
+
+        // Walk upward through the contiguous bordered block.
+        var top = hintIdx
+        while top > startSearch, unborder(lines[top - 1]) != nil { top -= 1 }
+        let inner = (top..<hintIdx).compactMap { unborder(lines[$0]) }
+        guard let headingIdx = inner.firstIndex(where: { !$0.isEmpty }) else { return nil }
+        let heading = inner[headingIdx]
+        guard heading.localizedCaseInsensitiveContains("needs approval") else { return nil }
+
+        // Parse shortcut options from "ctrl+k approve · alt+j manage".
+        var options: [AgentPrompt.Option] = []
+        for part in hintText.components(separatedBy: CharacterSet(charactersIn: "·•")) {
+            let item = part.trimmingCharacters(in: .whitespaces)
+            guard let m = item.firstMatch(of: #/^(?i)(ctrl|alt)\+([a-z0-9])\s+(.+)$/#) else { continue }
+            let prefix = m.output.1.lowercased() == "ctrl" ? "C-" : "M-"
+            let key = prefix + m.output.2.lowercased()
+            let rawLabel = String(m.output.3).trimmingCharacters(in: .whitespaces)
+            let label = rawLabel.prefix(1).uppercased() + rawLabel.dropFirst()
+            options.append(AgentPrompt.Option(key: key, label: label))
+        }
+        guard !options.isEmpty else { return nil }
+
+        // Body lines between the heading/rule and the hint line.
+        let bodyLines = inner[(headingIdx + 1)...].filter { line in
+            !line.isEmpty && !line.allSatisfy { $0 == "─" || $0 == "━" }
+        }
+        var context: [String] = []
+        if !bodyLines.isEmpty {
+            let tool = heading.firstMatch(of: #/(?i)needs approval for\s+(.+)$/#).map { String($0.output.1).trimmingCharacters(in: .whitespaces) }
+            var joined = ""
+            for (idx, raw) in bodyLines.enumerated() {
+                let piece = idx == 0 && raw.hasPrefix("● ") ? String(raw.dropFirst(2)) : raw
+                if joined.isEmpty {
+                    joined = piece
+                } else if joined.hasSuffix("-") || joined.hasSuffix("/") {
+                    joined += piece
+                } else {
+                    joined += " " + piece
+                }
+            }
+            if let tool, joined.hasPrefix("\(tool)("), joined.hasSuffix(")") {
+                joined = String(joined.dropFirst(tool.count + 1).dropLast())
+            }
+            context = [tool ?? "Details", joined]
+        }
+
+        var prompt = AgentPrompt(question: heading, options: options, selected: 0)
+        prompt.context = context
+        prompt.canCancel = false
+        prompt.allowsTyping = true
         return prompt
     }
 

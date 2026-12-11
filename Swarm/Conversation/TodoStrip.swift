@@ -45,7 +45,7 @@ struct ActivityStrip: View {
 
     private var runningTasks: [BackgroundTask] { conversation.runningTasks }
     private var finishedTasks: [BackgroundTask] { conversation.visibleFinishedTasks(at: now) }
-    private var activeAgents: [String] { conversation.activeAgents }
+    private var activeAgents: [String] { conversation.unrecordedActiveAgents }
     private var runningCount: Int { conversation.backgroundWorkCount }
     private var hasRunning: Bool { !runningTasks.isEmpty || !activeAgents.isEmpty || runningCount > 0 || !conversation.shownFooter.isEmpty }
     private var hasDone: Bool { !finishedTasks.isEmpty }

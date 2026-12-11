@@ -17,6 +17,8 @@ struct AgentScreen: Hashable, Codable, Sendable {
     var backgroundCount = 0
     /// The lines under the agent's input box, as it prints them: progress, subagents, background work.
     var footer: [String] = []
+    /// Queued messages shown above the input box (`▸ ...`), so relaunches and other devices see them.
+    var queued: [String] = []
     /// How freely the agent acts, from its footer; nil when it doesn't say.
     var mode: AgentMode?
     /// The model and effort the footer shows, for agents without a status line.
@@ -91,6 +93,10 @@ struct AgentPrompt: Hashable, Codable, Sendable {
     var answers: [Answer] = []
     /// A number key only moves the cursor, as in Claude's questions with previews.
     var needsEnter = false
+    /// Whether Escape cancels the prompt; false for inline banners where Escape would interrupt the agent.
+    var canCancel = true
+    /// Whether the agent's normal input box is still open underneath this prompt (e.g. a subagent approval banner).
+    var allowsTyping = false
 
     struct Answer: Hashable, Codable, Sendable {
         var question: String

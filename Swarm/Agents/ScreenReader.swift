@@ -20,18 +20,21 @@ struct ScreenState: Equatable, Sendable {
     var backgroundCount = 0
     /// The lines under the agent's input box.
     var footer: [String] = []
+    /// Queued messages shown above the agent's input box.
+    var queued: [String] = []
     /// How freely the agent acts, from its footer.
     var mode: AgentMode?
     /// The model and effort from the footer, for agents without a status line.
     var model: String?
     var effort: String?
 
-    /// This screen read over `shown`. A menu or permission dialog takes the input box's place,
-    /// its border read as the box's, so the footer and mode stay as they were before it.
+    /// This screen read over `shown`. A modal menu or permission dialog takes the input box's place,
+    /// its border read as the box's, so the footer, queued messages and mode stay as they were before it.
     func shown(over shown: ScreenState) -> ScreenState {
-        guard prompt != nil else { return self }
+        guard let prompt, !prompt.allowsTyping else { return self }
         var next = self
         next.footer = shown.footer
+        next.queued = shown.queued
         next.mode = shown.mode
         return next
     }
@@ -81,6 +84,6 @@ struct ScreenReader: Sendable {
             prompt: screen.prompt, signIn: screen.signIn, notice: screen.notice,
             suggestion: agent.suggestion(styled: styled), tail: Array(tail),
             activeAgents: screen.activeAgents, backgroundCount: screen.backgroundCount,
-            footer: screen.footer, mode: screen.mode, model: screen.model, effort: screen.effort)
+            footer: screen.footer, queued: screen.queued, mode: screen.mode, model: screen.model, effort: screen.effort)
     }
 }

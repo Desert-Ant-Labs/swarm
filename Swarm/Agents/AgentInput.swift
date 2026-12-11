@@ -95,6 +95,10 @@ final class AgentInput {
         updateBlocked()
     }
 
+    func splitMerged(_ text: String) -> [String]? { pending.splitMerged(text) }
+
+    func markTookPlace(_ ids: [String]) { pending.markTookPlace(ids) }
+
     /// Forgets what was on its way, for a transcript that started over.
     func reset(keepingMessages: Bool) {
         pending.reset(keepingMessages: keepingMessages)
@@ -103,6 +107,12 @@ final class AgentInput {
     func updateBlocked() {
         let now = sendFailed || !shown.working && pending.hasStuck(now: .now)
         if now != blocked { blocked = now }
+    }
+
+    /// Reconciles queued messages visible on the agent's screen when no queue operation is mid-flight.
+    func syncQueued(_ queued: [String]) {
+        guard !sendingQueued, !isAnswering else { return }
+        pending.syncFromScreen(queued)
     }
 
     // MARK: - Sending
@@ -117,6 +127,7 @@ final class AgentInput {
     /// without a free-text row drops the keys in the terminal while leaving a fake sent bubble.
     nonisolated static func sendAction(isCommand: Bool, prompt: AgentPrompt?) -> SendAction {
         guard let prompt else { return .sendToPane }
+        if prompt.allowsTyping { return .sendToPane }
         if !isCommand, let other = prompt.options.first(where: \.isFreeText) {
             return .answerFreeText(other)
         }
@@ -132,7 +143,7 @@ final class AgentInput {
         guard !trimmed.isEmpty else { return }
         let isCommand = source.isCommand(trimmed)
         let optimistic: PendingMessage?
-        if !isCommand, shown.prompt == nil {
+        if !isCommand, shown.prompt == nil || shown.prompt?.allowsTyping == true {
             let echo = PendingMessage(text: trimmed, queued: queued ?? shown.working)
             withAnimation(Motion.quick) { pending.add(echo) }
             optimistic = echo

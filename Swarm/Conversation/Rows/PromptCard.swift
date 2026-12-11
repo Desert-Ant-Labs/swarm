@@ -72,17 +72,21 @@ struct PromptCard: View {
                 }
             }
 
-            HStack(spacing: ChatStyle.space(Space.xl)) {
-                if prompt.canGoBack, let back {
-                    Button("Back", systemImage: "chevron.left", action: back)
+            if prompt.canCancel || (prompt.canGoBack && back != nil) {
+                HStack(spacing: ChatStyle.space(Space.xl)) {
+                    if prompt.canGoBack, let back {
+                        Button("Back", systemImage: "chevron.left", action: back)
+                    }
+                    if prompt.canCancel {
+                        Button("Cancel", action: cancel)
+                    }
                 }
-                Button("Cancel", action: cancel)
+                .font(ChatStyle.font(.footnote, weight: .medium))
+                .foregroundStyle(.secondary)
+                .buttonStyle(.plain)
+                .frame(maxWidth: .infinity)
+                .padding(.top, -ChatStyle.space(Space.xs))
             }
-            .font(ChatStyle.font(.footnote, weight: .medium))
-            .foregroundStyle(.secondary)
-            .buttonStyle(.plain)
-            .frame(maxWidth: .infinity)
-            .padding(.top, -ChatStyle.space(Space.xs))
         }
         .padding(.top, ChatStyle.space(Space.xs))
         .disabled(busy)
@@ -154,13 +158,21 @@ struct PromptCard: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
+    private static func keyLabel(for key: String) -> String {
+        if key.hasPrefix("C-"), key.count == 3 { return "⌃" + key.dropFirst(2).uppercased() }
+        if key.hasPrefix("M-"), key.count == 3 { return "⌥" + key.dropFirst(2).uppercased() }
+        return key
+    }
+
     private func row(_ option: AgentPrompt.Option, recommended: Bool) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: ChatStyle.space(Space.m)) {
-            Text(option.key)
+        let badge = Self.keyLabel(for: option.key)
+        return HStack(alignment: .firstTextBaseline, spacing: ChatStyle.space(Space.m)) {
+            Text(badge)
                 .font(ChatStyle.font(13, weight: .semibold, design: .rounded))
                 .foregroundStyle(.secondary)
-                .frame(width: ChatStyle.size(22), height: ChatStyle.size(22))
-                .background(Theme.fill, in: Circle())
+                .padding(.horizontal, badge.count > 1 ? 6 : 0)
+                .frame(minWidth: ChatStyle.size(22), minHeight: ChatStyle.size(22))
+                .background(Theme.fill, in: Capsule())
                 .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 6 }
             VStack(alignment: .leading, spacing: ChatStyle.space(Space.xs)) {
                 // The outline marks Claude's suggestion, so its "(Recommended)" tag goes.

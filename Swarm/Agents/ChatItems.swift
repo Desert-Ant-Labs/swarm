@@ -174,6 +174,8 @@ struct PendingMessage: Identifiable, Equatable {
     /// shows as queued: the agent starts on it before the transcript has it, and the label came
     /// and went under the message in that second.
     var queued = false
+    /// Read off the agent's terminal queue (e.g. after relaunch or from another device) rather than sent from this session.
+    var fromScreen = false
 }
 
 /// Material taken from an agent's message into a reply: a quote, or an image to
@@ -221,16 +223,23 @@ struct BackgroundTask: Identifiable, Equatable, Sendable {
         }
     }
 
-    /// The task `existing` with news of it merged in, or a new one. A finished task never goes
-    /// back to running, since history read later holds its start.
-    static func merging(_ update: Update, into existing: BackgroundTask?, id: String) -> BackgroundTask {
+    /// The task `existing` with news of it merged in, or a new one. Older history read later
+    /// (`history == true` or an earlier timestamp) never moves a finished task back to running,
+    /// while a live forward update (such as resuming a subagent via `send_message`) can.
+    static func merging(_ update: Update, into existing: BackgroundTask?, id: String, history: Bool = false) -> BackgroundTask {
         var task = existing ?? BackgroundTask(id: id, kind: .other, title: "Background task", status: .running)
         if let kind = update.kind, kind != .other || task.kind == .other { task.kind = kind }
         if let title = update.title?.trimmingCharacters(in: .whitespacesAndNewlines), !title.isEmpty { task.title = title }
         if let file = update.outputFile { task.outputFile = file }
-        if let status = update.status, !(status == .running && !task.isRunning && existing != nil) {
+        let staleStart = update.status == .running && !task.isRunning && existing != nil
+            && (history || (update.at != nil && task.finishedAt != nil && update.at! < task.finishedAt!))
+        if let status = update.status, !staleStart {
             task.status = status
-            if status != .running { task.finishedAt = task.finishedAt ?? update.at }
+            if status == .running {
+                task.finishedAt = nil
+            } else {
+                task.finishedAt = task.finishedAt ?? update.at
+            }
         }
         if update.status == .running || existing == nil {
             if let at = update.at, task.startedAt.map({ at < $0 }) ?? true { task.startedAt = at }
@@ -248,7 +257,7 @@ struct BackgroundTask: Identifiable, Equatable, Sendable {
     /// How long finished tasks stay in the status bar after all work goes quiet.
     static let finishedExpiry: TimeInterval = 20 * 60
     /// A quiet gap at least this long before a new task starts a fresh batch, clearing earlier done rows.
-    static let batchGap: TimeInterval = 2 * 60
+    static let batchGap: TimeInterval = 15 * 60
 
     /// Whether a finished batch has expired with nothing still running.
     static func isFinishedExpired(_ finished: [BackgroundTask], hasRunning: Bool, now: Date,

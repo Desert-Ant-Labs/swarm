@@ -74,7 +74,7 @@ struct TranscriptThread: Sendable {
 
     /// Merges news of a background task read apart from the lines, such as from the whole file.
     mutating func merge(_ updates: [(id: String, update: BackgroundTask.Update)]) {
-        for (id, update) in updates { mergeTask(id, update) }
+        for (id, update) in updates { mergeTask(id, update, history: false) }
     }
 
     /// Empties the thread for a transcript read again from the start. The session's details stay
@@ -138,7 +138,7 @@ struct TranscriptThread: Sendable {
             case .workingDirectory(let path):
                 if !history || agentFolder == nil { agentFolder = path }
             case .backgroundTask(let id, let update):
-                mergeTask(id, update)
+                mergeTask(id, update, history: history)
             case .settings(let model, let effort, let permissions):
                 news.settings.model = model ?? news.settings.model
                 news.settings.effort = effort ?? news.settings.effort
@@ -199,8 +199,8 @@ struct TranscriptThread: Sendable {
         items[index].kind = kind
     }
 
-    private mutating func mergeTask(_ id: String, _ update: BackgroundTask.Update) {
-        let task = BackgroundTask.merging(update, into: tasks[id], id: id)
+    private mutating func mergeTask(_ id: String, _ update: BackgroundTask.Update, history: Bool = false) {
+        let task = BackgroundTask.merging(update, into: tasks[id], id: id, history: history)
         if tasks[id] != task { tasks[id] = task }
     }
 

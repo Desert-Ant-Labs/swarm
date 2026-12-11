@@ -224,4 +224,36 @@ struct AntigravityTranscriptTests {
         #expect(started.first?.outputFile == "/tmp/brain/aaaa/transcript.jsonl")
         #expect(found.contains { if case .backgroundTask("aaaa1111-0000-4000-8000-000000000001", let u) = $0 { u.status == .stopped } else { false } })
     }
+
+    @Test func subagentListSendMessageCheckpointAndOrphanReportAreTracked() {
+        let agentID = "bbbb2222-0000-4000-8000-000000000002"
+        let orphanID = "cccc3333-0000-4000-8000-000000000003"
+        let checkpoint = ##"{"step_index":10,"source":"SYSTEM","type":"CHECKPOINT","status":"DONE","created_at":"2026-12-10T10:00:00Z","content":"# Running Background Tasks\n{\"taskId\":\"conv/task-99\",\"toolName\":\"run_command\",\"toolSummary\":\"Build release\",\"logUri\":\"file:///tmp/task-99.log\"}\n# Subagents (1 total)\n{\"spec\":{\"typeName\":\"self\",\"role\":\"Kernel Optimizer\"},\"result\":{\"conversationId\":\"bbbb2222-0000-4000-8000-000000000002\",\"logAbsoluteUri\":\"file:///tmp/brain/bbbb/transcript.jsonl\"},\"running\":true}"}"##
+        let listCall = #"{"step_index":11,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-10T10:01:00Z","tool_calls":[{"name":"manage_subagents","args":{"Action":"list"}}]}"#
+        let listIdle = #"{"step_index":12,"source":"USER","type":"GENERIC","status":"DONE","created_at":"2026-12-10T10:01:01Z","content":"You have 1 active subagent(s):\n[{\"role\":\"Kernel Optimizer\",\"type\":\"self\",\"conversationId\":\"bbbb2222-0000-4000-8000-000000000002\",\"transcript\":\"file:///tmp/brain/bbbb/transcript.jsonl\",\"state\":\"idle\"}]"}"#
+        let sendMsg = #"{"step_index":13,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-10T10:02:00Z","tool_calls":[{"name":"send_message","args":{"Recipient":"bbbb2222-0000-4000-8000-000000000002","Message":"Run phase 2"}}]}"#
+        let sendOk = #"{"step_index":14,"source":"USER","type":"GENERIC","status":"DONE","created_at":"2026-12-10T10:02:01Z","content":"Message sent"}"#
+        let orphanReport = #"{"step_index":15,"source":"SYSTEM","type":"SYSTEM_MESSAGE","status":"DONE","created_at":"2026-12-10T10:03:00Z","content":"<SYSTEM_MESSAGE>\n[Message] timestamp=2026-12-10T10:03:00Z sender=cccc3333-0000-4000-8000-000000000003 priority=MESSAGE_PRIORITY_HIGH content=All checks green\n</SYSTEM_MESSAGE>"}"#
+
+        let found = events(checkpoint, listCall, listIdle, sendMsg, sendOk, orphanReport)
+        #expect(found.contains { if case .backgroundTask("conv/task-99", let u) = $0 { u.title == "Build release" && u.status == .running && u.outputFile == "/tmp/task-99.log" } else { false } })
+        let agentUpdates = found.compactMap { event -> BackgroundTask.Update? in
+            if case .backgroundTask(agentID, let u) = event { return u }
+            return nil
+        }
+        #expect(agentUpdates.map(\.status) == [.running, .completed, .running])
+        #expect(agentUpdates.first?.title == "Kernel Optimizer")
+        #expect(agentUpdates.first?.outputFile == "/tmp/brain/bbbb/transcript.jsonl")
+        #expect(found.contains { if case .backgroundTask(orphanID, let u) = $0 { u.status == .completed } else { false } })
+        #expect(found.contains { if case .report(let text, let from, _) = $0 { text == "All checks green" && from == nil } else { false } })
+
+        let tsv = """
+        bbbb2222-0000-4000-8000-000000000002\tagent\trunning\tKernel Optimizer\t/tmp/brain/bbbb/transcript.jsonl\t2026-12-10T10:00:00Z
+        conv/task-99\tbash\tcompleted\tBuild release\t/tmp/task-99.log\t2026-12-10T10:01:00Z
+        """
+        let parsed = AntigravityTranscripts.parseBackgroundTasks(tsv)
+        #expect(parsed.count == 2)
+        #expect(parsed[0].id == agentID && parsed[0].update.kind == .agent && parsed[0].update.status == .running && parsed[0].update.title == "Kernel Optimizer")
+        #expect(parsed[1].id == "conv/task-99" && parsed[1].update.kind == .shell && parsed[1].update.status == .completed)
+    }
 }

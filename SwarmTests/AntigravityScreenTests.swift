@@ -376,7 +376,9 @@ warning: unrecognized --mode value "default" (valid: accept-edits, auto, plan)
     @Test func queuedMessageStaysOutOfTheContent() {
         let content = agent.content(of: Self.queued)
         #expect(!content.contains { $0.hasPrefix("▸ ") })
-        #expect(agent.read(screen: Self.queued).working)
+        let screen = agent.read(screen: Self.queued)
+        #expect(screen.working)
+        #expect(screen.queued == ["Also mention the git log."])
     }
 
     @Test func acceptEditsMode() {
@@ -498,5 +500,62 @@ warning: unrecognized --mode value "default" (valid: accept-edits, auto, plan)
         """#)
         #expect(agent.read(screen: pasted).notice == nil)
         #expect(agent.read(screen: Self.idle).notice == nil)
+    }
+
+    @Test func subagentApprovalBannerBecomesPromptWithShortcutKeys() throws {
+        let lines = Self.lines(#"""
+        ● Edited 1 file (run_bench.ps1)
+        ● Ran 1 command, checked 1 ... (ctrl+o to expand)
+
+         │ self needs approval for Bash
+         │ ─────────────────────────────────────
+         │
+         │ ● Bash(scp /Users/me/.gemini/antigravity-
+         │ cli/brain/00000000-0000-0000-0000-
+         │ 000000000001/scratch/kernel_v7.cu
+         │ user@linux-05:~/work-
+         │ dir/kernel_v7.cu)
+         │
+         │ ctrl+k approve · alt+j manage
+        ▸ How large is our sdk in an app now?
+        ▸ Which other smal... (alt+m to send immediately)
+        ────────────────────────────────────────
+        >
+        ────────────────────────────────────────
+         ● Agent(self: GPU Kernel Optimize...
+        ────────────────────────────────────────
+         Press up to edit queued messages
+        """#)
+        let screen = agent.read(screen: lines)
+        let prompt = try #require(screen.prompt)
+        #expect(prompt.question == "self needs approval for Bash")
+        #expect(prompt.context == [
+            "Bash",
+            "scp /Users/me/.gemini/antigravity-cli/brain/00000000-0000-0000-0000-000000000001/scratch/kernel_v7.cu user@linux-05:~/work-dir/kernel_v7.cu",
+        ])
+        #expect(prompt.options.map(\.label) == ["Approve", "Manage"])
+        #expect(prompt.options.map(\.key) == ["C-k", "M-j"])
+        #expect(agent.keys(choosing: prompt.options[0], in: prompt) == ["C-k"])
+        #expect(agent.keys(choosing: prompt.options[1], in: prompt) == ["M-j"])
+        #expect(!prompt.canCancel)
+        #expect(prompt.allowsTyping)
+        #expect(agent.state(status: nil, screen: screen) == .needsYou)
+        #expect(AgentInput.sendAction(isCommand: false, prompt: prompt) == .sendToPane)
+        #expect(screen.activeAgents == ["GPU Kernel Optimize…"])
+        #expect(screen.footer.isEmpty)
+        #expect(screen.queued == ["How large is our sdk in an app now?", "Which other smal…"])
+    }
+
+    @Test func activeSubagentFooterParsesEvenWithoutBottomStatusLine() {
+        let lines = Self.lines(#"""
+        ● Edited 1 file (main.swift)
+        ────────────────────────────────────────
+        >
+        ────────────────────────────────────────
+          ● Agent(research: Codebase Researcher)
+        """#)
+        let screen = agent.read(screen: lines)
+        #expect(screen.activeAgents == ["Codebase Researcher"])
+        #expect(screen.footer.isEmpty)
     }
 }

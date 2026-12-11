@@ -42,6 +42,8 @@ final class Conversation: ScreenShowing {
     /// The version of the reader's last change shown.
     @ObservationIgnored private var shownVersion = 0
     @ObservationIgnored private var unreadCache: (readTo: Double, version: Int, value: (id: String, count: Int)?)?
+    /// Merged queued user turns split back into individual bubbles, keyed by the transcript block id.
+    @ObservationIgnored private var mergedUserSplits: [String: [String]] = [:]
 
     // MARK: - The screen
 
@@ -56,6 +58,7 @@ final class Conversation: ScreenShowing {
     private(set) var activeAgents: [String] = []
     private(set) var backgroundCount = 0
     private(set) var footer: [String] = []
+    private(set) var screenQueued: [String] = []
     private(set) var mode: AgentMode?
     /// The model and effort from the agent's screen or transcript, for agents without a status line.
     private(set) var screenModel: String?
@@ -100,13 +103,28 @@ final class Conversation: ScreenShowing {
     func segments(of text: String) -> [MessageSegment] { source.segments(of: text) }
     var blocked: Bool { input.blocked }
     var shownFooter: [String] { agent.footer(footer, runningAgents: runningTasks.filter { $0.kind == .agent }, now: .now) }
+    /// Screen-listed subagents not already represented by a running `.agent` task in the transcript,
+    /// avoiding duplicate rows and double-counting when the terminal footer truncates a subagent's title.
+    var unrecordedActiveAgents: [String] {
+        Self.deduplicatedAgents(screen: activeAgents, recorded: runningTasks)
+    }
+
+    nonisolated static func deduplicatedAgents(screen: [String], recorded: [BackgroundTask]) -> [String] {
+        let known = recorded.filter { $0.kind == .agent }.map { $0.title.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+        return screen.filter { line in
+            let key = line.trimmingCharacters(in: CharacterSet(charactersIn: ".… ")).lowercased()
+            guard !key.isEmpty else { return false }
+            return !known.contains { $0 == key || $0.hasPrefix(key) || key.hasPrefix($0) }
+        }
+    }
+
     /// Anything running beside the conversation: background tasks or subagents.
-    var hasBackgroundWork: Bool { !footer.isEmpty || !runningTasks.isEmpty || !activeAgents.isEmpty || backgroundCount > 0 }
+    var hasBackgroundWork: Bool { !footer.isEmpty || !runningTasks.isEmpty || !unrecordedActiveAgents.isEmpty || backgroundCount > 0 }
     /// An incomplete plan checklist from the agent.
     var hasActivePlan: Bool { !todos.isEmpty && todos.contains { $0.status != .completed } }
-    /// Finished tasks still fresh enough to show at `now`.
+    /// Finished tasks still fresh enough to show at `now`. Never expire while the agent is actively working.
     func visibleFinishedTasks(at now: Date) -> [BackgroundTask] {
-        BackgroundTask.isFinishedExpired(finishedTasks, hasRunning: hasBackgroundWork, now: now) ? [] : finishedTasks
+        BackgroundTask.isFinishedExpired(finishedTasks, hasRunning: hasBackgroundWork || working, now: now) ? [] : finishedTasks
     }
     /// Whether the activity strip above the composer has anything to show at `now`.
     func showsActivityStrip(at now: Date) -> Bool {
@@ -114,7 +132,7 @@ final class Conversation: ScreenShowing {
     }
     /// How many things run beside the conversation: the agent's own count, which includes its
     /// subagents, or the app's count when that is larger.
-    var backgroundWorkCount: Int { max(runningTasks.count + activeAgents.count, backgroundCount) }
+    var backgroundWorkCount: Int { max(runningTasks.count + unrecordedActiveAgents.count, backgroundCount) }
     var canSwitchMode: Bool { source.modeKey != nil }
     var models: [(name: String, title: String)] { source.models }
     var effortLevels: [String] { source.effortLevels }
@@ -241,7 +259,10 @@ final class Conversation: ScreenShowing {
     /// Shows a change's news, and its thread unless a later change's is shown: earlier history
     /// comes straight from the reader, ahead of updates still on their way.
     func show(_ change: TranscriptChange) {
-        if change.kind == .newTranscript { input.reset(keepingMessages: false) }
+        if change.kind == .newTranscript {
+            input.reset(keepingMessages: false)
+            mergedUserSplits = [:]
+        }
         // Older history never overrides a model the screen or newer lines show.
         let settings = change.news.settings
         if change.kind != .history || screenModel == nil {
@@ -249,13 +270,22 @@ final class Conversation: ScreenShowing {
             if let effort = settings.effort { set(\.screenEffort, effort) }
             if let permissions = settings.permissions { set(\.permissions, permissions) }
         }
+        var addedSplit = false
+        for arrival in change.news.arrivals {
+            if case .message(let id, let text, let images) = arrival, images == 0,
+               let parts = input.splitMerged(text) {
+                mergedUserSplits[id] = parts
+                input.markTookPlace(parts.indices.map { "\(id)-q\($0)" })
+                addedSplit = true
+            }
+        }
         input.settle(change.news.arrivals)
         guard change.version > shownVersion else { return }
         shownVersion = change.version
         let thread = change.thread
-        if thread.blocks.version != blocksVersion {
+        if thread.blocks.version != blocksVersion || addedSplit {
             items = thread.items
-            blocks = thread.blocks.all
+            blocks = Self.expandingSplits(thread.blocks.all, splits: mergedUserSplits)
             blocksVersion = thread.blocks.version
             sentImagePaths = thread.sentImagePaths
         }
@@ -265,6 +295,23 @@ final class Conversation: ScreenShowing {
         set(\.finishedTasks, thread.finishedTasks)
         set(\.agentFolder, thread.agentFolder)
         set(\.hasEarlier, change.hasEarlier)
+    }
+
+    /// Replaces any single user block that came from flushed queued messages with individual bubbles.
+    private static func expandingSplits(_ blocks: [ChatBlock], splits: [String: [String]]) -> [ChatBlock] {
+        guard !splits.isEmpty else { return blocks }
+        var out: [ChatBlock] = []
+        out.reserveCapacity(blocks.count + splits.count)
+        for block in blocks {
+            if case .user(_, let images) = block.content, images.isEmpty, let parts = splits[block.id] {
+                for (i, part) in parts.enumerated() {
+                    out.append(ChatBlock(id: "\(block.id)-q\(i)", content: .user(part, []), date: block.date))
+                }
+            } else {
+                out.append(block)
+            }
+        }
+        return out
     }
 
     /// Reads the history just above what's shown and puts it in front, before it returns.
@@ -291,7 +338,7 @@ final class Conversation: ScreenShowing {
     var screen: ScreenState {
         ScreenState(working: working, status: status, prompt: prompt, signIn: signIn, notice: notice,
                     suggestion: suggestion, tail: screenTail,
-                    activeAgents: activeAgents, backgroundCount: backgroundCount, footer: footer, mode: mode,
+                    activeAgents: activeAgents, backgroundCount: backgroundCount, footer: footer, queued: screenQueued, mode: mode,
                     model: screenModel, effort: screenEffort)
     }
 
@@ -321,6 +368,8 @@ final class Conversation: ScreenShowing {
         set(\.activeAgents, state.activeAgents)
         set(\.backgroundCount, state.backgroundCount)
         set(\.footer, state.footer)
+        set(\.screenQueued, state.queued)
+        input.syncQueued(state.queued)
         set(\.mode, state.mode)
         if let model = state.model { set(\.screenModel, model) }
         if let effort = state.effort { set(\.screenEffort, effort) }

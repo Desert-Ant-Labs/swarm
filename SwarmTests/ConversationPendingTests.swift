@@ -196,4 +196,58 @@ struct ConversationPendingTests {
         #expect(prompt.options[2].isFreeText)
         #expect(CodexPlugin().keysToFocusFreeText(prompt.options[2], in: prompt) == ["Down", "Down", "Enter"])
     }
+
+    @Test func screenQueuedSyncRestoresPreservesLocalAndSettlesTruncated() {
+        var pending = PendingMessages()
+        let local = PendingMessage(text: "Which other small LLM should we port to our Metal backend?", queued: true)
+        pending.add(local)
+
+        // First screen poll: local message matches truncated screen copy (keeping full text & ID);
+        // two other messages queued before relaunch appear from screen.
+        pending.syncFromScreen([
+            "How large is our sdk in an app now?",
+            "Which other small LLM should we port to our …",
+            "Status?",
+        ])
+        #expect(pending.all.count == 3)
+        #expect(pending.all.contains { $0.id == local.id && $0.text == local.text && !$0.fromScreen })
+        let screenIDs = pending.all.filter(\.fromScreen).map(\.id)
+        #expect(screenIDs.count == 2)
+
+        // Repeated poll keeps stable IDs.
+        pending.syncFromScreen([
+            "How large is our sdk in an app now?",
+            "Which other small LLM should we port to our …",
+            "Status?",
+        ])
+        #expect(pending.all.filter(\.fromScreen).map(\.id) == screenIDs)
+
+        // Screen-synced truncated message settles cleanly when full transcript arrives.
+        pending.syncFromScreen(["Check the benchmark numbers on Linux…"])
+        #expect(pending.all.contains { $0.fromScreen && $0.text == "Check the benchmark numbers on Linux…" })
+        pending.settle(with: .message(id: "u9", text: "Check the benchmark numbers on Linux and Windows", images: 0))
+        #expect(pending.tookPlace.contains("u9"))
+        #expect(!pending.all.contains { $0.fromScreen })
+        // Local message was not dropped by syncFromScreen.
+        #expect(pending.all.contains { $0.id == local.id })
+    }
+
+    @Test func splitMergedRestoresIndividualQueuedMessagesWithFullText() {
+        var pending = PendingMessages()
+        pending.syncFromScreen([
+            "How large is our sdk in an app now?",
+            "Which other small LLM should we port to our …",
+            "Status?",
+        ])
+        let merged = """
+        How large is our sdk in an app now?
+        Which other small LLM should we port to our backend next?
+        Status?
+        """
+        #expect(pending.splitMerged(merged) == [
+            "How large is our sdk in an app now?",
+            "Which other small LLM should we port to our backend next?",
+            "Status?",
+        ])
+    }
 }
