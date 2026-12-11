@@ -169,6 +169,7 @@ extension MarkdownUI.Theme {
             }
         theme = theme
             .table { configuration in
+                #if os(macOS)
                 let table = styledTable(configuration.label, rule: rule)
                     .tableMenu(configuration.content, textSize: body)
                 Group {
@@ -183,6 +184,25 @@ extension MarkdownUI.Theme {
                     }
                 }
                 .markdownMargin(top: .em(1.4), bottom: .em(1.9))
+                #else
+                let table = styledTable(configuration.label, rule: rule)
+                Group {
+                    if wideTables {
+                        WideTable(menuContent: configuration.content, menuTextSize: body) { table }
+                    } else {
+                        ZStack(alignment: .leading) {
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                table.padding(Space.s)
+                            }
+                            .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+                        }
+                        .contentShape(Rectangle())
+                        .tableMenu(configuration.content, textSize: body)
+                        .padding(-Space.s)
+                    }
+                }
+                .markdownMargin(top: .em(1.4), bottom: .em(1.9))
+                #endif
             }
             .tableCell { configuration in
                 CappedWidth(max: body * 17) {

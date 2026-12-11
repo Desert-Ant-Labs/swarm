@@ -1,3 +1,6 @@
+import Foundation
+import ImageIO
+import SwiftUI
 import Testing
 @testable import Swarm
 
@@ -144,5 +147,56 @@ struct CopyMenuTests {
         #expect(command.copyItems.map(\.title) == ["Copy Command", "Copy Output"])
         let read = ToolCall(id: "2", name: "Read", category: .read, summary: "Read a.swift", detail: "/x/a.swift")
         #expect(read.copyItems.map(\.title) == ["Copy Path", "Copy Name"])
+    }
+
+    @Test @MainActor func wideTableImageAndThreadExportKeepFullTableWidth() throws {
+        let wideTableMarkdown = """
+        ### Studio benchmark
+
+        | Runtime | Model Size | Prefill 160 | Prefill 1,000 | Decode @ 160 | Decode @ 1,000 | vs Baseline Q4_0 (Decode) |
+        | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+        | Fast Engine L (abc1234) | 27.6 GB (20.2 GPU) | 1,565.1 | 2,297.3 | 127.6 | 124.2 | +59% / +56% |
+        | Baseline Q4_0 (Metal, -fa 1) | 32.0 GB | 1,059.8 | 1,611.8 | 80.2 | 79.8 | baseline |
+
+        Footer note below the table.
+        """
+        let extracted = CopiedTable.tables(in: """
+        ```md
+        | Ignored | Code |
+        | --- | --- |
+        | 1 | 2 |
+        ```
+
+        \(wideTableMarkdown)
+        """)
+        #expect(extracted.count == 1)
+        let table = try #require(extracted.first)
+        #expect(table.rows.count == 3)
+        #expect(table.alignments.count == 7)
+
+        let tableData = try #require(TableImage.png(table, title: "Studio benchmark", textSize: 16, colorScheme: .light))
+        let tableSize = try #require(pngPixelSize(tableData))
+        #if os(iOS)
+        let scale: CGFloat = 3
+        #else
+        let scale: CGFloat = 2
+        #endif
+        let tableWidthPt = CGFloat(tableSize.width) / scale
+        #expect(tableWidthPt > 760)
+
+        let block = ChatBlock(id: "wide-1", content: .assistant(wideTableMarkdown))
+        let host = Host(name: "studio", address: "studio.local", user: "me", port: 22)
+        let threadData = try #require(ThreadExport.png(for: [block], host: host, segments: { MessageSegment.parse($0) }, colorScheme: .light))
+        let threadSize = try #require(pngPixelSize(threadData))
+        let threadWidthPt = CGFloat(threadSize.width) / scale
+        #expect(threadWidthPt >= tableWidthPt - 20)
+    }
+
+    private func pngPixelSize(_ data: Data) -> (width: Int, height: Int)? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let w = props[kCGImagePropertyPixelWidth] as? Int,
+              let h = props[kCGImagePropertyPixelHeight] as? Int else { return nil }
+        return (w, h)
     }
 }

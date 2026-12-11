@@ -141,6 +141,13 @@ struct TableImage: View {
         CGImageDestinationAddImage(destination, image, nil)
         return CGImageDestinationFinalize(destination) ? data as Data : nil
     }
+
+    /// The rendered width in points of `table` without outer padding, so message snapshots widen to fit wide tables.
+    @MainActor static func measuredWidth(_ table: CopiedTable, textSize: CGFloat) -> CGFloat {
+        let renderer = ImageRenderer(content: TableImage(table: table, textSize: textSize, padding: 0))
+        renderer.scale = 1
+        return CGFloat(renderer.cgImage?.width ?? 0)
+    }
 }
 
 private extension CopiedTable.Alignment {

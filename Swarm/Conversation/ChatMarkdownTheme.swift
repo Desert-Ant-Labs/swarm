@@ -25,6 +25,8 @@ final class ThreadLayout {
 /// A table at its natural width: at the column's left edge when it fits, else centered in the
 /// room beside the column, scrolling sideways past the window's margins.
 struct WideTable<Content: View>: View {
+    var menuContent: MarkdownContent? = nil
+    var menuTextSize: CGFloat = 0
     @ViewBuilder var content: Content
     @Environment(ThreadLayout.self) private var layout: ThreadLayout?
     @State private var natural: CGFloat = 0
@@ -35,7 +37,7 @@ struct WideTable<Content: View>: View {
         let full = column + overhang * 2
         let lead = natural <= column ? overhang : max((full - natural) / 2, 0)
         let trail = natural <= column ? overhang : lead
-        ScrollView(.horizontal, showsIndicators: false) {
+        let scroll = ScrollView(.horizontal, showsIndicators: false) {
             content
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { natural = $0 }
                 .padding(.leading, lead + Space.s)
@@ -43,9 +45,39 @@ struct WideTable<Content: View>: View {
                 .padding(.vertical, Space.s)
         }
         .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
-        .padding(.vertical, -Space.s)
-        .padding(.horizontal, -(overhang + Space.s))
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { column = $0 }
+
+        #if os(macOS)
+        scroll
+            .padding(.vertical, -Space.s)
+            .padding(.horizontal, -(overhang + Space.s))
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { column = $0 }
+        #else
+        // On iOS/iPadOS, a contextMenu inside a ScrollView loses to the outer row's contextMenu;
+        // placing it on a wrapper outside the ScrollView (before the negative overhang padding)
+        // keeps table menus working across the full overhanging width.
+        ZStack(alignment: .leading) { scroll }
+            .contentShape(Rectangle())
+            .modifier(OptionalTableMenu(content: menuContent, textSize: menuTextSize))
+            .padding(.vertical, -Space.s)
+            .padding(.horizontal, -(overhang + Space.s))
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { column = $0 }
+        #endif
     }
 }
+
+#if !os(macOS)
+private struct OptionalTableMenu: ViewModifier {
+    let content: MarkdownContent?
+    let textSize: CGFloat
+
+    @ViewBuilder func body(content view: Content) -> some View {
+        if let content {
+            view.tableMenu(content, textSize: textSize)
+        } else {
+            view
+        }
+    }
+}
+#endif

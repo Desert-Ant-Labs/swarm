@@ -178,11 +178,13 @@ enum ThreadExport {
     }
 
     /// Renders `blocks` onto the app's canvas as a crisp PNG, ready to paste or share.
+    /// Widens past `width` when any block contains a wider Markdown table so columns never clip.
     @MainActor static func png(for blocks: [ChatBlock], host: Host,
                                segments: @escaping (String) -> [MessageSegment],
                                colorScheme: ColorScheme, width: CGFloat = 680) -> Data? {
         guard !blocks.isEmpty else { return nil }
-        let view = ThreadSnapshot(blocks: blocks, host: host, segments: segments, width: width)
+        let exportWidth = max(width, widestTableWidth(in: blocks, textSize: ChatStyle.bodySize))
+        let view = ThreadSnapshot(blocks: blocks, host: host, segments: segments, width: exportWidth)
             .environment(\.colorScheme, colorScheme)
         let renderer = ImageRenderer(content: view)
         #if os(iOS)
@@ -195,6 +197,21 @@ enum ThreadExport {
         guard let destination = CGImageDestinationCreateWithData(data, UTType.png.identifier as CFString, 1, nil) else { return nil }
         CGImageDestinationAddImage(destination, image, nil)
         return CGImageDestinationFinalize(destination) ? data as Data : nil
+    }
+
+    @MainActor private static func widestTableWidth(in blocks: [ChatBlock], textSize: CGFloat) -> CGFloat {
+        var widest: CGFloat = 0
+        for block in blocks {
+            let markdown: String? = switch block.content {
+            case .assistant(let text), .summary(let text), .skill(_, let text), .report(let text, _): text
+            default: nil
+            }
+            guard let markdown, markdown.contains("|") else { continue }
+            for table in CopiedTable.tables(in: markdown) {
+                widest = max(widest, TableImage.measuredWidth(table, textSize: textSize))
+            }
+        }
+        return widest
     }
 
     /// Saves or shares exported bytes (PNG or Markdown).
@@ -273,6 +290,38 @@ private extension MarkdownUI.Theme {
     @MainActor static var exportChat: MarkdownUI.Theme {
         let body = ChatStyle.bodySize
         return prose(body: body, headings: 0.55, wideTables: false)
+            .codeBlock { configuration in
+                let language = configuration.language?.trimmingCharacters(in: .whitespaces) ?? ""
+                let hasLanguage = !language.isEmpty
+                VStack(alignment: .leading, spacing: 0) {
+                    if hasLanguage {
+                        Text(language.uppercased())
+                            .font(.system(size: (body * 0.66).rounded(), weight: .semibold))
+                            .tracking(body * 0.04)
+                            .foregroundStyle(.tertiary)
+                            .relativePadding(.horizontal, length: .em(1.2))
+                            .relativePadding(.top, length: .em(0.85))
+                    }
+                    configuration.label
+                        .fixedSize(horizontal: false, vertical: true)
+                        .relativeLineSpacing(.em(0.38))
+                        .markdownTextStyle {
+                            FontFamily(.custom(Theme.fontRegular))
+                            FontSize(.em(0.84))
+                        }
+                        .relativePadding(.horizontal, length: .em(1.2))
+                        .relativePadding(.top, length: .em(hasLanguage ? 0.45 : 1))
+                        .relativePadding(.bottom, length: .em(1))
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Theme.surface, in: RoundedRectangle.rounded(Radius.s + 2))
+                .overlay {
+                    RoundedRectangle.rounded(Radius.s + 2)
+                        .strokeBorder(Theme.hairline, lineWidth: 0.5)
+                }
+                .relativePadding(.bottom, length: .em(0.9))
+                .markdownMargin(top: .em(1.4), bottom: .em(0.9))
+            }
             .table { configuration in
                 Group {
                     if let table = CopiedTable(markdown: configuration.content.renderMarkdown()) {

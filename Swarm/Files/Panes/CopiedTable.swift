@@ -92,6 +92,38 @@ struct CopiedTable: Equatable {
         return nil
     }
 
+    /// Extracts every Markdown table outside fenced code blocks, in document order.
+    static func tables(in markdown: String) -> [CopiedTable] {
+        let lines = markdown.components(separatedBy: .newlines)
+        var result: [CopiedTable] = []
+        var inFence = false
+        var i = 0
+        while i < lines.count {
+            let trimmed = lines[i].trimmingCharacters(in: .whitespaces)
+            if trimmed.hasPrefix("```") || trimmed.hasPrefix("~~~") {
+                inFence.toggle()
+                i += 1
+                continue
+            }
+            guard !inFence, i + 1 < lines.count else { i += 1; continue }
+            let nextTrimmed = lines[i + 1].trimmingCharacters(in: .whitespaces)
+            guard !trimmed.isEmpty, nextTrimmed.contains("-"), isDelimiterRow(nextTrimmed) else { i += 1; continue }
+            var end = i + 2
+            while end < lines.count {
+                let row = lines[end].trimmingCharacters(in: .whitespaces)
+                if row.isEmpty || !row.contains("|") || row.hasPrefix("```") || row.hasPrefix("~~~")
+                    || row.hasPrefix("#") || row.hasPrefix(">") || isThematicBreak(row) { break }
+                end += 1
+            }
+            let block = lines[i..<end].joined(separator: "\n")
+            if let table = CopiedTable(markdown: block) {
+                result.append(table)
+            }
+            i = end
+        }
+        return result
+    }
+
     private static func matchesBody(startingAt start: Int, expected: ArraySlice<[String]>, in lines: [String]) -> Bool {
         let width = expected.first?.count ?? 0
         for (offset, expectedRow) in expected.enumerated() {
