@@ -98,6 +98,9 @@ enum AntigravityScreen {
         if let spinner {
             let text = String(spinner.trimmingCharacters(in: .whitespaces).dropFirst())
                 .trimmingCharacters(in: .whitespaces)
+                // The plan strip above the composer already shows step progress.
+                .replacing(#/^\d+/\d+\s+steps?\s*(?:·\s*)?/#, with: "")
+                .trimmingCharacters(in: .whitespaces)
                 .replacingOccurrences(of: "...", with: "…")
             if !text.isEmpty { screen.status = text }
         }

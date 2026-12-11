@@ -72,6 +72,7 @@ struct StatusBadge: View {
             HStack(spacing: Space.xs + 2) {
                 StatusIndicator(state: state, size: 12, running: running)
                 Text(label)
+                    .monospacedDigit()
                     .lineLimit(1)
                     .contentTransition(.opacity)
                     .animation(running ? Motion.quick : nil, value: label)

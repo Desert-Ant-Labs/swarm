@@ -156,7 +156,7 @@ struct ActivityStrip: View {
                 HStack(spacing: ChatStyle.space(Space.xs) + 2) {
                     ProgressRing(fraction: todos.isEmpty ? 0 : Double(doneTodos) / Double(todos.count))
                         .frame(width: ChatStyle.size(14), height: ChatStyle.size(14))
-                    Text(hasRunning ? "\(doneTodos)/\(todos.count)" : "\(doneTodos) of \(todos.count)")
+                    Text("\(doneTodos)/\(todos.count)")
                         .monospacedDigit()
                         .foregroundStyle(.secondary)
                 }

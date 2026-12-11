@@ -301,6 +301,18 @@ warning: unrecognized --mode value "default" (valid: accept-edits, auto, plan)
         #expect(screen.status == "Thinking… (4s, 241 tokens)")
     }
 
+    @Test func stepCountPrefixIsStrippedFromSpinnerStatus() {
+        let lines = ["⣻  0/6 steps · Running command... 19s", "────────────────────────────────────────────────────────────────────────────────", ">", "────────────────────────────────────────────────────────────────────────────────"]
+        let screen = agent.read(screen: lines)
+        #expect(screen.working)
+        #expect(screen.status == "Running command… 19s")
+
+        let onlySteps = ["⣻  2/6 steps", "────────────────────────────────────────────────────────────────────────────────", ">", "────────────────────────────────────────────────────────────────────────────────"]
+        let bare = agent.read(screen: onlySteps)
+        #expect(bare.working)
+        #expect(bare.status == nil)
+    }
+
     @Test func editApproval() throws {
         let prompt = try #require(agent.read(screen: Self.editApproval).prompt)
         #expect(prompt.question == "Accept this file edit?")
