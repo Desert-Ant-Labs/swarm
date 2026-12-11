@@ -100,6 +100,38 @@ enum FileLinks {
     /// An absolute or ~ path with a file type, not already part of a link or code.
     private static let barePath = NSRegularExpression.fixed(
         #"(?<![\w/(\[`<.:])(~?/[\w.@+\-]+(?:/[\w.@+\-]+)*\.[A-Za-z0-9]{1,8}(?::\d+){0,2})(?![\w/`\]])"#)
+    /// A bare http(s) URL whose host has no dot (Tailscale MagicDNS, localhost, LAN hosts).
+    /// GFM autolinks only hosts containing a dot, so these need explicit Markdown link syntax.
+    private static let singleLabelURL = NSRegularExpression.fixed(
+        #"(?<![\w\[`<])(https?://[A-Za-z0-9](?:[A-Za-z0-9\-]*[A-Za-z0-9])?(?::\d{1,5})?(?:/[^\s<>\[\]`"']*)?)(?![\w.`\]])"#)
+
+    private static func isSingleLabelURL(_ s: String) -> Bool {
+        let range = NSRange(location: 0, length: (s as NSString).length)
+        guard let m = singleLabelURL.firstMatch(in: s, range: range), m.range == range else { return false }
+        return URL(string: s)?.host.map { !$0.contains(".") } == true
+    }
+
+    /// Trims trailing sentence punctuation from a bare URL while keeping balanced parentheses inside it.
+    private static func splitTrailingPunctuation(_ url: String) -> (url: String, trailing: String) {
+        var core = url
+        var trailing = ""
+        while let last = core.last {
+            if ".,;:!?".contains(last) {
+                trailing.insert(core.removeLast(), at: trailing.startIndex)
+            } else if last == ")" {
+                let opens = core.filter { $0 == "(" }.count
+                let closes = core.filter { $0 == ")" }.count
+                if closes > opens {
+                    trailing.insert(core.removeLast(), at: trailing.startIndex)
+                } else {
+                    break
+                }
+            } else {
+                break
+            }
+        }
+        return (core, trailing)
+    }
 
     private static func linkifyLine(_ line: String) -> String {
         var result = ""
@@ -110,7 +142,13 @@ enum FileLinks {
             result += linkBare(before)
             let inner = ns.substring(with: m.range(at: 1))
             let whole = ns.substring(with: m.range)
-            result += looksLikeFile(inner) ? link(whole, to: stripLine(inner)) : whole
+            if looksLikeFile(inner) {
+                result += link(whole, to: stripLine(inner))
+            } else if isSingleLabelURL(inner) {
+                result += "[\(whole)](\(inner))"
+            } else {
+                result += whole
+            }
             cursor = m.range.location + m.range.length
         }
         result += linkBare(ns.substring(from: cursor))
@@ -118,6 +156,26 @@ enum FileLinks {
     }
 
     private static func linkBare(_ text: String) -> String {
+        guard text.contains("/") else { return text }
+        guard text.contains("://") else { return linkBarePaths(text) }
+        let ns = text as NSString
+        var out = ""
+        var cursor = 0
+        for m in singleLabelURL.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
+            let start = m.range.location
+            // Leave Markdown link destinations `[label](http://...)` alone.
+            if start >= 2, ns.substring(with: NSRange(location: start - 2, length: 2)) == "](" { continue }
+            let raw = ns.substring(with: m.range(at: 1))
+            let (url, trailing) = splitTrailingPunctuation(raw)
+            guard URL(string: url)?.host.map({ !$0.contains(".") }) == true else { continue }
+            out += linkBarePaths(ns.substring(with: NSRange(location: cursor, length: start - cursor)))
+            out += "[\(url)](\(url))\(trailing)"
+            cursor = start + m.range.length
+        }
+        return out + linkBarePaths(ns.substring(from: cursor))
+    }
+
+    private static func linkBarePaths(_ text: String) -> String {
         guard text.contains("/") else { return text }
         let ns = text as NSString
         var out = ""

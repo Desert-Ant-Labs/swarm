@@ -51,6 +51,29 @@ struct MessageTextTests {
         #expect(FileLinks.path(of: try #require(URL(string: "https://example.com/a.md"))) == nil)
     }
 
+    @Test func singleLabelHostURLsBecomeLinksWithoutTouchingDottedOrExistingLinks() {
+        #expect(FileLinks.linkify("  - http://dev-mac:8765/kernels/") == "  - [http://dev-mac:8765/kernels/](http://dev-mac:8765/kernels/)")
+        #expect(FileLinks.linkify("Open (http://dev-mac:8765/index.html).") == "Open ([http://dev-mac:8765/index.html](http://dev-mac:8765/index.html)).")
+        #expect(FileLinks.linkify("Try `http://localhost:3000` now") == "Try [`http://localhost:3000`](http://localhost:3000) now")
+        #expect(FileLinks.linkify("See [preview](http://dev-mac:8765/kernels/)") == "See [preview](http://dev-mac:8765/kernels/)")
+        #expect(FileLinks.linkify("See <http://dev-mac:8765/kernels/>") == "See <http://dev-mac:8765/kernels/>")
+        #expect(FileLinks.linkify("Visit https://example.com/a.html") == "Visit https://example.com/a.html")
+        #expect(FileLinks.linkify("http://192.0.2.1:8765/app") == "http://192.0.2.1:8765/app")
+    }
+
+    @Test func userBubbleParagraphsSpaceStackedSentencesButKeepListsTight() {
+        let stacked = "How large is our sdk in an app now?\nWhich other model should we port?\nStatus?"
+        #expect(MessageBody.paragraphs(of: stacked) == [
+            "How large is our sdk in an app now?",
+            "Which other model should we port?",
+            "Status?",
+        ])
+        let list = "- First item.\n- Second item."
+        #expect(MessageBody.paragraphs(of: list) == [list])
+        let quoted = "> Line one.\n> Line two."
+        #expect(MessageBody.paragraphs(of: quoted) == [quoted])
+    }
+
     // MARK: - Inline markdown
 
     @Test func inlineMarkdownKeepsLineBreaksAndStyles() throws {
