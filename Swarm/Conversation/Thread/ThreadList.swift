@@ -10,6 +10,7 @@ import AppKit
 /// On Mac a gradient stands in for the scroll edge effect, which doesn't reach a split view's detail column.
 struct ThreadList: View {
     @Environment(AppModel.self) private var model
+    @AppStorage(DefaultsKey.scrollToLatest) private var scrollToLatest = false
     let conversation: Conversation
     @Bindable var scroll: ThreadScroll
     let find: ThreadFind
@@ -161,6 +162,7 @@ struct ThreadList: View {
         .scrollPosition($scroll.position)
         .defaultScrollAnchor(.bottom)
         .onScrollPhaseChange { old, phase in
+            scroll.isInteracting = phase == .interacting || phase == .tracking
             if phase == .interacting || phase == .tracking || phase == .decelerating { scroll.scrolledByYou = true }
             // Wait until deceleration settles at the bottom before trimming earlier blocks, so
             // scrolling back to the end never hitches mid-gesture.
@@ -205,6 +207,24 @@ struct ThreadList: View {
             // Scrolled up, the oldest shown message stays laid out as new ones come, so the
             // messages above you don't shift.
             if !scroll.atBottom, new > old, old > 0 { scroll.shownBlocks += new - old }
+        }
+        .onChange(of: blocks.last) { old, new in
+            guard old != nil, new != nil else { return }
+            if ThreadScroll.shouldScrollToLatest(enabled: scrollToLatest, atBottom: scroll.atBottom,
+                                                 interacting: scroll.isInteracting,
+                                                 loadingEarlier: scroll.loadingMore || scroll.prepending) {
+                scroll.keepTop(nil)
+                scroll.scrollToBottom()
+            }
+        }
+        .onChange(of: conversation.prompt != nil) { _, hasPrompt in
+            guard hasPrompt else { return }
+            if ThreadScroll.shouldScrollToLatest(enabled: scrollToLatest, atBottom: scroll.atBottom,
+                                                 interacting: scroll.isInteracting,
+                                                 loadingEarlier: scroll.loadingMore || scroll.prepending) {
+                scroll.keepTop(nil)
+                scroll.scrollToBottom()
+            }
         }
         .onChange(of: conversation.pending.count) { old, new in
             guard new > old else { return }

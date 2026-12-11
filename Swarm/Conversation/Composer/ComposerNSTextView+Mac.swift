@@ -18,13 +18,30 @@ final class ComposerNSTextView: NSTextView {
     var suggestion: String?
     var completion: String?
     var onListKey: ((ComposerListKey) -> Bool)?
+    /// Plain Return sends; Shift-Return inserts a new line.
+    var sendWithReturn = false
+    /// Focus the reply field when this window becomes key or the view enters a key window.
+    var autoFocus = false {
+        didSet {
+            if autoFocus && !oldValue { scheduleAutoFocus() }
+        }
+    }
+    nonisolated(unsafe) private var keyWindowObserver: NSObjectProtocol?
 
     override var allowsVibrancy: Bool { false }
 
     /// Up, Down and Return go to a list shown over the field before they move the cursor or break the line.
     override func moveUp(_ sender: Any?) { if onListKey?(.up) != true { super.moveUp(sender) } }
     override func moveDown(_ sender: Any?) { if onListKey?(.down) != true { super.moveDown(sender) } }
-    override func insertNewline(_ sender: Any?) { if onListKey?(.pick) != true { super.insertNewline(sender) } }
+    override func insertNewline(_ sender: Any?) {
+        if onListKey?(.pick) == true { return }
+        let mods = NSApp.currentEvent?.modifierFlags.intersection([.shift, .option, .control, .command]) ?? []
+        if ComposerDraft.shouldSubmitOnReturn(sendWithReturn: sendWithReturn, hasModifier: !mods.isEmpty, hasMarkedText: hasMarkedText()) {
+            onSubmit?()
+            return
+        }
+        super.insertNewline(sender)
+    }
 
     /// Makes the suggestion the text, with the cursor at its end.
     func acceptSuggestion() -> Bool {
@@ -79,7 +96,37 @@ final class ComposerNSTextView: NSTextView {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        if window == nil { stopWatchingDocumentKeys() }
+        if let keyWindowObserver {
+            NotificationCenter.default.removeObserver(keyWindowObserver)
+            self.keyWindowObserver = nil
+        }
+        guard let window else {
+            stopWatchingDocumentKeys()
+            return
+        }
+        keyWindowObserver = NotificationCenter.default.addObserver(
+            forName: NSWindow.didBecomeKeyNotification, object: window, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.scheduleAutoFocus() }
+        }
+        scheduleAutoFocus()
+    }
+
+    deinit {
+        if let keyWindowObserver { NotificationCenter.default.removeObserver(keyWindowObserver) }
+    }
+
+    private func scheduleAutoFocus() {
+        guard autoFocus else { return }
+        DispatchQueue.main.async { [weak self] in self?.focusIfAppropriate() }
+    }
+
+    /// Focuses the composer when returning to the window or opening a conversation, without
+    /// stealing focus from another active text input (find bar, command panel, file editor, sheet).
+    private func focusIfAppropriate() {
+        guard autoFocus, let window, window.isKeyWindow, window.attachedSheet == nil,
+              !isHiddenOrHasHiddenAncestor else { return }
+        if window.firstResponder is NSTextView || window.firstResponder is NSTextField { return }
+        window.makeFirstResponder(self)
     }
 
     // MARK: - ⌘↑ and ⌘↓

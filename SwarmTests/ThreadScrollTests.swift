@@ -36,4 +36,12 @@ struct ThreadScrollTests {
         scroll.keepTop(Self.blocks(page))
         #expect(scroll.shown(Self.blocks(page + 1)).count == page + 1)
     }
+
+    @Test func scrollToLatestOnlyTriggersWhenEnabledScrolledUpAndIdle() {
+        #expect(!ThreadScroll.shouldScrollToLatest(enabled: false, atBottom: false, interacting: false, loadingEarlier: false))
+        #expect(ThreadScroll.shouldScrollToLatest(enabled: true, atBottom: false, interacting: false, loadingEarlier: false))
+        #expect(!ThreadScroll.shouldScrollToLatest(enabled: true, atBottom: true, interacting: false, loadingEarlier: false))
+        #expect(!ThreadScroll.shouldScrollToLatest(enabled: true, atBottom: false, interacting: true, loadingEarlier: false))
+        #expect(!ThreadScroll.shouldScrollToLatest(enabled: true, atBottom: false, interacting: false, loadingEarlier: true))
+    }
 }

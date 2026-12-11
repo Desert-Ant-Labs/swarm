@@ -55,6 +55,11 @@ enum DefaultsKey {
     /// Unused; removed on launch.
     static let legacyFontSize = "pref.fontSize"
 
+    /// Return sends in the composer (Shift-Return inserts a new line); off keeps Command-Return to send.
+    static let sendWithReturn = "conversation.sendWithReturn"
+    /// Scroll to the bottom when a new message arrives, even when scrolled up.
+    static let scrollToLatest = "conversation.scrollToLatest"
+
     /// Scan drafts for personal data before they go to an agent.
     static let checkPersonalData = "privacy.checkPersonalData"
 

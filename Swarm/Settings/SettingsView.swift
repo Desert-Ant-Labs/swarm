@@ -62,6 +62,27 @@ private struct PersonalDataToggle: View {
     }
 }
 
+/// Conversation behavior: how messages send and scrolling on new messages.
+struct ConversationRows: View {
+    @AppStorage(DefaultsKey.sendWithReturn) private var sendWithReturn = false
+    @AppStorage(DefaultsKey.scrollToLatest) private var scrollToLatest = false
+
+    var body: some View {
+        Section {
+            Picker("Send Message", selection: $sendWithReturn) {
+                Text("Command-Return").tag(false)
+                Text("Return").tag(true)
+            }
+            Toggle("Scroll to Latest Message", isOn: $scrollToLatest)
+                .help("Scroll to the bottom when a new message arrives, even when scrolled up.")
+        } footer: {
+            Text(sendWithReturn
+                 ? "Return sends. Shift-Return starts a new line."
+                 : "Return starts a new line. Command-Return sends.")
+        }
+    }
+}
+
 /// What this device is told about. On iPhone and iPad that includes the pushes your machines
 /// send while the app is away, and the Live Activity.
 /// The Notifications page's sections: the switch for this device, what it's told about, and
@@ -480,6 +501,7 @@ struct SettingsView: View {
     private func summary(_ page: SettingsPage) -> String {
         switch page {
         case .general: ""
+        case .conversation: ""
         case .notifications: NotifySettings.shared.enabled ? "On" : "Off"
         case .hosts: model.hosts.hosts.count == 1 ? "1 host" : "\(model.hosts.hosts.count) hosts"
         case .devices: model.access.devices.isEmpty ? "" : (model.access.devices.count == 1 ? "1 device" : "\(model.access.devices.count) devices")
@@ -496,6 +518,8 @@ private struct SettingsPageView: View {
         switch page {
         case .general:
             Form { Section { GeneralRows() } }
+        case .conversation:
+            Form { ConversationRows() }
         case .notifications:
             Form { NotificationRows() }
         case .hosts:

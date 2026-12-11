@@ -15,6 +15,8 @@ final class ThreadScroll {
     private(set) var top: String?
     /// Whether the view is at the bottom, so new messages are followed.
     var atBottom = true
+    /// True while the user is actively dragging or tracking the scroll view.
+    var isInteracting = false
     /// How far the thread is pulled down past its top, to load what's above.
     var pulled: CGFloat = 0
     private(set) var loadingMore = false
@@ -53,6 +55,11 @@ final class ThreadScroll {
     /// Whether there's more above: blocks not laid out yet, or more of the transcript file.
     func hasEarlier(_ conversation: Conversation) -> Bool {
         shown(conversation.blocks).count < conversation.blocks.count || conversation.hasEarlier
+    }
+
+    /// Whether an incoming update at the end of the thread should scroll to the bottom.
+    nonisolated static func shouldScrollToLatest(enabled: Bool, atBottom: Bool, interacting: Bool, loadingEarlier: Bool) -> Bool {
+        enabled && !atBottom && !interacting && !loadingEarlier
     }
 
     func scrollToBottom() {

@@ -21,6 +21,10 @@ struct ComposerTextView: NSViewRepresentable {
     var onListKey: ((ComposerListKey) -> Bool)? = nil
     /// Read by the iOS field; the Mac's asks `onListKey` on every Return.
     var returnSends = false
+    /// Plain Return sends (Shift-Return inserts a new line).
+    var sendWithReturn = false
+    /// Automatically focus the field when entering or refocusing a key window.
+    var autoFocus = false
     /// Ranges to mark, such as personal data, and their color.
     var marks: [NSRange] = []
     var markColor: NSColor = .systemYellow
@@ -85,6 +89,8 @@ struct ComposerTextView: NSViewRepresentable {
         view.suggestion = suggestion
         view.completion = completion
         view.onListKey = onListKey
+        view.sendWithReturn = sendWithReturn
+        view.autoFocus = autoFocus
         view.string = text
         context.coordinator.restyle(view)
         scroll.documentView = view
@@ -100,6 +106,8 @@ struct ComposerTextView: NSViewRepresentable {
         view.suggestion = suggestion
         view.completion = completion
         view.onListKey = onListKey
+        view.sendWithReturn = sendWithReturn
+        view.autoFocus = autoFocus
         // The text size changed: restyle what's typed, and the placeholder it draws in the view's font.
         let resized = view.font != font
         if resized { view.font = font }

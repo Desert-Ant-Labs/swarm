@@ -24,6 +24,9 @@ struct SettingsWindow: View {
         case .general:
             Form { Section { GeneralRows() } }
                 .formStyle(.grouped)
+        case .conversation:
+            Form { ConversationRows() }
+                .formStyle(.grouped)
         case .notifications:
             Form { NotificationRows() }
                 .formStyle(.grouped)

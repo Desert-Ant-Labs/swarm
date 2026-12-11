@@ -10,6 +10,7 @@ struct Composer: View {
     @State private var showsCamera = false
     @State private var showsExpandedEditor = false
     @AppStorage(DefaultsKey.checkPersonalData) private var checksPersonalData = true
+    @AppStorage(DefaultsKey.sendWithReturn) private var sendWithReturn = false
 
     /// One row (attach, text, mic, send) for the strip between a half-folded Duo's crease and the keyboard.
     @Environment(\.composerSingleRow) private var compact
@@ -134,6 +135,7 @@ struct Composer: View {
 
     /// Return makes a new line, or sends one of the agent's commands; the button or Command-Return sends.
     private var field: some View {
+        #if os(macOS)
         ComposerTextView(text: $model.draft, focused: $model.focused, placeholder: model.placeholder,
                          font: .systemFont(ofSize: ChatStyle.draftSize),
                          onPasteImage: { image in model.add(image) },
@@ -142,9 +144,25 @@ struct Composer: View {
                          completion: model.commands.highlighted.map { "/\($0.name) " },
                          onListKey: { model.commandKey($0, send: send) },
                          returnSends: model.returnSends,
+                         sendWithReturn: sendWithReturn,
+                         autoFocus: true,
                          marks: checksPersonalData ? model.personalData.marks(in: model.draft) : [],
                          markColor: model.personalData.markColor)
             .frame(maxWidth: .infinity, alignment: .topLeading)
+        #else
+        ComposerTextView(text: $model.draft, focused: $model.focused, placeholder: model.placeholder,
+                         font: .systemFont(ofSize: ChatStyle.draftSize),
+                         onPasteImage: { image in model.add(image) },
+                         onSubmit: { if model.canSend { send() } },
+                         suggestion: model.suggestion,
+                         completion: model.commands.highlighted.map { "/\($0.name) " },
+                         onListKey: { model.commandKey($0, send: send) },
+                         returnSends: model.returnSends,
+                         sendWithReturn: sendWithReturn,
+                         marks: checksPersonalData ? model.personalData.marks(in: model.draft) : [],
+                         markColor: model.personalData.markColor)
+            .frame(maxWidth: .infinity, alignment: .topLeading)
+        #endif
     }
 
     /// Personal data found, the microphone, then Send or Stop.

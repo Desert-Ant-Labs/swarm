@@ -3,13 +3,14 @@ import SwiftUI
 /// The pages of Settings, the same on every device: the Mac's sidebar and the list on
 /// iPhone and iPad.
 enum SettingsPage: String, CaseIterable, Identifiable, Hashable {
-    case general, notifications, hosts, devices, terminal
+    case general, conversation, notifications, hosts, devices, terminal
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
         case .general: "General"
+        case .conversation: "Conversation"
         case .notifications: "Notifications"
         case .hosts: "Hosts"
         case .devices: "Devices"
@@ -20,6 +21,7 @@ enum SettingsPage: String, CaseIterable, Identifiable, Hashable {
     var symbol: String {
         switch self {
         case .general: "gearshape.fill"
+        case .conversation: "bubble.left.and.bubble.right.fill"
         case .notifications: "bell.badge.fill"
         case .hosts: "server.rack"
         case .devices: "key.fill"
@@ -31,6 +33,7 @@ enum SettingsPage: String, CaseIterable, Identifiable, Hashable {
     var tint: Color {
         switch self {
         case .general: .gray
+        case .conversation: .indigo
         case .notifications: .red
         case .hosts: .blue
         case .devices: .green
