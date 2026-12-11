@@ -17,17 +17,28 @@ enum PhotoLibrary {
             }
             return
         }
+        let items = files.map { Item(url: $0, isVideo: FileKind(name: $0.lastPathComponent) == .video) }
         do {
-            try await PHPhotoLibrary.shared().performChanges {
-                for url in files {
-                    let isVideo = FileKind(name: url.lastPathComponent) == .video
-                    PHAssetCreationRequest.forAsset().addResource(with: isVideo ? .video : .photo, fileURL: url, options: nil)
-                }
-            }
+            try await Self.write(items)
             UINotificationFeedbackGenerator().notificationOccurred(.success)
         } catch {
             // Photos turns down formats it doesn't take, such as some BMPs.
             UINotificationFeedbackGenerator().notificationOccurred(.error)
+        }
+    }
+
+    private struct Item: Sendable {
+        let url: URL
+        let isVideo: Bool
+    }
+
+    /// Runs outside `@MainActor`: PhotoKit runs `performChanges`'s block on its own background
+    /// queue, so a `@MainActor`-isolated closure traps in Swift 6 (`_dispatch_assert_queue_fail`).
+    private nonisolated static func write(_ items: [Item]) async throws {
+        try await PHPhotoLibrary.shared().performChanges {
+            for item in items {
+                PHAssetCreationRequest.forAsset().addResource(with: item.isVideo ? .video : .photo, fileURL: item.url, options: nil)
+            }
         }
     }
 }
