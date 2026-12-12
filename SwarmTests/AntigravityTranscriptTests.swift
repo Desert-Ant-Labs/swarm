@@ -168,6 +168,8 @@ struct AntigravityTranscriptTests {
     @Test func fileLinksBecomePaths() {
         #expect(AntigravityTranscriptParser.plainLinks("Fixed [calc.py](file:///Users/me/app/calc.py#L1-L2) now")
                 == "Fixed `/Users/me/app/calc.py` now")
+        #expect(AntigravityTranscriptParser.plainLinks("See [doc](file:///Users/me/Mobile%20Documents/iCloud~md~obsidian/My%20Note.md)")
+                == "See `/Users/me/Mobile Documents/iCloud~md~obsidian/My Note.md`")
     }
 
     @Test func modelNames() {

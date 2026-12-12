@@ -191,7 +191,7 @@ final class AgentInput {
             updateBlocked()
             throw error
         }
-        if isCommand { await reader.commandSent() }
+        if isCommand { await reader.commandSent(text) }
         await readScreen()
     }
 
@@ -265,7 +265,7 @@ final class AgentInput {
                 updateBlocked()
                 return
             }
-            if isCommand { await reader.commandSent() }
+            if isCommand { await reader.commandSent(chosen.text) }
             await waitForWorking(true, timeout: Timing.waitForWorking)
             for m in rest where pending.contains(m.id) {
                 do {

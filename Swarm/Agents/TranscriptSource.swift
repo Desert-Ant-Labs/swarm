@@ -13,6 +13,8 @@ protocol TranscriptSource: Sendable {
 
     /// Sent as a typed command rather than pasted as a message.
     func isCommand(_ text: String) -> Bool
+    /// Whether this slash command resets or starts a fresh conversation (such as `/clear` or `/new`).
+    func startsNewConversation(_ command: String) -> Bool
     /// The key for a new line in the input box, so messages can be typed instead of
     /// pasted. Nil pastes them, so newlines don't each submit.
     var newlineKey: String? { get }
@@ -24,6 +26,8 @@ protocol TranscriptSource: Sendable {
     func effortCommand(_ level: String) -> String?
     /// Models and effort levels to offer, by the names the commands take.
     var models: [(name: String, title: String)] { get }
+    /// Dynamic host-filtered models when availability depends on the machine; nil falls back to `models`.
+    func availableModels(on host: Host) async -> [(name: String, title: String)]?
     var effortLevels: [String] { get }
     /// For agents that cycle instead of taking a name: the key for the next effort
     /// level, and the key for the next model.
@@ -63,12 +67,18 @@ extension TranscriptSource {
         let name = text.dropFirst().prefix { !$0.isWhitespace }
         return !name.isEmpty && !name.contains("/")
     }
+    func startsNewConversation(_ command: String) -> Bool {
+        guard isCommand(command) else { return false }
+        let name = command.dropFirst().prefix { !$0.isWhitespace }.lowercased()
+        return name == "clear" || name == "new"
+    }
     var newlineKey: String? { nil }
     var interruptKey: String { "Escape" }
     var modeKey: String? { nil }
     func modelCommand(_ model: String) -> String? { nil }
     func effortCommand(_ level: String) -> String? { nil }
     var models: [(name: String, title: String)] { [] }
+    func availableModels(on host: Host) async -> [(name: String, title: String)]? { nil }
     var effortLevels: [String] { [] }
     var effortCycleKey: String? { nil }
     var nextModelKey: String? { nil }

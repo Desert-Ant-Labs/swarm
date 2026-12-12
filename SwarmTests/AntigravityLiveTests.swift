@@ -52,7 +52,7 @@ struct AntigravityLive {
         // Locating gives the same conversation and its transcript.
         let location = try #require(TranscriptLocation(locateOutput: try read("locate.out")))
         #expect(location.conversationID == run.conversation)
-        #expect(location.path.hasSuffix("/\(run.conversation)/.system_generated/logs/transcript_full.jsonl"))
+        #expect(location.path?.hasSuffix("/\(run.conversation)/.system_generated/logs/transcript_full.jsonl") == true)
 
         // The whole transcript, read as the app reads it.
         let data = try Data(contentsOf: dir.appendingPathComponent("transcript.jsonl"))

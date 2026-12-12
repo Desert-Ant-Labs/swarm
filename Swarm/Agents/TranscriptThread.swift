@@ -149,6 +149,18 @@ struct TranscriptThread: Sendable {
     }
 
     private mutating func append(_ kind: ChatItem.Kind, id: String) {
+        // Live-streaming transcripts (such as Desert Ant) update the active thinking/assistant
+        // item in place by repeating its id; replace within the recent tail to avoid duplicates.
+        switch kind {
+        case .assistant, .thinking:
+            let floor = max(items.count - 4, 0)
+            if let index = items[floor...].lastIndex(where: { $0.id == id }) {
+                replace(index, with: kind)
+                return
+            }
+        default:
+            break
+        }
         changedFrom = min(changedFrom ?? items.count, items.count)
         items.append(ChatItem(id: id, kind: kind, date: lineDate))
     }

@@ -118,9 +118,10 @@ enum AntigravityScreen {
                 || lowerStatus.contains("for shortcuts") || lowerStatus.contains("esc to cancel")
                 || lowerStatus.hasPrefix("press up to edit")
             if screen.prompt == nil || screen.prompt?.allowsTyping == true, let box = inputBox(lines) {
+                let closeRule = lines[(box + 1)...min(box + 8, lines.count - 1)].firstIndex(where: isRule) ?? (box + 1)
                 let end = isStatusBar ? statusIndex : (statusIndex + 1)
-                if box + 2 < end {
-                    let footerLines = lines[(box + 2)..<end]
+                if closeRule + 1 < end {
+                    let footerLines = lines[(closeRule + 1)..<end]
                         .map { $0.trimmingCharacters(in: .whitespaces) }
                         .filter { !$0.isEmpty && !isRule($0) && !$0.lowercased().hasPrefix("press up to edit") && !$0.hasPrefix("└ ") }
                     for line in footerLines {
@@ -170,11 +171,15 @@ enum AntigravityScreen {
         return line.hasPrefix("─") && t.count >= 10 && t.allSatisfy { $0 == "─" }
     }
 
-    /// The input box: a `>` line between two rules, near the bottom.
+    /// The input box: a `>` line between two rules, near the bottom. Supports multi-line drafts
+    /// and tall footers with multiple background tasks or active subagents below the box.
     private static func inputBox(_ lines: [String]) -> Int? {
-        let start = max(lines.count - 12, 0)
+        let start = max(lines.count - 26, 0)
         return lines.indices.dropFirst(start).last { i in
-            i > 0 && i + 1 < lines.count && isRule(lines[i - 1]) && isRule(lines[i + 1]) && lines[i].hasPrefix(">")
+            guard i > 0, lines[i].hasPrefix(">"), isRule(lines[i - 1]) else { return false }
+            let closeLimit = min(i + 8, lines.count - 1)
+            guard i + 1 <= closeLimit else { return false }
+            return lines[(i + 1)...closeLimit].contains(where: isRule)
         }
     }
 
@@ -205,8 +210,26 @@ enum AntigravityScreen {
     static func content(_ lines: [String]) -> [String] {
         if let box = inputBox(lines) {
             var above = Array(lines[..<(box - 1)])
-            // Queued messages and tips sit just above the box.
-            while let last = above.last, last.hasPrefix("▸ ") || last.hasPrefix("└ Tip") { above.removeLast() }
+            // Queued messages (including wrapped continuations) and tips sit just above the box.
+            while let last = above.last {
+                let trimmed = last.trimmingCharacters(in: .whitespaces)
+                if trimmed.isEmpty || trimmed.hasPrefix("▸ ") || trimmed.hasPrefix("└ Tip") {
+                    above.removeLast()
+                } else if trimmed.contains("(alt+m to send immediately)") {
+                    // Wrapped tail of a queued message: strip back through its opening `▸ ` line.
+                    var cut = above.count - 1
+                    while cut > 0, !above[cut].trimmingCharacters(in: .whitespaces).hasPrefix("▸ ") {
+                        cut -= 1
+                    }
+                    if above[cut].trimmingCharacters(in: .whitespaces).hasPrefix("▸ ") {
+                        above.removeSubrange(cut..<above.count)
+                    } else {
+                        break
+                    }
+                } else {
+                    break
+                }
+            }
             return above
         }
         if let hint = hintLine(lines), let rule = lines[..<hint].lastIndex(where: isRule), rule > 0 {
@@ -260,14 +283,17 @@ enum AntigravityScreen {
 
     /// The hint under an open menu: "↑/↓ Navigate · enter Confirm", or the model picker's "Keyboard: ↑/↓ Navigate…".
     private static func hintLine(_ lines: [String]) -> Int? {
-        let start = max(lines.count - 8, 0)
-        return lines.indices.dropFirst(start).last { lines[$0].contains("↑/↓ Navigate") }
+        let start = max(lines.count - 20, 0)
+        return lines.indices.dropFirst(start).last { line in
+            let s = lines[line]
+            return s.contains("↑/↓ Navigate") || s.contains("↑↓ Navigate")
+        }
     }
 
     /// An option's first line: "> 1. Yes", "  2. No" or, in a menu without numbers, "> Yes" and "  No".
     private static func option(_ line: String) -> (cursor: Bool, number: Int?, label: String)? {
-        guard line.hasPrefix("> ") || line.hasPrefix("  ") else { return nil }
-        let cursor = line.hasPrefix(">")
+        guard line.hasPrefix("> ") || line.hasPrefix("❯ ") || line.hasPrefix("  ") else { return nil }
+        let cursor = line.hasPrefix(">") || line.hasPrefix("❯")
         let body = line.dropFirst(2)
         guard let c = body.first, !c.isWhitespace else { return nil }
         if let m = body.firstMatch(of: #/^(\d{1,2})\.\s+(.+)$/#) {
@@ -287,8 +313,8 @@ enum AntigravityScreen {
     private static func modalPrompt(in lines: [String]) -> AgentPrompt? {
         // The slash command list shows the same hint, with Tab to complete: not a question.
         guard let hint = hintLine(lines), !lines[hint].contains("tab Complete") else { return nil }
-        let top = max(hint - 40, 0)
-        guard let cursor = lines[top..<hint].lastIndex(where: { $0.hasPrefix("> ") }),
+        let top = max(hint - 70, 0)
+        guard let cursor = lines[top..<hint].lastIndex(where: { $0.hasPrefix("> ") || $0.hasPrefix("❯ ") }),
               let first = option(lines[cursor]) else { return nil }
         let numbered = first.number != nil
         // Downward from the cursor's option, then upward, each option with its wrapped lines.
@@ -384,53 +410,87 @@ enum AntigravityScreen {
 
     /// An inline subagent permission banner above the input box:
     /// `│ self needs approval for Bash`, a rule, the tool call, and `│ ctrl+k approve · alt+j manage`.
+    /// Handles narrow panes where the heading, command, or shortcut hint wraps across multiple
+    /// bordered lines, and accepts any vertical bar glyph used by Ink/TUI borders.
     private static func subagentApproval(in lines: [String]) -> AgentPrompt? {
+        let barChars: Set<Character> = ["│", "┃", "▏", "▎", "▍", "▌", "║", "|"]
         func unborder(_ line: String) -> String? {
             let trimmed = line.trimmingCharacters(in: .whitespaces)
-            guard let first = trimmed.first, first == "│" || first == "┃" else { return nil }
-            return String(trimmed.dropFirst()).trimmingCharacters(in: .whitespaces)
+            guard let first = trimmed.first, barChars.contains(first) else { return nil }
+            var body = String(trimmed.dropFirst())
+            if let last = body.last, barChars.contains(last) { body = String(body.dropLast()) }
+            return body.trimmingCharacters(in: .whitespaces)
         }
 
-        let startSearch = max(lines.count - 40, 0)
-        // Find the bottom shortcut line of the latest bordered approval box.
-        guard let hintIdx = lines.indices.dropFirst(startSearch).last(where: { i in
+        // Find the shortcut hint line of the latest bordered approval box (searching all captured lines).
+        guard let hintIdx = lines.indices.last(where: { i in
             guard let body = unborder(lines[i]) else { return false }
             let lower = body.lowercased()
-            return lower.contains("ctrl+") && lower.contains("approve")
-        }), let hintText = unborder(lines[hintIdx]) else { return nil }
+            return lower.contains("ctrl+") && (lower.contains("approve") || lower.contains("alt+"))
+        }) else { return nil }
 
-        // Only match if nothing substantial (prose or a new turn) appeared after the banner.
-        for j in (hintIdx + 1)..<lines.count {
+        // Walk both downward and upward through the contiguous bordered block so wrapped hints
+        // (e.g. `│ ctrl+k approve · alt+j` / `│ manage`) and long wrapped commands stay intact.
+        var bottom = hintIdx
+        while bottom + 1 < lines.count, unborder(lines[bottom + 1]) != nil { bottom += 1 }
+        var top = hintIdx
+        while top > 0, unborder(lines[top - 1]) != nil { top -= 1 }
+
+        // Ignore only if a new user turn or substantial non-status prose followed the box.
+        for j in (bottom + 1)..<lines.count {
             let t = lines[j].trimmingCharacters(in: .whitespaces)
-            if t.isEmpty || isSpinner(t) || isRule(t) { continue }
+            if t.isEmpty || isSpinner(t) || isRule(t)
+                || t.hasPrefix("▸ ") || t.hasPrefix("└ ")
+                || t.contains("(alt+m to send immediately)")
+                || t.hasPrefix("╭") || t.hasPrefix("╰") || t.hasPrefix("┌") || t.hasPrefix("└") {
+                continue
+            }
             return nil
         }
 
-        // Walk upward through the contiguous bordered block.
-        var top = hintIdx
-        while top > startSearch, unborder(lines[top - 1]) != nil { top -= 1 }
-        let inner = (top..<hintIdx).compactMap { unborder(lines[$0]) }
-        guard let headingIdx = inner.firstIndex(where: { !$0.isEmpty }) else { return nil }
-        let heading = inner[headingIdx]
-        guard heading.localizedCaseInsensitiveContains("needs approval") else { return nil }
+        let innerAboveHint = (top..<hintIdx).compactMap { unborder(lines[$0]) }
+        let hintText = (hintIdx...bottom).compactMap { unborder(lines[$0]) }
+            .filter { !$0.isEmpty }
+            .joined(separator: " ")
 
-        // Parse shortcut options from "ctrl+k approve · alt+j manage".
+        guard let firstNonEmpty = innerAboveHint.firstIndex(where: { !$0.isEmpty }) else { return nil }
+        let isDivider: (String) -> Bool = { line in
+            !line.isEmpty && line.allSatisfy { $0 == "─" || $0 == "━" || $0 == "═" }
+        }
+        // The heading can wrap across multiple lines above the inner horizontal divider rule.
+        let dividerIdx = innerAboveHint[firstNonEmpty...].firstIndex(where: isDivider)
+        let headingRange = firstNonEmpty..<(dividerIdx ?? innerAboveHint.index(after: firstNonEmpty))
+        let heading = innerAboveHint[headingRange]
+            .filter { !$0.isEmpty }
+            .joined(separator: " ")
+        guard heading.localizedCaseInsensitiveContains("needs approval")
+            || heading.localizedCaseInsensitiveContains("approval")
+            || hintText.lowercased().contains("approve") else { return nil }
+
+        // Parse shortcut options from "ctrl+k approve · alt+j manage" (including wrapped labels).
         var options: [AgentPrompt.Option] = []
         for part in hintText.components(separatedBy: CharacterSet(charactersIn: "·•")) {
             let item = part.trimmingCharacters(in: .whitespaces)
-            guard let m = item.firstMatch(of: #/^(?i)(ctrl|alt)\+([a-z0-9])\s+(.+)$/#) else { continue }
-            let prefix = m.output.1.lowercased() == "ctrl" ? "C-" : "M-"
-            let key = prefix + m.output.2.lowercased()
-            let rawLabel = String(m.output.3).trimmingCharacters(in: .whitespaces)
-            let label = rawLabel.prefix(1).uppercased() + rawLabel.dropFirst()
-            options.append(AgentPrompt.Option(key: key, label: label))
+            if let m = item.firstMatch(of: #/^(?i)(ctrl|alt)\+([a-z0-9])\s+(.+)$/#) {
+                let prefix = m.output.1.lowercased() == "ctrl" ? "C-" : "M-"
+                let key = prefix + m.output.2.lowercased()
+                let rawLabel = String(m.output.3).trimmingCharacters(in: .whitespaces)
+                let label = rawLabel.prefix(1).uppercased() + rawLabel.dropFirst()
+                options.append(AgentPrompt.Option(key: key, label: label))
+            } else if let m = item.firstMatch(of: #/^(?i)(esc|enter)\s+(.+)$/#) {
+                let key = m.output.1.lowercased() == "esc" ? "Escape" : "Enter"
+                let rawLabel = String(m.output.2).trimmingCharacters(in: .whitespaces)
+                let label = rawLabel.prefix(1).uppercased() + rawLabel.dropFirst()
+                options.append(AgentPrompt.Option(key: key, label: label))
+            }
         }
         guard !options.isEmpty else { return nil }
 
         // Body lines between the heading/rule and the hint line.
-        let bodyLines = inner[(headingIdx + 1)...].filter { line in
-            !line.isEmpty && !line.allSatisfy { $0 == "─" || $0 == "━" }
-        }
+        let bodyStart = dividerIdx.map { innerAboveHint.index(after: $0) } ?? headingRange.upperBound
+        let bodyLines = bodyStart < innerAboveHint.endIndex
+            ? innerAboveHint[bodyStart...].filter { !$0.isEmpty && !isDivider($0) }
+            : []
         var context: [String] = []
         if !bodyLines.isEmpty {
             let tool = heading.firstMatch(of: #/(?i)needs approval for\s+(.+)$/#).map { String($0.output.1).trimmingCharacters(in: .whitespaces) }

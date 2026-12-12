@@ -558,4 +558,41 @@ warning: unrecognized --mode value "default" (valid: accept-edits, auto, plan)
         #expect(screen.activeAgents == ["Codebase Researcher"])
         #expect(screen.footer.isEmpty)
     }
+
+    @Test func narrowSubagentApprovalHandlesWrappedHintBlockBarAndTallFooter() throws {
+        let lines = Self.lines(#"""
+        ● Ran 2 commands (ctrl+o to expand)
+
+         ▏ self (Qwen4-35B-A3B Silver)
+         ▏ needs approval for Bash
+         ▏ ───────────────────────────────────
+         ▏
+         ▏ ● Bash(scp /tmp/eval.txt
+         ▏ user@linux-04:~/eval.txt)
+         ▏
+         ▏ ctrl+k approve · alt+j
+         ▏ manage
+        ▸ Wait until the evals finish before
+          updating the chart (alt+m to send immediately)
+        ────────────────────────────────────────
+        > Draft line one
+          draft line two
+        ────────────────────────────────────────
+          ● Agent(self: Datacenter CUDA Sweep)
+          ● Agent(self: Qwen4-35B-A3B Silver)
+          ● [07:32:22] run_bench.sh running
+          ● [07:35:10] perplexity.sh running
+        ────────────────────────────────────────
+         Press up to edit queued messages
+        esc to cancel   auto · Gemini 4 Neon · high
+        """#)
+        let screen = agent.read(screen: lines)
+        let prompt = try #require(screen.prompt)
+        #expect(prompt.question == "self (Qwen4-35B-A3B Silver) needs approval for Bash")
+        #expect(prompt.context == ["Bash", "scp /tmp/eval.txt user@linux-04:~/eval.txt"])
+        #expect(prompt.options.map(\.label) == ["Approve", "Manage"])
+        #expect(prompt.options.map(\.key) == ["C-k", "M-j"])
+        #expect(agent.state(status: nil, screen: screen) == .needsYou)
+        #expect(screen.activeAgents == ["Datacenter CUDA Sweep", "Qwen4-35B-A3B Silver"])
+    }
 }

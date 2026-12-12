@@ -110,6 +110,53 @@ struct PiTranscripts: TranscriptSource {
     }
 
     func makeParser() -> any TranscriptParser { PiTranscriptParser() }
+
+    /// Pi's built-in slash commands plus skills and prompt templates on the host.
+    func commands(project: String, on host: Host) async -> [SlashCommand] {
+        let script = #"""
+        d() { sed -n 's/^description:[[:space:]]*//p' "$1" 2>/dev/null | head -n 1 | sed 's/^["'\'']//; s/["'\'']$//' | cut -c1-140; }
+        for f in \#(shellQuoted(project))/.agents/skills/*/SKILL.md "$HOME"/.agents/skills/*/SKILL.md "$HOME"/.pi/agent/skills/*/SKILL.md; do
+          [ -f "$f" ] || continue
+          printf 'skill:%s\t%s\n' "$(basename "$(dirname "$f")")" "$(d "$f")"
+        done
+        for f in "$HOME"/.pi/agent/prompts/*.md; do
+          [ -f "$f" ] || continue
+          printf '%s\t%s\n' "$(basename "$f" .md)" "$(d "$f")"
+        done
+        true
+        """#
+        let read = RemoteCommand(.script(script), timeout: 10, retry: .idempotent, parse: SlashCommand.parse)
+        let raw = (try? await ConnectionPool.shared.run(read, on: host)) ?? []
+        var seen: Set<String> = []
+        let found = raw.filter { seen.insert($0.name).inserted }
+        return Self.builtIns.filter { !seen.contains($0.name) } + found
+    }
+
+    nonisolated static let builtIns: [SlashCommand] = [
+        ("changelog", "Show changelog entries"),
+        ("clone", "Duplicate the current session"),
+        ("compact", "Compact the session context"),
+        ("copy", "Copy last agent message to clipboard"),
+        ("export", "Export session to HTML or JSONL"),
+        ("fork", "Fork from a previous user message"),
+        ("hotkeys", "Show keyboard shortcuts"),
+        ("import", "Import a JSONL session"),
+        ("login", "Configure provider authentication"),
+        ("logout", "Remove provider authentication"),
+        ("model", "Select model"),
+        ("name", "Set session display name"),
+        ("new", "Start a new session"),
+        ("quit", "Quit Pi"),
+        ("reload", "Reload extensions, skills, prompts, and themes"),
+        ("resume", "Resume another session"),
+        ("scoped-models", "Configure models for Ctrl+P cycling"),
+        ("session", "Show session info and stats"),
+        ("settings", "Open settings menu"),
+        ("share", "Share session"),
+        ("thinking", "Set thinking level"),
+        ("tree", "Navigate session tree"),
+        ("trust", "Save project trust decision"),
+    ].map { SlashCommand(name: $0.0, detail: $0.1) }
 }
 
 /// Parses Pi's session file: `message` records with a role and content blocks.
@@ -148,6 +195,9 @@ final class PiTranscriptParser: TranscriptParser {
             for (i, block) in blocks.enumerated() {
                 let bid = "\(id)-\(i)"
                 switch block["type"] as? String {
+                case "thinking":
+                    guard let t = (block["thinking"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !t.isEmpty else { continue }
+                    c.thinking(t, id: bid)
                 case "text":
                     guard let t = (block["text"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !t.isEmpty else { continue }
                     c.assistant(t, id: bid)

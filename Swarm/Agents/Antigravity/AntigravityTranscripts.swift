@@ -40,7 +40,12 @@ struct AntigravityTranscripts: TranscriptSource {
         done
         id=""
         if [ -n "$pid" ]; then
-          id=$(\(Self.presenceIDScript))
+          fds=$(if [ -d "/proc/$pid/fd" ]; then for fd in /proc/"$pid"/fd/*; do readlink "$fd" 2>/dev/null; done; else lsof -a -p "$pid" -Fn 2>/dev/null | sed -n 's/^n//p'; fi)
+          id=$(printf '%s\\n' "$fds" | sed -n 's|.*/presence/\\([A-Za-z0-9-]*\\)\\.lock$|\\1|p' | head -n 1)
+          if [ -z "$id" ] && [ -n "$fds" ] && [ -d "$ag/presence" ]; then
+            echo "\(TranscriptLocation.emptySentinel)"
+            exit 0
+          fi
         fi
         if [ -z "$id" ] && [ ! -d "$ag/presence" ]; then
           cwd=\(shellQuoted(session.path))
@@ -48,7 +53,14 @@ struct AntigravityTranscripts: TranscriptSource {
         fi
         case $id in ''|*[!A-Za-z0-9-]*) exit 0 ;; esac
         f="\(Self.transcript("$id"))"
-        [ -f "$f" ] || exit 0
+        if [ ! -f "$f" ]; then
+          if [ -n "$pid" ]; then
+            echo "$id"
+            echo
+            echo "\(TranscriptLocation.emptySentinel)"
+          fi
+          exit 0
+        fi
         echo "$id"
         echo
         echo "$f"
@@ -271,31 +283,54 @@ struct AntigravityTranscripts: TranscriptSource {
     static let builtIns: [SlashCommand] = [
         ("add-dir", "Add a working directory"),
         ("agents", "Manage subagents"),
+        ("artifact", "Open the Artifact Review panel"),
+        ("boost", "Run deep multi-agent reasoning loops"),
+        ("branch", "Branch this conversation into a new one"),
+        ("browser", "Delegate web browsing and UI verification"),
         ("btw", "Ask a side question without breaking context"),
+        ("changelog", "Show Antigravity release notes"),
         ("clear", "Start a new conversation"),
+        ("codesearch", "Search code across the workspace"),
         ("compact", "Summarize the conversation to free up context"),
         ("config", "Open settings"),
         ("context", "Show what's using the context window"),
+        ("copy", "Copy the last agent response"),
         ("credits", "Show your AI credit balance"),
         ("diff", "Show the changes made"),
         ("effort", "Set the reasoning effort"),
         ("exit", "Quit Antigravity"),
+        ("feedback", "Open the feedback panel"),
         ("fork", "Copy this conversation into a new one"),
         ("goal", "Set a goal to work toward"),
+        ("grill-me", "Interview through design decisions before starting"),
         ("help", "List commands"),
         ("hooks", "Show active hooks"),
+        ("keybindings", "Open the keyboard shortcut editor"),
+        ("learn", "Save session corrections as rules or skills"),
         ("logout", "Sign out of your Google account"),
         ("mcp", "Manage MCP servers"),
         ("model", "Pick the model"),
+        ("new", "Start a new conversation"),
+        ("open", "Open a file in your default editor"),
         ("permissions", "Manage tool permissions"),
         ("plan", "Research and plan before changing anything"),
         ("plugin", "Manage plugins"),
+        ("quit", "Quit Antigravity"),
+        ("quota", "Show plan usage"),
+        ("remote-control", "Toggle remote control for this session"),
         ("rename", "Rename this conversation"),
         ("resume", "Resume an earlier conversation"),
         ("rewind", "Go back to an earlier point"),
+        ("schedule", "Set a timer or recurring schedule"),
+        ("settings", "Open settings"),
         ("skills", "List skills"),
+        ("statusline", "Customize the status bar"),
+        ("swarm", "Run a swarm of agents on a shared board"),
         ("tasks", "Show background tasks"),
+        ("teamwork", "Launch a collaborative multi-agent team"),
+        ("title", "Toggle or set terminal window title updates"),
         ("usage", "Show plan usage"),
+        ("voice", "Talk or dictate a prompt by voice"),
     ].map { SlashCommand(name: $0.0, detail: $0.1) }
 }
 
@@ -589,7 +624,18 @@ final class AntigravityTranscriptParser: TranscriptParser {
     /// Links to files in the reply, `[calc.py](file:///…/calc.py#L1-L2)`, as the file's path, which the
     /// chat opens in Files.
     static func plainLinks(_ text: String) -> String {
-        text.replacingOccurrences(of: #"\[([^\]]+)\]\(file://(/[^)#\s]+)(#[^)]*)?\)"#, with: "`$2`", options: .regularExpression)
+        let regex = NSRegularExpression.fixed(#"\[([^\]]+)\]\(file://(/[^)#\n]+)(#[^)]*)?\)"#)
+        let ns = text as NSString
+        var out = ""
+        var cursor = 0
+        for m in regex.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
+            out += ns.substring(with: NSRange(location: cursor, length: m.range.location - cursor))
+            let raw = ns.substring(with: m.range(at: 2)).trimmingCharacters(in: .whitespaces)
+            let decoded = raw.contains("%") ? (raw.removingPercentEncoding ?? raw) : raw
+            out += "`\(decoded)`"
+            cursor = m.range.location + m.range.length
+        }
+        return out + ns.substring(from: cursor)
     }
 
     /// A step's output without the "Created At / Completed At / Duration" lines it starts with.
