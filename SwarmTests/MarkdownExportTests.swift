@@ -98,4 +98,11 @@ struct MarkdownExportTests {
         // Output widens past the 400pt nominal width to fit the wide table cleanly.
         #expect(pixelWidth > 400 * scale)
     }
+
+    @Test func previewShareFilenamePreservesOrAddsExtension() {
+        #expect(MarkdownPreviewImage.shareFilename(title: "chart.png") == "chart.png")
+        #expect(MarkdownPreviewImage.shareFilename(title: "photo.webp") == "photo.webp")
+        #expect(MarkdownPreviewImage.shareFilename(title: "diagram") == "diagram.png")
+        #expect(MarkdownPreviewImage.shareFilename(title: "   ") == "image.png")
+    }
 }

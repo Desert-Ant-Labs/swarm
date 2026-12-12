@@ -43,6 +43,8 @@ struct TextPane: View {
     @GestureState private var selectionDragActive = false
     /// Brief pill shown after copying a block, section, or document as an image.
     @State private var copiedLabel: String?
+    /// Image tapped in the rendered Markdown, shown in a zoomable preview with Share.
+    @State private var previewImage: MarkdownPreviewImage?
     /// Wrap long lines, remembered per file extension.
     @State private var wrapLines = false
     /// Large type for notes on a call or a shared screen, per window.
@@ -92,6 +94,7 @@ struct TextPane: View {
         .animation(Motion.quick, value: doc.isDirty)
         .task(id: doc.id) {
             selection.clear()
+            previewImage = nil
             wrapLines = UserDefaults.standard.object(forKey: wrapKey) as? Bool ?? wrapsByDefault
             if doc.text.isEmpty { await doc.load() }
             preview = doc.text
@@ -406,7 +409,7 @@ struct TextPane: View {
                 .onChange(of: selectionDragActive) { wasActive, active in
                     if wasActive && !active { drag.reset() }
                 }
-                .markdownImageProvider(RemoteImageProvider(host: doc.host))
+                .markdownImageProvider(RemoteImageProvider(host: doc.host, onOpen: selecting ? nil : { previewImage = $0 }))
                 .markdownTheme(presenting ? .presenter : .swarm)
                 .environment(\.markdownSource, preview)
                 .markdownCodeSyntaxHighlighter(.swarm)
@@ -458,6 +461,24 @@ struct TextPane: View {
             }
             return url.isSafeToOpenExternally ? .systemAction : .discarded
         })
+        #if os(iOS)
+        .fullScreenCover(item: $previewImage) { item in
+            MarkdownImagePreview(
+                initial: item,
+                allPaths: MarkdownExport.imagePaths(in: preview, baseURL: base),
+                host: doc.host
+            ) { previewImage = nil }
+        }
+        #else
+        .sheet(item: $previewImage) { item in
+            MarkdownImagePreview(
+                initial: item,
+                allPaths: MarkdownExport.imagePaths(in: preview, baseURL: base),
+                host: doc.host
+            ) { previewImage = nil }
+            .frame(minWidth: 760, idealWidth: 960, minHeight: 540, idealHeight: 720)
+        }
+        #endif
     }
 
     private func blockMenuItems(
