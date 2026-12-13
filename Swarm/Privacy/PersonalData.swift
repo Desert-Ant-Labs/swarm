@@ -118,7 +118,10 @@ struct PersonalDataButton: View {
 
     var body: some View {
         let tint = PersonalData.isSensitive(found) ? PersonalData.danger : PersonalData.caution
-        Button(action: toggle) {
+        Button {
+            Haptics.selection()
+            toggle()
+        } label: {
             Image(systemName: redacted ? "checkmark.shield.fill" : "exclamationmark.shield")
                 .font(.system(size: size * 0.45, weight: .medium))
                 .foregroundStyle(redacted ? Theme.onBackdrop : tint)

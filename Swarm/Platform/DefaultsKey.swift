@@ -37,6 +37,8 @@ enum DefaultsKey {
     static let sessionsCollapsedGroups = "sessions.collapsedGroups"
     /// Whether this device follows the session opened on another.
     static let followOpenSession = "pref.followOpenSession"
+    /// Whether sideways swiping navigates between sessions on iPhone and iPad (off by default).
+    static let swipeBetweenSessions = "pref.swipeBetweenSessions"
 
     static let newSessionAgent = "newSession.agent"
     static func newSessionRecentFolders(host: String) -> String { "newSession.recentFolders.\(host)" }

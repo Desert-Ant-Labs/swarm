@@ -390,7 +390,13 @@ final class Conversation: ScreenShowing {
 
     func send(_ text: String) async throws { try await input.send(text) }
     func enterCode(_ code: String) async { await input.enterCode(code) }
-    func interrupt() async { await input.interrupt() }
+    /// When the user last interrupted the agent, so stopping manually doesn't trigger a finished haptic.
+    @ObservationIgnored private(set) var lastInterruptedAt: Date?
+
+    func interrupt() async {
+        lastInterruptedAt = .now
+        await input.interrupt()
+    }
     func sendQueuedNow(_ message: PendingMessage? = nil) async { await input.sendQueuedNow(message) }
     func deleteQueued(_ message: PendingMessage? = nil) async { await input.deleteQueued(message) }
     func choose(_ option: AgentPrompt.Option) async { await input.choose(option) }

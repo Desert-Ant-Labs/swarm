@@ -30,6 +30,9 @@ struct GeneralRows: View {
         #endif
         PersonalDataToggle()
         FollowOpenSessionToggle()
+        #if os(iOS)
+        SwipeBetweenSessionsToggle()
+        #endif
         LabeledContent("Version", value: Self.version)
     }
 
@@ -51,6 +54,17 @@ private struct FollowOpenSessionToggle: View {
             .help("Open the session you opened last on another device when you come back to this one.")
     }
 }
+
+#if os(iOS)
+/// Sideways flick across a session to step to the next or previous one. Off by default.
+private struct SwipeBetweenSessionsToggle: View {
+    @AppStorage(DefaultsKey.swipeBetweenSessions) private var on = false
+
+    var body: some View {
+        Toggle("Swipe Between Sessions", isOn: $on)
+    }
+}
+#endif
 
 /// Scans drafts for personal data on the device, with a shield beside the mic when it finds any.
 private struct PersonalDataToggle: View {
