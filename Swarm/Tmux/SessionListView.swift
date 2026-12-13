@@ -27,7 +27,9 @@ struct SessionListView: View {
                     .environment(\.sidebarVisible, animateRows)
                 hiddenToggle(sidebar.hiddenCount)
             }
-            .overlay(alignment: .bottom) { attentionPill(waiting, proxy: proxy) }
+            .overlay(alignment: .bottom) {
+                bottomOverlay(waiting: waiting, showsNewSession: !sidebar.order.isEmpty || !model.shells.isEmpty, proxy: proxy)
+            }
             .animation(animateRows ? .smooth(duration: 0.28) : nil, value: sidebar.animationKey)
             .animation(Motion.quick, value: waiting.isEmpty)
         #if DEBUG && targetEnvironment(simulator)
@@ -40,6 +42,9 @@ struct SessionListView: View {
         }
         .modifier(ListStyleForWidth(compact: compact))
         .contentMargins(.horizontal, 0, for: .scrollContent)
+        #if os(iOS)
+        .contentMargins(.bottom, 80, for: .scrollContent)
+        #endif
         .focusable(false)
         .focusEffectDisabled()
         .scrollContentBackground(.hidden)
@@ -85,6 +90,9 @@ struct SessionListView: View {
                 } else {
                     EmptyState("No sessions", symbol: "terminal") {
                         EmptyStateButton(title: "New Session", symbol: "plus") { window.showNewSession = true }
+                            #if os(iOS)
+                            .keyboardShortcut("n", modifiers: .command)
+                            #endif
                     }
                 }
             }
@@ -111,7 +119,25 @@ struct SessionListView: View {
         }
     }
 
-    @ViewBuilder private func attentionPill(_ waiting: [String], proxy: ScrollViewProxy) -> some View {
+    @ViewBuilder private func bottomOverlay(waiting: [String], showsNewSession: Bool, proxy: ScrollViewProxy) -> some View {
+        #if os(iOS)
+        HStack(alignment: .center, spacing: Space.m) {
+            if let first = waiting.first {
+                AttentionPill(count: waiting.count) {
+                    Haptics.tap()
+                    withAnimation(Motion.gentle) { proxy.scrollTo(first, anchor: .top) }
+                }
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+            Spacer(minLength: 0)
+            if showsNewSession {
+                newSessionButton
+                    .transition(.scale(scale: 0.85).combined(with: .opacity))
+            }
+        }
+        .padding(.horizontal, Space.l)
+        .padding(.bottom, Space.l)
+        #else
         if let first = waiting.first {
             AttentionPill(count: waiting.count) {
                 Haptics.tap()
@@ -120,7 +146,34 @@ struct SessionListView: View {
             .padding(.bottom, Space.m)
             .transition(.move(edge: .bottom).combined(with: .opacity))
         }
+        #endif
     }
+
+    #if os(iOS)
+    @ViewBuilder private var newSessionButton: some View {
+        let glass = Glass.clear.tint(Theme.accent.opacity(0.72))
+        let button = Button {
+            Haptics.tap()
+            window.showNewSession = true
+        } label: {
+            Image(systemName: "plus")
+                .font(.system(size: 21, weight: .semibold))
+                .foregroundStyle(Theme.onAccent)
+                .frame(width: 44, height: 44)
+        }
+        .buttonBorderShape(.circle)
+        .keyboardShortcut("n", modifiers: .command)
+        .accessibilityLabel("New Session")
+
+        if #available(iOS 26.1, *) {
+            button.buttonStyle(.glass(glass))
+        } else {
+            button
+                .buttonStyle(.plain)
+                .glassEffect(glass.interactive(), in: .circle)
+        }
+    }
+    #endif
 
     @ViewBuilder private func hiddenToggle(_ hiddenCount: Int) -> some View {
         if hiddenCount > 0 {
