@@ -4,9 +4,10 @@ import SwiftUI
 /// a Mac list draws a gray card behind default ones.
 struct FileBrowser: View {
     let host: Host
-    let sessionID: String
+    let sessionID: String?
     let path: String
     let startPath: String
+    var isRoot: Bool? = nil
     var onOpenFolder: (String) -> Void
     /// Goes to the enclosing folder: back a page when that's where you came from.
     var onUp: (String) -> Void
@@ -171,13 +172,13 @@ struct FileBrowser: View {
         .modifier(FilterField(on: $filtering, query: $query))
         #endif
         #if os(iOS)
-        .paneBar(title: selecting ? selectionTitle : title, isRoot: path == startPath, onClose: onClose) { EmptyView() }
+        .paneBar(title: selecting ? selectionTitle : title, isRoot: isRootPage, onClose: onClose) { EmptyView() }
         .safeAreaInset(edge: .top, spacing: 0) { pathBar }
         .toolbar { if selecting { selectionBar } }
         .onChange(of: path) { endSelecting() }
         #else
         // On the Mac the folder takes the panel's part of the window toolbar, as a file does.
-        .paneBar(title: title, subtitle: PathText.homeAbbreviated(path), isRoot: path == startPath, onClose: onClose) {
+        .paneBar(title: title, subtitle: PathText.homeAbbreviated(path), isRoot: isRootPage, onClose: onClose) {
             if let git, !git.branch.isEmpty {
                 GitBranchLabel(status: git)
                     .contentShape(Rectangle())
@@ -354,7 +355,7 @@ struct FileBrowser: View {
     private var pathBar: some View {
         HStack(spacing: Space.m) {
             #if os(macOS)
-            if hasClose, path == startPath {
+            if hasClose, isRootPage {
                 Button(action: onClose) { Image(systemName: "xmark") }
                     .help("Close")
                     .accessibilityLabel("Close")
@@ -395,6 +396,8 @@ struct FileBrowser: View {
             .accessibilityHidden(true)
         }
     }
+
+    private var isRootPage: Bool { isRoot ?? (path == startPath) }
 
     private var title: String {
         let name = (path as NSString).lastPathComponent
@@ -591,7 +594,9 @@ struct FileBrowser: View {
                 .keyboardShortcut("r", modifiers: .command)
             Toggle("Hidden Files", systemImage: "eye", isOn: $showHidden)
             Divider()
-            Button("Session Folder", systemImage: "terminal") { onGo(startPath) }
+            if sessionID != nil {
+                Button("Session Folder", systemImage: "terminal") { onGo(startPath) }
+            }
             Button("Home", systemImage: "house") { onGo(homePath) }
             Button("Copy Path", systemImage: "doc.on.doc") { Pasteboard.string = path }
             #if os(macOS)

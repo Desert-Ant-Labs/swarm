@@ -73,6 +73,7 @@ struct TextPane: View {
                 .documentBackground()
                 .onGeometryChange(for: Bool.self) { $0.size.width < 560 } action: { narrow = $0 }
                 .paneBar(title: doc.name, subtitle: subtitle, isRoot: isRoot, hasOwnMenu: true, onClose: onClose) { paneActions }
+                .environment(\.parentFolderShortcutEnabled, mode == .preview)
                 .background {
                     Button("") { toggleEdit() }
                         .keyboardShortcut("e", modifiers: .command)

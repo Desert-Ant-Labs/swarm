@@ -27,7 +27,48 @@ final class FilePanels {
     func go(to folder: String, for id: String) {
         withAnimation(Motion.gentle) {
             docStacks[id] = nil
-            folderStacks[id] = folder == browserRoots[id] ? nil : [folder]
+            if browserRoots[id] == nil {
+                browserRoots[id] = folder
+                folderStacks[id] = nil
+            } else {
+                folderStacks[id] = folder == browserRoots[id] ? nil : [folder]
+            }
+        }
+    }
+
+    /// The enclosing folder of a file path on the host.
+    nonisolated static func parentFolder(of path: String) -> String {
+        let clean = (path as NSString).standardizingPath
+        let dir = (clean as NSString).deletingLastPathComponent
+        return dir.isEmpty ? "/" : dir
+    }
+
+    /// True when popping the current file already lands on `path`'s enclosing folder.
+    func backLeadsToParent(of path: String, for id: String) -> Bool {
+        guard let docs = docStacks[id], docs.count == 1,
+              let start = browserRoots[id] else { return false }
+        let currentFolder = folderStacks[id]?.last ?? start
+        return currentFolder == Self.parentFolder(of: path)
+    }
+
+    /// Navigates `id`'s files panel to the enclosing folder of `path`, keeping the browsing
+    /// trail intact when that folder is already at the top of the folder stack.
+    func openParentFolder(of path: String, for id: String) {
+        let parent = Self.parentFolder(of: path)
+        withAnimation(Motion.gentle) {
+            docStacks[id] = nil
+            guard let start = browserRoots[id] else {
+                browserRoots[id] = parent
+                folderStacks[id] = nil
+                return
+            }
+            if start == parent {
+                folderStacks[id] = nil
+            } else if folderStacks[id]?.last == parent {
+                // Keep existing folderStacks so Back still walks up the browsing trail.
+            } else {
+                folderStacks[id] = [parent]
+            }
         }
     }
 

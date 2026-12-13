@@ -119,7 +119,7 @@ struct FileInspector: View {
     }
 
     private func browser(_ path: String, start: String, host: Host, isRoot: Bool) -> some View {
-        FileBrowser(host: host, sessionID: id, path: path, startPath: start,
+        FileBrowser(host: host, sessionID: id, path: path, startPath: start, isRoot: isRoot,
                     onOpenFolder: { p in withAnimation(Motion.gentle) { model.files.folderStacks[id, default: []].append(p) } },
                     onUp: { parent in withAnimation(Motion.gentle) { up(to: parent, start: start) } },
                     onOpen: { model.files.open(file: $0, for: id, host: host) },
@@ -138,6 +138,11 @@ struct FileInspector: View {
             .environment(\.panelBack, !isRoot || model.files.browserRoots[id] != nil ? back : nil)
             #endif
             .environment(\.replacePanelFile, { path in swap(to: path) })
+            .environment(\.openParentFolder, ParentFolderAction(
+                path: FilePanels.parentFolder(of: doc.path),
+                isBack: model.files.backLeadsToParent(of: doc.path, for: id),
+                open: { model.files.openParentFolder(of: doc.path, for: id) }
+            ))
             .environment(\.fileWindowActions, windowActions(doc))
     }
 
