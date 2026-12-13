@@ -91,13 +91,16 @@ struct FileBrowser: View {
                 }
                 #else
                 if !selecting {
-                    if pickable(entry) {
-                        Button("Select", systemImage: "checkmark.circle") { startSelecting(entry) }
-                        DownloadButton(host: host, path: entry.path)
-                        if entry.isMedia { SaveToPhotosButton(host: host, path: entry.path) }
-                        Divider()
+                    Group {
+                        if pickable(entry) {
+                            Button("Select", systemImage: "checkmark.circle") { startSelecting(entry) }
+                            DownloadButton(host: host, path: entry.path)
+                            if entry.isMedia { SaveToPhotosButton(host: host, path: entry.path) }
+                            Divider()
+                        }
+                        entryMenu(entry)
                     }
-                    entryMenu(entry)
+                    .tint(.primary)
                 }
                 #endif
             }

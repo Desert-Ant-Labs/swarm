@@ -111,6 +111,7 @@ struct RemoteImage: View {
                     .overlay { Loading(size: .small) }
             }
         }
+        .tint(Theme.accent)
         .menu {
             guard let image else { return [] }
             var actions = [MenuAction("Copy Image", symbol: "doc.on.doc") { Pasteboard.setImage(image) }]
@@ -168,6 +169,7 @@ private struct WebMarkdownImage: View {
                     .overlay { Loading(size: .small) }
             }
         }
+        .tint(Theme.accent)
         .menu {
             guard let image else { return [] }
             var actions = [MenuAction("Copy Image", symbol: "doc.on.doc") { Pasteboard.setImage(image) }]

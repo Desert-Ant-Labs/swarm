@@ -144,6 +144,7 @@ struct PersonalDataButton: View {
             }
             Button(redacted ? "Put Back" : "Replace with Placeholders",
                    systemImage: redacted ? "arrow.uturn.backward" : "checkmark.shield", action: toggle)
+                .tint(.primary)
         }
         .transition(.scale(scale: 0.8).combined(with: .opacity))
     }

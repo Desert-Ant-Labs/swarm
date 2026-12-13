@@ -80,8 +80,9 @@ struct ConversationComposerBar: View {
 extension ConversationComposerBar {
     static var windowHomeIndicator: CGFloat {
         #if os(iOS)
-        let windows = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }
-        return windows.first?.safeAreaInsets.bottom ?? 0
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        let active = scenes.first { $0.activationState == .foregroundActive } ?? scenes.first
+        return active?.keyWindow?.safeAreaInsets.bottom ?? 0
         #else
         return 0
         #endif
@@ -89,13 +90,10 @@ extension ConversationComposerBar {
 }
 
 extension View {
-    /// The composer's bar: a safe-area bar on iOS so the conversation softens under it,
-    /// a plain inset with its own fade on the Mac, whose bar draws a hairline across the window.
-    @ViewBuilder func composerBar(@ViewBuilder _ bar: () -> some View) -> some View {
-        #if os(macOS)
+    /// The composer's bar: `safeAreaInset` on both platforms so it docks synchronously to the bottom
+    /// safe area and keyboard on frame 0 (iOS 26/27's `safeAreaBar` lingers at stale positions on
+    /// iPad with a hardware keyboard when opening or foregrounding a session).
+    func composerBar(@ViewBuilder _ bar: () -> some View) -> some View {
         safeAreaInset(edge: .bottom, spacing: 0, content: bar)
-        #else
-        safeAreaBar(edge: .bottom, spacing: 0, content: bar)
-        #endif
     }
 }

@@ -86,16 +86,18 @@ private struct MenuActionList: View {
         ForEach(items) { item in
             if item.children.isEmpty {
                 if item.destructive {
-                    // Explicit destructive tint so the app-level accent tint doesn't recolor the symbol.
+                    // Explicit tint so ancestor tints (app accent or selectableTextTint) never recolor menu symbols.
                     Button(item.title, systemImage: item.symbol, role: .destructive, action: item.action)
                         .tint(Theme.destructive)
                 } else {
                     Button(item.title, systemImage: item.symbol, action: item.action)
+                        .tint(.primary)
                 }
             } else {
                 Menu(item.title, systemImage: item.symbol) {
                     MenuActionList(items: item.children)
                 }
+                .tint(.primary)
             }
         }
     }

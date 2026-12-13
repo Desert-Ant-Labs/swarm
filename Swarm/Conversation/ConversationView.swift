@@ -15,6 +15,7 @@ struct ConversationView: View {
 
     /// Where the composer goes on a folded Duo, and whether the keyboard is up.
     @State private var layout = LayoutState()
+    @State private var hasMeasuredLayout = false
     @State private var scroll = ThreadScroll()
     @State private var find = ThreadFind()
     @State private var selection = ThreadSelection()
@@ -45,7 +46,6 @@ struct ConversationView: View {
                         .transition(.opacity.combined(with: .move(edge: .bottom)))
                 } else {
                     ConversationComposerBar(conversation: conversation, crease: layout.crease, keyboardUp: layout.keyboardUp)
-                        .transition(.opacity)
                 }
             }
             .onChange(of: conversation.working, initial: true) { _, isWorking in
@@ -67,7 +67,15 @@ struct ConversationView: View {
                 return LayoutState(crease: CreaseFit(area),
                                    keyboardUp: area.safeBottom > ConversationComposerBar.windowHomeIndicator + Space.l)
             } action: { new in
-                withAnimation(Motion.gentle) { layout = new }
+                // Apply the first layout synchronously (and let UIKit drive keyboard transitions)
+                // so the composer never drifts down from a stale position on open or foreground.
+                let creaseChanged = hasMeasuredLayout && layout.crease != new.crease
+                hasMeasuredLayout = true
+                if creaseChanged {
+                    withAnimation(Motion.gentle) { layout = new }
+                } else {
+                    layout = new
+                }
             }
             #endif
             .onAppear {

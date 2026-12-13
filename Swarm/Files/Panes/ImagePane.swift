@@ -15,6 +15,7 @@ struct ImagePane: View {
                         Button("Copy Image", systemImage: "doc.on.doc") {
                             Pasteboard.setImage(data, ext: (doc.name as NSString).pathExtension.lowercased())
                         }
+                        .tint(.primary)
                         #if os(macOS)
                         Button("Open in Preview", systemImage: "arrow.up.forward.app") {
                             ImageFiles.openInPreview(data, name: doc.name)

@@ -75,6 +75,7 @@ struct PinsPanel: View {
                 row(pin)
                     .contextMenu {
                         Button("Copy", systemImage: "doc.on.doc") { Pasteboard.string = pin.body }
+                            .tint(.primary)
                         Button("Unpin", systemImage: "pin.slash", role: .destructive) { model.pins.unpin(pin) }
                             .tint(Theme.destructive)
                     }

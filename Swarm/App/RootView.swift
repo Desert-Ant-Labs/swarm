@@ -94,10 +94,21 @@ struct RootView: View {
             case .active:
                 window.backInForeground()
                 model.becameActive()
-            case .background: model.resignedActive()
+            case .background:
+                #if os(iOS)
+                // Resign composer focus before backgrounding so iPadOS with a hardware keyboard
+                // doesn't restore a stale keyboard/shortcut-bar frame on foreground.
+                Keyboard.dismissComposer()
+                #endif
+                model.resignedActive()
             default: break
             }
         }
+        #if os(iOS)
+        .onChange(of: window.selectedID) { old, new in
+            if old != nil, old != new { Keyboard.dismissComposer() }
+        }
+        #endif
     }
 
     /// This window's session when its side panel has something to show.
