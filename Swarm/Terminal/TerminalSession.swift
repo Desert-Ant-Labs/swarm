@@ -215,6 +215,7 @@ final class TerminalSession: NSObject {
                     defer { pump.cancel() }
                     await MainActor.run { self?.sendCurrentSize() }
                     for try await chunk in inbound {
+                        if Task.isCancelled { break }
                         let buffer: ByteBuffer
                         switch chunk {
                         case .stdout(let b): buffer = b
@@ -222,7 +223,12 @@ final class TerminalSession: NSObject {
                         }
                         let bytes = Array(buffer.readableBytesView)
                         let out = bytes
-                        await MainActor.run { self?.view.feed(byteArray: out[...]) }
+                        let active = await MainActor.run { () -> Bool in
+                            guard let self, self.generation == gen else { return false }
+                            self.view.feed(byteArray: out[...])
+                            return true
+                        }
+                        if !active { break }
                     }
                 }
                 // A closed connection ends the PTY's output like a detach does, with no exit status.
@@ -432,7 +438,7 @@ final class TerminalRegistry {
                     host: Host, fontSize: CGFloat) -> (TerminalSession, String) {
         let id = TmuxSession.id(host: host.name, socket: nil, name: name)
         if let t = terminals[id], t.state != .ended(nil) { return (t, id) }
-        terminals[id] = nil
+        terminals.removeValue(forKey: id)?.stop()
         let cmd = TmuxCommand.newSession(name: name, directory: directory, run: run, createFolder: createFolder)
         let attach = TmuxCommand.attach(name: name)
         return (open(id: id, host: host, name: name, command: cmd, reconnectCommand: attach, fontSize: fontSize), id)
@@ -453,6 +459,7 @@ final class TerminalRegistry {
     /// Closes the least recently used tmux terminals past `maxOpen`; they reattach when shown again.
     /// Shells stay, since closing one ends it.
     private func open(id: String, host: Host, name: String, command: String, reconnectCommand: String? = nil, isShell: Bool = false, fontSize: CGFloat) -> TerminalSession {
+        terminals.removeValue(forKey: id)?.stop()
         let t = TerminalSession(id: id, host: host, sessionName: name, command: command, reconnectCommand: reconnectCommand, isShell: isShell, fontSize: fontSize)
         t.setKeyBarVisible(showKeyBar)
         terminals[id] = t

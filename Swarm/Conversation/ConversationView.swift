@@ -18,6 +18,7 @@ struct ConversationView: View {
     @State private var scroll = ThreadScroll()
     @State private var find = ThreadFind()
     @State private var selection = ThreadSelection()
+    @State private var completionHaptic = CompletionHaptic()
     /// This view, to the conversation it follows.
     @State private var watcher = UUID()
     @State private var media: ThreadMediaSource
@@ -47,7 +48,19 @@ struct ConversationView: View {
                         .transition(.opacity)
                 }
             }
-            .sensoryFeedback(.impact(weight: .light), trigger: conversation.prompt != nil)
+            .onChange(of: conversation.working, initial: true) { _, isWorking in
+                if let interrupted = conversation.lastInterruptedAt, Date.now.timeIntervalSince(interrupted) < 3 {
+                    completionHaptic.suppress(for: 3)
+                }
+                if completionHaptic.update(working: isWorking, hasPrompt: conversation.prompt != nil, isActive: model.isActive) {
+                    Haptics.success()
+                }
+            }
+            .onChange(of: conversation.prompt != nil) { wasShown, isShown in
+                if !wasShown && isShown && model.isActive {
+                    Haptics.attention()
+                }
+            }
             #if os(iOS)
             .onGeometryChange(for: LayoutState.self) { proxy in
                 let area = CreaseFit.area(proxy)
@@ -82,6 +95,7 @@ struct ConversationView: View {
             .onChange(of: window.findInConversation) { withAnimation(Motion.quick) { find.shown = true } }
             .onChange(of: window.selectInConversation) {
                 Keyboard.dismiss()
+                Haptics.soft()
                 withAnimation(Motion.quick) { selection.begin() }
             }
             // Paths in messages open in the session's file panel after the click, since resizing the window

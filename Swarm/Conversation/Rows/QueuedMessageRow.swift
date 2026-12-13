@@ -87,6 +87,8 @@ struct QueuedMessageRow: View {
 private struct SwipeToDelete: ViewModifier {
     let action: () -> Void
     @State private var offset: CGFloat = 0
+    @State private var horizontal: Bool?
+    @GestureState private var dragging = false
     private static let threshold: CGFloat = 90
 
     func body(content: Content) -> some View {
@@ -102,21 +104,42 @@ private struct SwipeToDelete: ViewModifier {
                     .opacity(offset < -12 ? 1 : 0)
             }
             .simultaneousGesture(
-                DragGesture(minimumDistance: 24)
+                DragGesture(minimumDistance: 20)
+                    .updating($dragging) { _, state, _ in state = true }
                     .onChanged { g in
-                        guard abs(g.translation.width) > abs(g.translation.height) * 1.5 else { return }
+                        if horizontal == nil {
+                            horizontal = abs(g.translation.width) > abs(g.translation.height) * 1.5
+                        }
+                        guard horizontal == true else { return }
                         offset = min(0, g.translation.width)
                     }
                     .onEnded { g in
+                        let wasHorizontal = horizontal == true
+                        horizontal = nil
+                        guard wasHorizontal else {
+                            if offset != 0 { withAnimation(Motion.gentle) { offset = 0 } }
+                            return
+                        }
                         if offset < -Self.threshold {
                             Haptics.stop()
-                            withAnimation(Motion.quick) { offset = -600 }
+                            withAnimation(Motion.quick) { offset = -1200 }
                             action()
+                            // Recover cleanly if deletion fails and the row stays in the list.
+                            Task { @MainActor in
+                                try? await Task.sleep(for: .seconds(1))
+                                if offset <= -1000 { withAnimation(Motion.gentle) { offset = 0 } }
+                            }
                         } else {
                             withAnimation(Motion.gentle) { offset = 0 }
                         }
                     }
             )
+            .onChange(of: dragging) { was, active in
+                if was && !active && (horizontal != nil || (offset < 0 && offset > -1000)) {
+                    horizontal = nil
+                    withAnimation(Motion.gentle) { offset = 0 }
+                }
+            }
     }
 }
 

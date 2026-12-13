@@ -13,7 +13,6 @@ final class ComposerModel {
     let personalData = PersonalDataChecker()
     let voice = VoiceInput()
     var sendError: String?
-    private(set) var hapticTrigger = 0
     /// Bumped when a send is held back for what the check found.
     private(set) var nudge = 0
     /// The slash commands that match what's typed, found once per change of the draft or the
@@ -170,7 +169,7 @@ final class ComposerModel {
     // MARK: - Sending
 
     func interrupt() {
-        hapticTrigger += 1
+        Haptics.stop()
         Task { await conversation.interrupt() }
     }
 
@@ -186,7 +185,9 @@ final class ComposerModel {
             Task {
                 switch await personalData.check(draft, current: { [weak self] in self?.draft ?? "" }) {
                 case .send: sendNow()
-                case .hold: nudge += 1
+                case .hold:
+                    nudge += 1
+                    Haptics.warning()
                 case nil: break
                 }
             }
@@ -200,7 +201,7 @@ final class ComposerModel {
         let typed = isEmpty && attachments.uploadedPaths.isEmpty ? (suggestion ?? draft) : draft
         let sent = attachments.takeUploaded()
         let text = ComposerDraft.message(typed, paths: sent.compactMap(\.path))
-        hapticTrigger += 1
+        Haptics.confirm()
         heldSuggestion = nil
         personalData.reset()
         draft = ""

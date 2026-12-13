@@ -69,8 +69,10 @@ struct SessionListView: View {
                 SidebarClock.shared.release()
             }
         }
-        .sensoryFeedback(.impact(weight: .light), trigger: Set(waiting)) { old, new in
-            !new.subtracting(old).isEmpty
+        .onChange(of: Set(waiting)) { old, new in
+            if !new.subtracting(old).isEmpty && model.isActive {
+                Haptics.attention()
+            }
         }
         .marksSessionsRead()
         .floatingChrome()
@@ -112,6 +114,7 @@ struct SessionListView: View {
     @ViewBuilder private func attentionPill(_ waiting: [String], proxy: ScrollViewProxy) -> some View {
         if let first = waiting.first {
             AttentionPill(count: waiting.count) {
+                Haptics.tap()
                 withAnimation(Motion.gentle) { proxy.scrollTo(first, anchor: .top) }
             }
             .padding(.bottom, Space.m)
@@ -122,6 +125,7 @@ struct SessionListView: View {
     @ViewBuilder private func hiddenToggle(_ hiddenCount: Int) -> some View {
         if hiddenCount > 0 {
             Button(model.showHidden ? "Hide Hidden Sessions" : "Show \(hiddenCount) Hidden") {
+                Haptics.tap()
                 withAnimation(Motion.gentle) { model.showHidden.toggle() }
             }
             .buttonStyle(.plain)

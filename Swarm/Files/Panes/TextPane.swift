@@ -40,6 +40,7 @@ struct TextPane: View {
     /// Multi-select state for picking Markdown blocks to copy or export.
     @State private var selection = MarkdownBlockSelection()
     @State private var drag = MarkdownDragTracker()
+    @GestureState private var selectionDragActive = false
     /// Brief pill shown after copying a block, section, or document as an image.
     @State private var copiedLabel: String?
     /// Wrap long lines, remembered per file extension.
@@ -82,7 +83,6 @@ struct TextPane: View {
                     }
                 }
         }
-        .animation(Motion.gentle, value: mode)
         .onChange(of: mode) { _, new in
             if new == .preview { editLine = nil }
             if new == .edit { selection.clear() }
@@ -257,16 +257,16 @@ struct TextPane: View {
         } else {
             Group {
                 switch presenting ? .preview : mode {
-                case .preview: previewView
-                case .edit: editor
+                case .preview: previewView.transition(.opacity)
+                case .edit: editor.transition(.opacity)
                 case .split:
                     HStack(spacing: 0) {
                         editor.background(Theme.surface)
                         previewView
                     }
+                    .transition(.opacity)
                 }
             }
-            .transition(.opacity)
         }
     }
 
@@ -343,9 +343,8 @@ struct TextPane: View {
                                     .padding(.bottom, max(bottomPad - Space.xs, 0))
                             }
                         }
-                        .menu {
-                            guard !presenting, !selecting else { return [] }
-                            return blockMenuItems(block: block, index: index, blocks: blocks, body: body, properties: properties)
+                        .menu(enabled: !presenting && !selecting) {
+                            blockMenuItems(block: block, index: index, blocks: blocks, body: body, properties: properties)
                         } preview: {
                             MessageMenuPreview(maxWidth: isRegularWidth ? 480 : 340, maxHeight: 300,
                                                background: Theme.document, padding: Space.l) {
@@ -403,6 +402,9 @@ struct TextPane: View {
                 }
                 .onChange(of: selecting) { _, active in
                     if !active { drag.reset() }
+                }
+                .onChange(of: selectionDragActive) { wasActive, active in
+                    if wasActive && !active { drag.reset() }
                 }
                 .markdownImageProvider(RemoteImageProvider(host: doc.host))
                 .markdownTheme(presenting ? .presenter : .swarm)
@@ -508,6 +510,7 @@ struct TextPane: View {
 
     private func selectionDragGesture(blocks: [MarkdownBlock], minimumDistance: CGFloat) -> some Gesture {
         DragGesture(minimumDistance: minimumDistance, coordinateSpace: .named(Self.selectionSpace))
+            .updating($selectionDragActive) { _, active, _ in active = true }
             .onChanged { value in
                 if drag.startID == nil {
                     guard let hit = drag.blockID(at: value.startLocation.y, in: blocks, clamped: false) else { return }

@@ -113,6 +113,9 @@ struct RowInteraction: ViewModifier {
     let id: String
     @Environment(AppModel.self) private var model
     @Environment(WindowState.self) private var window
+    #if os(iOS)
+    @Environment(\.dismissOverlaySidebar) private var dismissOverlaySidebar
+    #endif
 
     func body(content: Content) -> some View {
         #if os(macOS)
@@ -125,12 +128,18 @@ struct RowInteraction: ViewModifier {
         Button {
             window.selectedID = id
             withAnimation(Motion.gentle) { window.isSessionDrawerOpen = false }
+            dismissOverlaySidebar?()
         } label: {
             content
         }
         .buttonStyle(RowPressStyle())
         #endif
     }
+}
+
+extension EnvironmentValues {
+    /// Dismisses a floating temporary sidebar overlay after selecting a row (including the current one).
+    @Entry var dismissOverlaySidebar: (() -> Void)? = nil
 }
 
 extension View {

@@ -37,8 +37,11 @@ struct Composer: View {
                     .transition(.opacity)
             }
             if !model.commands.matches.isEmpty {
-                SlashCommandList(picker: model.commands, complete: model.complete)
-                    .transition(.opacity.combined(with: .move(edge: .bottom)))
+                SlashCommandList(picker: model.commands) { cmd in
+                    Haptics.selection()
+                    model.complete(cmd)
+                }
+                .transition(.opacity.combined(with: .move(edge: .bottom)))
             }
             if !model.attachments.isEmpty {
                 attachmentStrip
@@ -67,7 +70,12 @@ struct Composer: View {
         }
         .padding(Space.s)
         .overlay(alignment: .topTrailing) {
-            if worthExpanding { ComposerExpandButton { showsExpandedEditor = true } }
+            if worthExpanding {
+                ComposerExpandButton {
+                    Haptics.tap()
+                    showsExpandedEditor = true
+                }
+            }
         }
         .animation(Motion.quick, value: worthExpanding)
         .animation(Motion.quick, value: model.personalData.found?.redactedText)
@@ -122,8 +130,6 @@ struct Composer: View {
         .animation(Motion.quick, value: model.showsStop)
         .animation(Motion.quick, value: model.sendError)
         .animation(Motion.quick, value: model.attachments.items)
-        .sensoryFeedback(.impact(weight: .light), trigger: model.hapticTrigger)
-        .sensoryFeedback(.warning, trigger: model.nudge)
         .onChange(of: photos) { _, items in
             guard !items.isEmpty else { return }
             photos = []

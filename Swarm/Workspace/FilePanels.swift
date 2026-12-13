@@ -39,7 +39,9 @@ final class FilePanels {
 
     func open(file path: String, for terminalID: String, host: Host) {
         if let doc = topDocuments[terminalID], doc.path == path, doc.host == host { return }
-        docStacks[terminalID, default: []].append(RemoteDocument.shared(host: host, path: path))
+        withAnimation(Motion.gentle) {
+            docStacks[terminalID, default: []].append(RemoteDocument.shared(host: host, path: path))
+        }
     }
 
     /// Opens a file as if browsed to: its folder in the browser and the file over it, so the
@@ -124,9 +126,11 @@ final class FilePanels {
     }
 
     func closeFilesPanel(for terminalID: String) {
-        docStacks[terminalID] = nil
-        browserRoots[terminalID] = nil
-        folderStacks[terminalID] = nil
+        withAnimation(Motion.gentle) {
+            docStacks[terminalID] = nil
+            browserRoots[terminalID] = nil
+            folderStacks[terminalID] = nil
+        }
     }
 
     /// Drops everything kept for a session that's gone.

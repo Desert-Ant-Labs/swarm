@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 import Testing
 @testable import Swarm
 
@@ -113,6 +114,89 @@ struct ViewConversationTests {
         #expect(NewSessionView.defaultSessionName(for: "mini", running: ["mini"]) == "mini-2")
         #expect(NewSessionView.defaultSessionName(for: "mini", running: ["mini", "mini-2"]) == "mini-3")
         #expect(NewSessionView.defaultSessionName(for: "", running: []) == "")
+    }
+
+    @Test func bookModeFoldCentersTrailingPanelOnVerticalCrease() {
+        // Centered vertical fold (book mode): split lands right on fold.midX.
+        let vertical = CGRect(x: 374, y: 0, width: 12, height: 820)
+        #expect(CreaseFit.bookPanelWidth(windowWidth: 760, verticalFold: vertical) == 380)
+
+        // Asymmetric safe-area offset where fold.midX sits at 380 inside a 700pt container.
+        #expect(CreaseFit.bookPanelWidth(windowWidth: 700, verticalFold: CGRect(x: 376, y: 0, width: 8, height: 820)) == 320)
+
+        // Horizontal fold (tabletop mode) or no fold leaves normal resizable width alone.
+        let horizontal = CGRect(x: 0, y: 400, width: 760, height: 12)
+        #expect(CreaseFit.bookPanelWidth(windowWidth: 760, verticalFold: horizontal) == nil)
+        #expect(CreaseFit.bookPanelWidth(windowWidth: 760, verticalFold: nil) == nil)
+    }
+
+    @Test @MainActor func equalSplitWidthCentersFilesPanelWithAndWithoutTiledSidebar() {
+        // Sidebar hidden: exact half of the window.
+        #expect(SplitRoot<EmptyView, EmptyView>.equalSplitWidth(
+            windowWidth: 1194, sidebarWidth: 300, sidebarTiled: false, minWidth: 320, maxWidth: 834) == 597)
+        // Sidebar tiled on large iPad: exact half of the remaining session + panel space.
+        #expect(SplitRoot<EmptyView, EmptyView>.equalSplitWidth(
+            windowWidth: 1366, sidebarWidth: 300, sidebarTiled: true, minWidth: 320, maxWidth: 1006) == 533)
+        // Narrow regular window: respects minimum panel width.
+        #expect(SplitRoot<EmptyView, EmptyView>.equalSplitWidth(
+            windowWidth: 600, sidebarWidth: 300, sidebarTiled: false, minWidth: 320, maxWidth: 320) == 320)
+    }
+
+    @Test @MainActor func sidebarOverlaysOnDuoAndPortraitWindows() {
+        #if os(iOS)
+        // Duo always floats as an overlay even in wide landscape (> 760pt).
+        #expect(SplitRoot<EmptyView, EmptyView>.shouldOverlaySidebar(windowWidth: 860, onRail: true))
+        // iPad Pro 11" and 13" portrait float as overlays.
+        #expect(SplitRoot<EmptyView, EmptyView>.shouldOverlaySidebar(windowWidth: 834, onRail: false))
+        #expect(SplitRoot<EmptyView, EmptyView>.shouldOverlaySidebar(windowWidth: 1032, onRail: false))
+        // Wide iPad Pro landscape uses `.automatic` (tiles on button tap, floats on edge swipe).
+        #expect(!SplitRoot<EmptyView, EmptyView>.shouldOverlaySidebar(windowWidth: 1194, onRail: false))
+        #endif
+    }
+
+    @Test func activityTabStepsWithinAvailableTabs() {
+        let both: [ActivityTab] = [.plan, .status]
+        #expect(ActivityTab.stepped(from: .plan, in: both, delta: 1) == .status)
+        #expect(ActivityTab.stepped(from: .status, in: both, delta: 1) == .status)
+        #expect(ActivityTab.stepped(from: .status, in: both, delta: -1) == .plan)
+        #expect(ActivityTab.stepped(from: .plan, in: both, delta: -1) == .plan)
+        #expect(ActivityTab.stepped(from: .plan, in: [.plan], delta: 1) == .plan)
+    }
+
+    @Test func completionHapticFiresOnlyAfterSustainedWorkWithoutInterruptOrPrompt() {
+        let t0 = Date(timeIntervalSince1970: 1_000)
+        var gate = CompletionHaptic()
+
+        // Starting idle never fires.
+        let idle = gate.update(working: false, hasPrompt: false, isActive: true, now: t0)
+        #expect(!idle)
+
+        // Brief 0.5s scan flicker never fires.
+        let flickerStart = gate.update(working: true, hasPrompt: false, isActive: true, now: t0)
+        let flickerEnd = gate.update(working: false, hasPrompt: false, isActive: true, now: t0.addingTimeInterval(0.5))
+        #expect(!flickerStart && !flickerEnd)
+
+        // Sustained work (>= 1.5s) finishing cleanly while active fires once.
+        let workStart = gate.update(working: true, hasPrompt: false, isActive: true, now: t0.addingTimeInterval(1))
+        let workDone = gate.update(working: false, hasPrompt: false, isActive: true, now: t0.addingTimeInterval(3))
+        let workStillIdle = gate.update(working: false, hasPrompt: false, isActive: true, now: t0.addingTimeInterval(4))
+        #expect(!workStart && workDone && !workStillIdle)
+
+        // Stopping to show a prompt does not double-fire completion (attention fires instead).
+        let promptStart = gate.update(working: true, hasPrompt: false, isActive: true, now: t0.addingTimeInterval(10))
+        let promptEnd = gate.update(working: false, hasPrompt: true, isActive: true, now: t0.addingTimeInterval(15))
+        #expect(!promptStart && !promptEnd)
+
+        // Manual stop suppresses the completion haptic.
+        let stopStart = gate.update(working: true, hasPrompt: false, isActive: true, now: t0.addingTimeInterval(20))
+        gate.suppress(for: 3, now: t0.addingTimeInterval(24))
+        let stopEnd = gate.update(working: false, hasPrompt: false, isActive: true, now: t0.addingTimeInterval(25))
+        #expect(!stopStart && !stopEnd)
+
+        // Background app never fires.
+        let bgStart = gate.update(working: true, hasPrompt: false, isActive: true, now: t0.addingTimeInterval(30))
+        let bgEnd = gate.update(working: false, hasPrompt: false, isActive: false, now: t0.addingTimeInterval(35))
+        #expect(!bgStart && !bgEnd)
     }
 
     @Test func activityStripDetailUsesRunningTitleOrCleanedFooter() {

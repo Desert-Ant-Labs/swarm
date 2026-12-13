@@ -41,6 +41,7 @@ struct WorkspaceToolbar: ToolbarContent {
             ToolbarItem(placement: .topBarLeading) {
                 Button {
                     Keyboard.dismiss()
+                    Haptics.tap()
                     toggleSessions()
                 } label: {
                     Image(systemName: "sidebar.leading")
@@ -52,15 +53,21 @@ struct WorkspaceToolbar: ToolbarContent {
         #endif
         if !isMinimal, hasConversation, let agent {
             ToolbarItem(placement: .primaryAction) {
-                Button { Keyboard.dismiss(); model.toggleMode(for: id) } label: {
+                Button {
+                    Keyboard.dismiss()
+                    Haptics.soft()
+                    model.toggleMode(for: id)
+                } label: {
                     Group {
                         if mode == .conversation {
                             Image(systemName: "apple.terminal")
+                                .transition(.opacity)
                         } else {
                             agent.mark.image(size: 19)
+                                .transition(.opacity)
                         }
                     }
-                    .transition(.opacity)
+                    .animation(Motion.quick, value: mode)
                     .contentShape(Rectangle())
                         .overlay(alignment: .topTrailing) {
                             if mode == .conversation, transcriptBlocked {
@@ -79,7 +86,11 @@ struct WorkspaceToolbar: ToolbarContent {
 
         if !isToolbarCrowded || filesShown {
             ToolbarItem(placement: .primaryAction) {
-                Button { Keyboard.dismiss(); toggleFiles(terminal) } label: {
+                Button {
+                    Keyboard.dismiss()
+                    Haptics.tap()
+                    toggleFiles(terminal)
+                } label: {
                     Image(systemName: filesShown ? "folder.fill" : "folder")
                         .contentTransition(.symbolEffect(.replace))
                 }
@@ -91,7 +102,11 @@ struct WorkspaceToolbar: ToolbarContent {
 
         if !isToolbarCrowded || pinsOpen {
             ToolbarItem(placement: .primaryAction) {
-                Button { Keyboard.dismiss(); togglePins() } label: {
+                Button {
+                    Keyboard.dismiss()
+                    Haptics.tap()
+                    togglePins()
+                } label: {
                     Image(systemName: pinsOpen ? "pin.fill" : "pin")
                         .contentTransition(.symbolEffect(.replace))
                 }
@@ -172,9 +187,14 @@ struct WorkspaceToolbar: ToolbarContent {
                 #endif
             } label: {
                 Group {
-                    if uploading { Loading(size: .small) } else { Image(systemName: "ellipsis") }
+                    if uploading {
+                        Loading(size: .small)
+                            .transition(.opacity)
+                    } else {
+                        Image(systemName: "ellipsis")
+                            .transition(.opacity)
+                    }
                 }
-                .transition(.opacity)
                 .animation(Motion.quick, value: uploading)
             }
             .accessibilityLabel("Session")

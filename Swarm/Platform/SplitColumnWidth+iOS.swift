@@ -21,30 +21,45 @@ private struct SplitColumnWidth: UIViewControllerRepresentable {
     func updateUIViewController(_ probe: Probe, context: Context) {
         probe.widths = (min, ideal, max)
         probe.overlay = overlay
-        probe.apply()
+        probe.scheduleApply()
     }
 
-    /// Placed in the sidebar's column, so its split view controller is the one to set.
+    /// Placed in the detail column, so its split view controller is the one to configure.
     final class Probe: UIViewController {
         var widths: (min: CGFloat, ideal: CGFloat, max: CGFloat) = (0, 0, 0)
         var overlay = false
+        private var scheduled = false
 
         override func didMove(toParent parent: UIViewController?) {
             super.didMove(toParent: parent)
-            apply()
+            scheduleApply()
         }
 
         override func viewWillAppear(_ animated: Bool) {
             super.viewWillAppear(animated)
-            apply()
+            scheduleApply()
         }
 
-        func apply() {
+        /// Coalesces mutations onto the next runloop turn so we never mutate `UISplitViewController`
+        /// synchronously inside `viewWillLayoutSubviews` during a window resize transition.
+        func scheduleApply() {
+            guard !scheduled else { return }
+            scheduled = true
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.scheduled = false
+                self.applyNow()
+            }
+        }
+
+        func applyNow() {
             guard widths.ideal > 0, let split = splitViewController else { return }
             if split.minimumPrimaryColumnWidth != widths.min { split.minimumPrimaryColumnWidth = widths.min }
             if split.maximumPrimaryColumnWidth != widths.max { split.maximumPrimaryColumnWidth = widths.max }
             if split.preferredPrimaryColumnWidth != widths.ideal { split.preferredPrimaryColumnWidth = widths.ideal }
-            let behavior: UISplitViewController.SplitBehavior = overlay ? .overlay : .tile
+            // `.automatic` on wide iPad tiles on toolbar tap and floats interactively on edge swipe;
+            // `.overlay` on Duo and narrow/portrait windows always floats over the session.
+            let behavior: UISplitViewController.SplitBehavior = overlay ? .overlay : .automatic
             if split.preferredSplitBehavior != behavior { split.preferredSplitBehavior = behavior }
             if !split.presentsWithGesture { split.presentsWithGesture = true }
         }
@@ -60,7 +75,12 @@ struct ColumnResizeHandle: View {
     let width: CGFloat
     var dragging: (CGFloat) -> Void
     var ended: (CGFloat) -> Void
+    /// Called if the drag is interrupted (rotation, fold, system gesture) so overlays reset cleanly.
+    var cancelled: (() -> Void)? = nil
+    /// Optional double-tap action (for example, snapping the file panel to an equal 50/50 split).
+    var onDoubleTap: (() -> Void)? = nil
     @State private var start: CGFloat?
+    @GestureState private var dragActive = false
 
     var body: some View {
         let sign: CGFloat = edge == .leading ? -1 : 1
@@ -77,7 +97,12 @@ struct ColumnResizeHandle: View {
                     .opacity(start == nil ? 0 : 1)
                     .animation(Motion.quick, value: start == nil)
             }
-            .gesture(DragGesture(minimumDistance: 2, coordinateSpace: .global)
+            .modifier(OptionalDoubleTap(enabled: onDoubleTap != nil) {
+                guard start == nil else { return }
+                onDoubleTap?()
+            })
+            .gesture(DragGesture(minimumDistance: 6, coordinateSpace: .global)
+                .updating($dragActive) { _, state, _ in state = true }
                 .onChanged { value in
                     let from = start ?? width
                     if start == nil { start = from }
@@ -87,6 +112,25 @@ struct ColumnResizeHandle: View {
                     ended((start ?? width) + sign * value.translation.width)
                     start = nil
                 })
+            .onChange(of: dragActive) { was, active in
+                if was && !active && start != nil {
+                    start = nil
+                    cancelled?()
+                }
+            }
             .accessibilityHidden(true)
+    }
+}
+
+private struct OptionalDoubleTap: ViewModifier {
+    let enabled: Bool
+    let action: () -> Void
+
+    @ViewBuilder func body(content: Content) -> some View {
+        if enabled {
+            content.onTapGesture(count: 2, perform: action)
+        } else {
+            content
+        }
     }
 }

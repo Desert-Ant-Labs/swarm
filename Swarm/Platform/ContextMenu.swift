@@ -47,17 +47,23 @@ extension View {
 
     /// Same as `menu(_:)`, with a custom lifted preview on iPhone and iPad so transparent or
     /// tall messages frame cleanly in a bounded card instead of floating over the composer.
-    func menu<Preview: View>(_ items: @escaping () -> [MenuAction],
+    @ViewBuilder
+    func menu<Preview: View>(enabled: Bool = true,
+                             _ items: @escaping () -> [MenuAction],
                              @ViewBuilder preview: () -> Preview) -> some View {
-        #if os(macOS)
-        modifier(MenuRegionModifier(items: items, highlights: true))
-        #else
-        contextMenu {
-            MenuActionList(items: items())
-        } preview: {
-            preview()
+        if enabled {
+            #if os(macOS)
+            modifier(MenuRegionModifier(items: items, highlights: true))
+            #else
+            contextMenu {
+                MenuActionList(items: items())
+            } preview: {
+                preview()
+            }
+            #endif
+        } else {
+            self
         }
-        #endif
     }
 
     /// A right-click menu on the Mac only, for a part of a view, such as a code block, whose

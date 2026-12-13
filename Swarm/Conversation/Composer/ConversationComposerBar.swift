@@ -14,6 +14,8 @@ struct ConversationComposerBar: View {
     @State private var homeIndicator: CGFloat = Self.windowHomeIndicator
 
     var body: some View {
+        let showsStrip = !crease.compact && conversation.showsActivityStrip(at: .now)
+        let hasStatusRow = !crease.compact && (conversation.usage != nil || conversation.modelName != nil)
         VStack(spacing: Space.sm) {
             if !crease.compact {
                 if !conversation.finishedTasks.isEmpty && !conversation.hasBackgroundWork {
@@ -24,14 +26,13 @@ struct ConversationComposerBar: View {
                                 .transition(.opacity.combined(with: .move(edge: .bottom)))
                         }
                     }
-                } else if conversation.showsActivityStrip(at: .now) {
+                } else if showsStrip {
                     ActivityStrip(conversation: conversation, keyboardUp: keyboardUp)
                         .transition(.opacity.combined(with: .move(edge: .bottom)))
                 }
             }
             Composer(conversation: conversation)
                 .environment(\.composerSingleRow, crease.compact)
-            let hasStatusRow = !crease.compact && (conversation.usage != nil || conversation.modelName != nil)
             if hasStatusRow {
                 HStack(alignment: .center, spacing: Space.s) {
                     Spacer(minLength: 0)
@@ -58,6 +59,8 @@ struct ConversationComposerBar: View {
         // so its buttons stay tappable without lifting the input box far off the bottom.
         .padding(.bottom, keyboardUp || (conversation.usage == nil && conversation.modelName == nil)
                  ? Space.s : -max(homeIndicator - Space.l, 0))
+        .animation(Motion.quick, value: showsStrip)
+        .animation(Motion.quick, value: hasStatusRow)
         .animation(Motion.gentle, value: conversation.prompt)
         #if os(macOS)
         .frame(maxWidth: .infinity)

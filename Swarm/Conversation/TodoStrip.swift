@@ -18,6 +18,12 @@ enum ActivityTab: Hashable {
         if hasPlan { return .plan }
         return tabs.first
     }
+
+    static func stepped(from current: ActivityTab, in tabs: [ActivityTab], delta: Int) -> ActivityTab {
+        guard let i = tabs.firstIndex(of: current) else { return current }
+        let next = min(max(i + delta, 0), tabs.count - 1)
+        return tabs[next]
+    }
 }
 
 /// Unified Liquid Glass bar above the composer for the agent's plan and background tasks.
@@ -32,6 +38,11 @@ struct ActivityStrip: View {
     @Environment(\.isRegularWidth) private var isRegularWidth
     @State private var open = false
     @State private var preferredTab: ActivityTab?
+    /// Width of the expanded tab viewport and live horizontal swipe offset between Plan and Status.
+    @State private var pagerWidth: CGFloat = 0
+    @State private var swipeOffset: CGFloat = 0
+    @State private var swipeHorizontal: Bool?
+    @GestureState private var swiping = false
     /// Keeps the Plan tab visible if all steps finish while the user has the tray open.
     @State private var keepPlanWhileOpen = false
     @State private var planHeight: CGFloat = 0
@@ -78,23 +89,44 @@ struct ActivityStrip: View {
             if open, let tab = activeTab {
                 expandedHeader(selected: tab)
 
-                ZStack(alignment: .topLeading) {
-                    if showPlanTab {
-                        tabScroll(isActive: tab == .plan) {
-                            planList
-                                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { planHeight = $0 }
+                let pageIndex = tabs.firstIndex(of: tab) ?? 0
+                Color.clear
+                    .frame(maxWidth: .infinity)
+                    .frame(height: expandedListHeight)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { pagerWidth = $0 }
+                    .overlay(alignment: .topLeading) {
+                        if pagerWidth > 0 {
+                            HStack(spacing: 0) {
+                                if showPlanTab {
+                                    tabScroll {
+                                        planList
+                                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { planHeight = $0 }
+                                    }
+                                    .frame(width: pagerWidth)
+                                }
+                                if hasBackground {
+                                    tabScroll {
+                                        statusList
+                                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { statusHeight = $0 }
+                                    }
+                                    .frame(width: pagerWidth)
+                                }
+                            }
+                            .offset(x: -CGFloat(pageIndex) * pagerWidth + swipeOffset)
+                            .animation(swipeHorizontal == true ? nil : Motion.quick, value: pageIndex)
+                            .animation(swipeHorizontal == true ? nil : Motion.quick, value: swipeOffset)
                         }
                     }
-                    if hasBackground {
-                        tabScroll(isActive: tab == .status) {
-                            statusList
-                                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { statusHeight = $0 }
+                    .clipped()
+                    .contentShape(Rectangle())
+                    .simultaneousGesture(tabSwipeGesture(current: tab, pageIndex: pageIndex))
+                    .onChange(of: swiping) { was, active in
+                        if was && !active && (swipeOffset != 0 || swipeHorizontal != nil) {
+                            swipeHorizontal = nil
+                            withAnimation(Motion.quick) { swipeOffset = 0 }
                         }
                     }
-                }
-                .frame(height: expandedListHeight)
-                .animation(Motion.quick, value: tab)
-                .animation(Motion.quick, value: expandedListHeight)
+                    .animation(Motion.quick, value: expandedListHeight)
             } else {
                 collapsedHeader
             }
@@ -112,15 +144,13 @@ struct ActivityStrip: View {
         #endif
     }
 
-    private func tabScroll<Content: View>(isActive: Bool, @ViewBuilder content: () -> Content) -> some View {
+    private func tabScroll<Content: View>(@ViewBuilder content: () -> Content) -> some View {
         ScrollView {
             content()
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
         .scrollBounceBehavior(.basedOnSize)
-        .opacity(isActive ? 1 : 0)
-        .allowsHitTesting(isActive)
-        .accessibilityHidden(!isActive)
+        .scrollDisabled(swipeHorizontal == true)
     }
 
     // MARK: - Collapsed header
@@ -228,7 +258,11 @@ struct ActivityStrip: View {
                     if tabs.count == 1 {
                         close()
                     } else {
-                        withAnimation(Motion.quick) { preferredTab = tab }
+                        if preferredTab != tab { Haptics.selection() }
+                        withAnimation(Motion.quick) {
+                            preferredTab = tab
+                            swipeOffset = 0
+                        }
                     }
                 } label: {
                     HStack(spacing: Space.xs) {
@@ -278,16 +312,61 @@ struct ActivityStrip: View {
             #endif
             keepPlanWhileOpen = hasPlan
             preferredTab = ActivityTab.resolved(preferred: preferredTab, hasPlan: hasPlan, hasRunning: hasRunning, hasDone: hasDone)
+            swipeOffset = 0
+            swipeHorizontal = nil
+            Haptics.soft()
             withAnimation(Motion.quick) { open = true }
         }
     }
 
     private func close() {
+        Haptics.soft()
         withAnimation(Motion.quick) {
             open = false
             keepPlanWhileOpen = false
             preferredTab = nil
+            swipeOffset = 0
+            swipeHorizontal = nil
         }
+    }
+
+    private func tabSwipeGesture(current: ActivityTab, pageIndex: Int) -> some Gesture {
+        DragGesture(minimumDistance: 14)
+            .updating($swiping) { _, state, _ in state = true }
+            .onChanged { value in
+                guard tabs.count > 1, pagerWidth > 0 else { return }
+                if swipeHorizontal == nil {
+                    swipeHorizontal = abs(value.translation.width) > abs(value.translation.height) * 1.3
+                }
+                guard swipeHorizontal == true else { return }
+                let dx = value.translation.width
+                let minDrag = -CGFloat(tabs.count - 1 - pageIndex) * pagerWidth
+                let maxDrag = CGFloat(pageIndex) * pagerWidth
+                if dx < minDrag {
+                    swipeOffset = minDrag + (dx - minDrag) * 0.25
+                } else if dx > maxDrag {
+                    swipeOffset = maxDrag + (dx - maxDrag) * 0.25
+                } else {
+                    swipeOffset = dx
+                }
+            }
+            .onEnded { value in
+                let wasHorizontal = swipeHorizontal == true
+                swipeHorizontal = nil
+                guard wasHorizontal, tabs.count > 1, pagerWidth > 0 else {
+                    if swipeOffset != 0 { withAnimation(Motion.quick) { swipeOffset = 0 } }
+                    return
+                }
+                let projected = value.translation.width + (value.predictedEndTranslation.width - value.translation.width) * 0.4
+                let threshold = pagerWidth * 0.22
+                let delta = projected < -threshold ? 1 : (projected > threshold ? -1 : 0)
+                let next = delta == 0 ? current : ActivityTab.stepped(from: current, in: tabs, delta: delta)
+                if next != current { Haptics.selection() }
+                withAnimation(Motion.quick) {
+                    preferredTab = next
+                    swipeOffset = 0
+                }
+            }
     }
 
     private func tabTitle(_ tab: ActivityTab) -> String {
@@ -410,6 +489,7 @@ struct ActivityStrip: View {
 
     private func openOutput(of task: BackgroundTask) {
         guard let file = task.outputFile else { return }
+        Haptics.tap()
         model.files.open(file: file, for: conversation.session.id, host: conversation.host)
     }
 

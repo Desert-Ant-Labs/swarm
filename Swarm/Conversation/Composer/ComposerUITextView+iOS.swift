@@ -4,7 +4,7 @@ import UIKit
 final class ComposerUITextView: UITextView {
     var onPasteImage: ((PastedImage) -> Void)?
     var onSubmit: (() -> Void)?
-    var suggestion: String?
+    var suggestion: String? { didSet { updateSwipeEnabled() } }
     var completion: String?
     var onListKey: ((ComposerListKey) -> Bool)?
     var returnSends = false
@@ -79,6 +79,7 @@ final class ComposerUITextView: UITextView {
 
     @objc private func submit() { onSubmit?() }
     let placeholder = UILabel()
+    private let suggestionSwipe = UISwipeGestureRecognizer()
 
     override init(frame: CGRect, textContainer: NSTextContainer?) {
         super.init(frame: frame, textContainer: textContainer)
@@ -86,9 +87,11 @@ final class ComposerUITextView: UITextView {
         placeholder.numberOfLines = 2
         placeholder.translatesAutoresizingMaskIntoConstraints = false
         addSubview(placeholder)
-        let swipe = UISwipeGestureRecognizer(target: self, action: #selector(swiped))
-        swipe.direction = .right
-        addGestureRecognizer(swipe)
+        suggestionSwipe.addTarget(self, action: #selector(swiped))
+        suggestionSwipe.direction = .right
+        suggestionSwipe.cancelsTouchesInView = false
+        suggestionSwipe.isEnabled = false
+        addGestureRecognizer(suggestionSwipe)
         NSLayoutConstraint.activate([
             placeholder.leadingAnchor.constraint(equalTo: leadingAnchor),
             placeholder.topAnchor.constraint(equalTo: topAnchor),
@@ -98,7 +101,14 @@ final class ComposerUITextView: UITextView {
 
     required init?(coder: NSCoder) { fatalError() }
 
-    func updatePlaceholder() { placeholder.isHidden = !text.isEmpty }
+    func updatePlaceholder() {
+        placeholder.isHidden = !text.isEmpty
+        updateSwipeEnabled()
+    }
+
+    private func updateSwipeEnabled() {
+        suggestionSwipe.isEnabled = text.isEmpty && !(suggestion?.isEmpty ?? true)
+    }
 
     override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
         if action == #selector(paste(_:)), UIPasteboard.general.hasImages { return true }

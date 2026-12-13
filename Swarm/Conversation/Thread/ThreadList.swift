@@ -20,6 +20,7 @@ struct ThreadList: View {
     @State private var layout = ThreadLayout()
     /// Vertical bounds of shown rows for drag-to-select (plain reference box so frame writes never redraw).
     @State private var drag = SelectionDragTracker()
+    @GestureState private var selectionDragActive = false
 
     private static let selectionSpace = "threadSelectionSpace"
 
@@ -140,6 +141,9 @@ struct ThreadList: View {
                 .onChange(of: selecting) { _, active in
                     if !active { drag.reset() }
                 }
+                .onChange(of: selectionDragActive) { wasActive, active in
+                    if wasActive && !active { drag.reset() }
+                }
                 ThreadFooter(conversation: conversation)
             }
             .frame(maxWidth: ChatStyle.space(Space.readable), alignment: .leading)
@@ -184,7 +188,7 @@ struct ThreadList: View {
         } action: { _, pull in
             scroll.pulled = pull
         }
-        .simultaneousGesture(TapGesture().onEnded { Keyboard.dismiss() })
+        .simultaneousGesture(TapGesture().onEnded { Keyboard.dismissComposer() })
         #endif
         // Following the end only while you're at it: scrolled up, new messages grow the thread
         // below what you're reading instead of pushing it up.
@@ -269,6 +273,7 @@ struct ThreadList: View {
     private func selectionDragGesture(blocks: [ChatBlock], shown: [ChatBlock], minimumDistance: CGFloat) -> some Gesture {
         let tolerance = ChatStyle.space(Space.xl) / 2
         return DragGesture(minimumDistance: minimumDistance, coordinateSpace: .named(Self.selectionSpace))
+            .updating($selectionDragActive) { _, active, _ in active = true }
             .onChanged { value in
                 if drag.startID == nil {
                     guard let hit = drag.blockID(at: value.startLocation.y, in: shown, clamped: false, tolerance: tolerance) else { return }

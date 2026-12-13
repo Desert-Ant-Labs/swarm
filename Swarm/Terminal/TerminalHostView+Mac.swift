@@ -19,6 +19,10 @@ struct TerminalHostView: NSViewRepresentable {
     func updateNSView(_ container: TerminalContainer, context: Context) {
         container.host(terminal.view)
     }
+
+    static func dismantleNSView(_ container: TerminalContainer, coordinator: ()) {
+        container.detachIfHosting()
+    }
 }
 
 final class TerminalContainer: NSView {
@@ -29,6 +33,7 @@ final class TerminalContainer: NSView {
     override init(frame: NSRect) {
         super.init(frame: frame)
         wantsLayer = true
+        layer?.masksToBounds = true
     }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -57,13 +62,22 @@ final class TerminalContainer: NSView {
     }
 
     func host(_ view: TerminalView) {
-        guard hosted !== view else { return }
-        hosted?.removeFromSuperview()
+        for sub in subviews where sub !== view {
+            sub.removeFromSuperview()
+        }
+        guard hosted !== view || view.superview !== self else { return }
         view.removeFromSuperview()
         view.translatesAutoresizingMaskIntoConstraints = true
         addSubview(view)
         hosted = view
         needsLayout = true
+    }
+
+    func detachIfHosting() {
+        if let hosted, hosted.superview === self {
+            hosted.removeFromSuperview()
+        }
+        hosted = nil
     }
 
 }

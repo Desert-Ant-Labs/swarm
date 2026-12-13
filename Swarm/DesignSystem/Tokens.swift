@@ -81,8 +81,9 @@ enum ColumnLayout {
     static let pinsIdealWidth: CGFloat = 360
     /// A panel narrower than this was squeezed by the window, not set by the user, so the width isn't saved.
     static let panelSavedMinWidth = 330
-    /// Narrower regular-width windows float the sidebar over the session instead of tiling beside it.
-    static let sidebarOverlayBreakpoint: CGFloat = 760
+    /// Narrower regular-width windows (iPad portrait, Split View, Duo) float the sidebar over the
+    /// session instead of tiling beside it. Wide iPad landscape still floats on edge swipe.
+    static let sidebarOverlayBreakpoint: CGFloat = 1060
     /// Narrower windows tuck the sidebar away while the files panel is open.
     static let sidebarTuckBreakpoint: CGFloat = 1180
     /// The session list slid over a session at phone width: at most this wide, leaving `drawerSessionPeek` in view.
@@ -90,10 +91,10 @@ enum ColumnLayout {
     static let drawerSessionPeek: CGFloat = 64
 }
 
-/// The app's animations: short, with no bounce.
+/// The app's animations: crisp, critically damped, with no bounce.
 enum Motion {
-    static let quick = Animation.snappy(duration: 0.22)
-    static let gentle = Animation.smooth(duration: 0.35)
+    static let quick = Animation.smooth(duration: 0.18)
+    static let gentle = Animation.smooth(duration: 0.28)
     /// New content, such as a message or a row, fades in and moves up 8pt.
     static var appear: AnyTransition {
         .asymmetric(insertion: .opacity.combined(with: .offset(y: 8)), removal: .opacity)

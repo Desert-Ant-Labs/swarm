@@ -35,6 +35,7 @@ struct UnreadJumpOverlay: View {
         ZStack {
             if let unread, !scroll.unreadVisible, !scroll.unreadSeen, !find.shown {
                 UnreadJump(count: unread.count) {
+                    Haptics.tap()
                     scroll.unreadSeen = true
                     scroll.jump(to: unread.id, in: conversation.blocks, anchor: UnitPoint(x: 0.5, y: 0.15))
                 }
@@ -42,7 +43,7 @@ struct UnreadJumpOverlay: View {
                 .transition(.move(edge: .top).combined(with: .opacity))
             }
         }
-        .animation(Motion.gentle, value: unread == nil || scroll.unreadVisible || scroll.unreadSeen)
+        .animation(Motion.gentle, value: unread == nil || scroll.unreadVisible || scroll.unreadSeen || find.shown)
         .onChange(of: unread?.id) { scroll.unreadSeen = false }
     }
 

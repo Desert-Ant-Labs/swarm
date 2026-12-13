@@ -11,7 +11,7 @@ enum PhotoLibrary {
         guard !files.isEmpty else { return }
         let status = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
         guard status == .authorized || status == .limited else {
-            UINotificationFeedbackGenerator().notificationOccurred(.error)
+            Haptics.error()
             if status == .denied || status == .restricted, let settings = URL(string: UIApplication.openSettingsURLString) {
                 await UIApplication.shared.open(settings)
             }
@@ -20,10 +20,10 @@ enum PhotoLibrary {
         let items = files.map { Item(url: $0, isVideo: FileKind(name: $0.lastPathComponent) == .video) }
         do {
             try await Self.write(items)
-            UINotificationFeedbackGenerator().notificationOccurred(.success)
+            Haptics.success()
         } catch {
             // Photos turns down formats it doesn't take, such as some BMPs.
-            UINotificationFeedbackGenerator().notificationOccurred(.error)
+            Haptics.error()
         }
     }
 

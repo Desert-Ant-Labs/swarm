@@ -6,6 +6,7 @@ struct StatusIndicator: View {
     var size: CGFloat = 14
     /// False while laid out but hidden, so nothing animates out of sight.
     var running = true
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         ZStack {
@@ -14,7 +15,7 @@ struct StatusIndicator: View {
                 WorkingRing(size: size, running: running)
                     .transition(.opacity.combined(with: .scale(scale: 0.6)))
             case .needsYou:
-                if running {
+                if running && !reduceMotion {
                     Circle()
                         .fill(Theme.attention)
                         .frame(width: size * 0.6, height: size * 0.6)

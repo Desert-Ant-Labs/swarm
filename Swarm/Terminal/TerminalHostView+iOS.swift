@@ -15,6 +15,10 @@ struct TerminalHostView: UIViewRepresentable {
     func updateUIView(_ container: TerminalContainer, context: Context) {
         container.host(terminal.view)
     }
+
+    static func dismantleUIView(_ container: TerminalContainer, coordinator: ()) {
+        container.detachIfHosting()
+    }
 }
 
 final class TerminalContainer: UIView {
@@ -23,6 +27,7 @@ final class TerminalContainer: UIView {
     override init(frame: CGRect) {
         super.init(frame: frame)
         backgroundColor = UIColor(Theme.terminal)
+        clipsToBounds = true
         for name in [UIResponder.keyboardWillChangeFrameNotification, UIResponder.keyboardWillHideNotification,
                      UIResponder.keyboardDidChangeFrameNotification] {
             NotificationCenter.default.addObserver(self, selector: #selector(keyboardChanged(_:)), name: name, object: nil)
@@ -61,8 +66,10 @@ final class TerminalContainer: UIView {
 
     /// Hides the view's scroll edge effects: as a scroll view, the floating toolbar would paint its soft edge over the terminal.
     func host(_ view: TerminalView) {
-        guard hosted !== view else { return }
-        hosted?.removeFromSuperview()
+        for sub in subviews where sub !== view {
+            sub.removeFromSuperview()
+        }
+        guard hosted !== view || view.superview !== self else { return }
         view.removeFromSuperview()
         view.translatesAutoresizingMaskIntoConstraints = true
         view.topEdgeEffect.isHidden = true
@@ -70,6 +77,15 @@ final class TerminalContainer: UIView {
         addSubview(view)
         keyboardLayoutGuide.followsUndockedKeyboard = true
         hosted = view
+        setNeedsLayout()
+        layoutIfNeeded()
+    }
+
+    func detachIfHosting() {
+        if let hosted, hosted.superview === self {
+            hosted.removeFromSuperview()
+        }
+        hosted = nil
     }
 
 }

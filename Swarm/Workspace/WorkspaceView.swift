@@ -15,6 +15,7 @@ struct WorkspaceView: View {
     @State private var onRail = false
     /// Narrow column beside the sidebar, where Files and Screen fold into the ••• menu.
     @State private var isNarrow = false
+    @AppStorage(DefaultsKey.swipeBetweenSessions) private var swipeBetweenSessions = false
     #endif
     @Environment(\.listFillsWindow) private var listFillsWindow
     @Environment(\.isRegularWidth) private var isRegularWidth
@@ -88,15 +89,14 @@ struct WorkspaceView: View {
                     .transition(.opacity)
             } else {
                 terminalView(terminal)
+                    .id(ObjectIdentifier(terminal))
                     .onAppear { terminal.start() }
                     .onDisappear { terminal.didLeaveScreen() }
-                    .transition(.opacity)
             }
         }
-            .animation(reduceMotion ? nil : Motion.gentle, value: model.files.topDocuments[id]?.id)
         #if os(iOS)
-        .gesture(SessionSwipe(direction: .left) { step(terminal, 1) })
-        .gesture(SessionSwipe(direction: .right) { step(terminal, -1) })
+        .gesture(SessionSwipe(direction: .left, isEnabled: swipeBetweenSessions) { step(terminal, 1) })
+        .gesture(SessionSwipe(direction: .right, isEnabled: swipeBetweenSessions) { step(terminal, -1) })
         #endif
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
@@ -161,8 +161,8 @@ struct WorkspaceView: View {
     #if os(iOS)
     private func step(_ terminal: TerminalSession, _ offset: Int) {
         _ = terminal.view.resignFirstResponder()
-        UISelectionFeedbackGenerator().selectionChanged()
-        withAnimation(Motion.gentle) { model.selectSession(offset: offset) }
+        Haptics.selection()
+        model.selectSession(offset: offset)
     }
     #endif
 }

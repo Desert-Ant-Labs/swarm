@@ -37,7 +37,7 @@ struct SessionRowsSection: View {
                         .listRowBackground(GroupHeaderCard(name: name, targeted: dropTarget == name))
                         .listRowSeparator(.hidden)
                         .listRowInsets(EdgeInsets(top: 0, leading: Space.xs, bottom: 0, trailing: Space.xs))
-                        .contextMenu {
+                        .sidebarContextMenu(model: model, window: window) {
                             Button("Rename Group…", systemImage: "pencil") { dialogs.renameGroup(name) }
                             Button("Ungroup", systemImage: "folder.badge.minus") {
                                 withAnimation(Motion.gentle) { model.sessions.ungroup(name) }
@@ -120,7 +120,7 @@ struct SessionRowsSection: View {
                 Button(role: .destructive) { model.closeShell(shell.id) } label: { Label("Close", systemImage: "xmark") }
                     .tint(Theme.destructive)
             }
-            .contextMenu {
+            .sidebarContextMenu(model: model, window: window) {
                 OpenInNewWindowButton(id: shell.id)
                 Button("Tag…", systemImage: shell.icon ?? "tag") { dialogs.choosingShellIcon = shell }
                 Divider()
@@ -162,7 +162,7 @@ struct SessionRowsSection: View {
                 Button { dialogs.rename(s) } label: { Label("Rename", systemImage: "pencil") }
                     .tint(Theme.neutral)
             }
-            .contextMenu {
+            .sidebarContextMenu(model: model, window: window) {
                 SessionRowMenu(row: row, groupNames: sidebar.groupNames, dialogs: dialogs)
             } preview: {
                 SessionRow(session: s,
@@ -173,5 +173,36 @@ struct SessionRowsSection: View {
                     .frame(width: 280, alignment: .leading)
                     .background(selected ? Theme.sidebarSelected : Theme.elevated)
             }
+    }
+}
+
+private extension View {
+    /// Attaches a sidebar row's context menu, injecting `AppModel` and `WindowState` into both the
+    /// menu and the iOS/iPadOS preview hosting controller (which does not always inherit Observable
+    /// environment values from a `List` cell).
+    @ViewBuilder
+    func sidebarContextMenu<MenuContent: View, PreviewContent: View>(
+        model: AppModel,
+        window: WindowState,
+        @ViewBuilder menuItems: () -> MenuContent,
+        @ViewBuilder preview: () -> PreviewContent
+    ) -> some View {
+        #if os(iOS)
+        contextMenu {
+            menuItems()
+                .environment(model)
+                .environment(window)
+        } preview: {
+            preview()
+                .environment(model)
+                .environment(window)
+        }
+        #else
+        contextMenu {
+            menuItems()
+                .environment(model)
+                .environment(window)
+        }
+        #endif
     }
 }

@@ -66,7 +66,10 @@ struct PromptCard: View {
                     if option.isFreeText, answer != nil {
                         field(option)
                     } else {
-                        Button { choose(option) } label: { row(option, recommended: index == (prompt.selected ?? 0)) }
+                        Button {
+                            Haptics.confirm()
+                            choose(option)
+                        } label: { row(option, recommended: index == (prompt.selected ?? 0)) }
                             .buttonStyle(RowPressStyle())
                     }
                 }
@@ -75,10 +78,16 @@ struct PromptCard: View {
             if prompt.canCancel || (prompt.canGoBack && back != nil) {
                 HStack(spacing: ChatStyle.space(Space.xl)) {
                     if prompt.canGoBack, let back {
-                        Button("Back", systemImage: "chevron.left", action: back)
+                        Button("Back", systemImage: "chevron.left") {
+                            Haptics.tap()
+                            back()
+                        }
                     }
                     if prompt.canCancel {
-                        Button("Cancel", action: cancel)
+                        Button("Cancel") {
+                            Haptics.tap()
+                            cancel()
+                        }
                     }
                 }
                 .font(ChatStyle.font(.footnote, weight: .medium))
@@ -109,7 +118,10 @@ struct PromptCard: View {
                 .focused($fieldFocused)
                 .onSubmit(submit)
             if !draft.trimmingCharacters(in: .whitespaces).isEmpty {
-                Button("Send", systemImage: "arrow.up.circle.fill", action: submit)
+                Button("Send", systemImage: "arrow.up.circle.fill") {
+                    Haptics.confirm()
+                    submit()
+                }
                     .labelStyle(.iconOnly)
                     .font(ChatStyle.font(20))
                     .foregroundStyle(Theme.accent)

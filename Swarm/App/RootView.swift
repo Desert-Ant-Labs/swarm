@@ -151,7 +151,7 @@ struct RootView: View {
                 if let id = window.selectedID {
                     WorkspaceView(id: id).id(id)
                         .workspaceTitle(id)
-                        .transition(.opacity)
+                        .transition(.identity)
                 } else {
                     Group {
                         if model.isRestoringSelection {
