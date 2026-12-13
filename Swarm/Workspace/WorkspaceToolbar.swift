@@ -10,13 +10,15 @@ struct WorkspaceToolbar: ToolbarContent {
     let isToolbarCrowded: Bool
     /// Only the ••• menu, which then holds the sessions and mode buttons too.
     var isMinimal = false
+    /// Set false when the side panel already provides the rail's single `•••` menu.
+    var includeMenu = true
     let transcriptBlocked: Bool
     @Binding var photos: [PhotosPickerItem]
     @Binding var uploading: Bool
     @Binding var newTerminalName: String?
     @Environment(AppModel.self) private var model
     @Environment(WindowState.self) private var window
-    @Environment(\.supportsMultipleWindows) private var supportsMultipleWindows
+    @Environment(\.canOpenMultipleWindows) private var supportsMultipleWindows
     @Environment(\.listFillsWindow) private var listFillsWindow
     @Environment(\.isRegularWidth) private var isRegularWidth
     #if os(macOS)
@@ -37,7 +39,9 @@ struct WorkspaceToolbar: ToolbarContent {
 
     var body: some ToolbarContent {
         #if os(iOS)
-        if !isMinimal {
+        // Compact width uses CompactRoot's drawer button; regular width uses NavigationSplitView's
+        // native sidebar toggle so UIKit's interactive edge swipe works natively.
+        if listFillsWindow, !isMinimal {
             ToolbarItem(placement: .topBarLeading) {
                 Button {
                     Keyboard.dismiss()
@@ -115,98 +119,102 @@ struct WorkspaceToolbar: ToolbarContent {
             .toolbarPriority(high: false)
         }
 
-        if !isMinimal {
+        if includeMenu, !isMinimal {
             ToolbarSpacer(.fixed, placement: .primaryAction)
         }
 
-        ToolbarItem(placement: .primaryAction) {
-            Menu {
-                #if os(iOS)
-                if isMinimal {
-                    Button(sessionsTitle, systemImage: "sidebar.leading") { Keyboard.dismiss(); toggleSessions() }
+        if includeMenu {
+            ToolbarItem(placement: .primaryAction) {
+                Menu {
+                    #if os(iOS)
+                    if isMinimal {
+                        if listFillsWindow {
+                            Button(sessionsTitle, systemImage: "sidebar.leading") { Keyboard.dismiss(); toggleSessions() }
+                        }
+                        if hasConversation {
+                            Button(mode == .conversation ? "Show Terminal" : "Show Conversation",
+                                   systemImage: mode == .conversation ? "apple.terminal" : "bubble.left") { Keyboard.dismiss(); model.toggleMode(for: id) }
+                        }
+                        Divider()
+                    }
+                    #endif
+                    if isToolbarCrowded {
+                        if !filesShown {
+                            Button(filesTitle, systemImage: "folder") { toggleFiles(terminal) }
+                        }
+                        if !pinsOpen {
+                            Button("Pinned", systemImage: "pin") { togglePins() }
+                        }
+                    }
+                    Button("Screen", systemImage: "display") { showScreen(terminal.host) }
+                    Divider()
+                    if mode == .terminal {
+                        PhotosPicker(selection: $photos, maxSelectionCount: 10, selectionBehavior: .ordered, matching: .images) {
+                            Label("Attach Images", systemImage: "photo.badge.plus")
+                        }
+                        Divider()
+                    }
                     if hasConversation {
-                        Button(mode == .conversation ? "Show Terminal" : "Show Conversation",
-                               systemImage: mode == .conversation ? "apple.terminal" : "bubble.left") { Keyboard.dismiss(); model.toggleMode(for: id) }
+                        Button("Find", systemImage: "magnifyingglass") { window.findInConversation += 1 }
+                        Button("Select Messages", systemImage: "checkmark.circle") { window.selectInConversation += 1 }
                     }
-                    Divider()
-                }
-                #endif
-                if isToolbarCrowded {
-                    if !filesShown {
-                        Button(filesTitle, systemImage: "folder") { toggleFiles(terminal) }
+                    if identity != nil {
+                        Button("Session Info…", systemImage: "info.circle") { window.sessionInfo = id }
+                            .keyboardShortcut("i", modifiers: .command)
                     }
-                    if !pinsOpen {
-                        Button("Pinned", systemImage: "pin") { togglePins() }
+                    Button("New Terminal Here", systemImage: "apple.terminal") {
+                        newTerminalName = Self.freeName("\(terminal.sessionName)-terminal", on: terminal.host, in: model)
                     }
-                }
-                Button("Screen", systemImage: "display") { showScreen(terminal.host) }
-                Divider()
-                if mode == .terminal {
-                    PhotosPicker(selection: $photos, maxSelectionCount: 10, selectionBehavior: .ordered, matching: .images) {
-                        Label("Attach Images", systemImage: "photo.badge.plus")
+                    .keyboardShortcut("n", modifiers: [.command, .shift])
+                    if supportsMultipleWindows {
+                        Divider()
+                        Button("Move to New Window", systemImage: "macwindow.badge.plus") { model.openInNewWindow(id) }
                     }
-                    Divider()
-                }
-                if hasConversation {
-                    Button("Find", systemImage: "magnifyingglass") { window.findInConversation += 1 }
-                    Button("Select Messages", systemImage: "checkmark.circle") { window.selectInConversation += 1 }
-                }
-                if identity != nil {
-                    Button("Session Info…", systemImage: "info.circle") { window.sessionInfo = id }
-                        .keyboardShortcut("i", modifiers: .command)
-                }
-                Button("New Terminal Here", systemImage: "apple.terminal") {
-                    newTerminalName = freeName("\(terminal.sessionName)-terminal", on: terminal.host)
-                }
-                .keyboardShortcut("n", modifiers: [.command, .shift])
-                if supportsMultipleWindows {
-                    Divider()
-                    Button("Move to New Window", systemImage: "macwindow.badge.plus") { model.openInNewWindow(id) }
-                }
-                if terminal.isShell {
-                    Divider()
-                    Button("Close Shell", systemImage: "xmark") { model.closeShell(id) }
-                } else {
-                    Button("Reconnect", systemImage: "arrow.clockwise") { terminal.reconnect() }
-                    Divider()
-                    Button("Close", systemImage: "rectangle.portrait.and.arrow.right") {
-                        model.terminals.close(id)
-                        window.selectedID = nil
-                    }
-                }
-                if identity != nil {
-                    Button("End Session", systemImage: "xmark", role: .destructive) {
-                        if let session = model.session(id: id) { model.endSession(session) }
-                    }
-                    .tint(Theme.destructive)
-                }
-                #if os(iOS)
-                Divider()
-                Button("Settings", systemImage: "gearshape") { model.showSettings = true }
-                    .keyboardShortcut(",", modifiers: .command)
-                #endif
-            } label: {
-                Group {
-                    if uploading {
-                        Loading(size: .small)
-                            .transition(.opacity)
+                    if terminal.isShell {
+                        Divider()
+                        Button("Close Shell", systemImage: "xmark") { model.closeShell(id) }
                     } else {
-                        Image(systemName: "ellipsis")
-                            .transition(.opacity)
+                        Button("Reconnect", systemImage: "arrow.clockwise") { terminal.reconnect() }
+                        Divider()
+                        Button("Close", systemImage: "rectangle.portrait.and.arrow.right") {
+                            model.terminals.close(id)
+                            window.selectedID = nil
+                        }
                     }
+                    if identity != nil {
+                        Button("End Session", systemImage: "xmark", role: .destructive) {
+                            if let session = model.session(id: id) { model.endSession(session) }
+                        }
+                        .tint(Theme.destructive)
+                    }
+                    #if os(iOS)
+                    Divider()
+                    Button("Settings", systemImage: "gearshape") { model.showSettings = true }
+                        .keyboardShortcut(",", modifiers: .command)
+                    #endif
+                } label: {
+                    Group {
+                        if uploading {
+                            Loading(size: .small)
+                                .transition(.opacity)
+                        } else {
+                            Image(systemName: "ellipsis")
+                                .transition(.opacity)
+                        }
+                    }
+                    .animation(Motion.quick, value: uploading)
                 }
-                .animation(Motion.quick, value: uploading)
+                .accessibilityLabel("Session")
+                .menuIndicator(.hidden)
+                .simultaneousGesture(TapGesture().onEnded { if !isMinimal { Keyboard.dismiss() } })
+                .onChange(of: photos) { _, items in
+                    guard !items.isEmpty else { return }
+                    photos = []
+                    Task { for item in items { await attach(item, to: terminal) } }
+                }
             }
-            .accessibilityLabel("Session")
-            .menuIndicator(.hidden)
-            .simultaneousGesture(TapGesture().onEnded { if !isMinimal { Keyboard.dismiss() } })
-            .onChange(of: photos) { _, items in
-                guard !items.isEmpty else { return }
-                photos = []
-                Task { for item in items { await attach(item, to: terminal) } }
-            }
+            .toolbarPriority(high: true)
         }
-        .toolbarPriority(high: true)
     }
 
     #if os(iOS)
@@ -290,7 +298,7 @@ struct WorkspaceToolbar: ToolbarContent {
     }
 
     /// `base`, or base-2, base-3 and so on when a session on the host already has it.
-    private func freeName(_ base: String, on host: Host) -> String {
+    static func freeName(_ base: String, on host: Host, in model: AppModel) -> String {
         let clean = SessionStore.sanitize(base)
         let taken = Set(model.sessions.sessions.filter { $0.host == host.name && $0.socket == nil }.map(\.name))
         var name = clean

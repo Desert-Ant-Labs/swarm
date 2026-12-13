@@ -1,5 +1,8 @@
 import SwiftUI
 import Observation
+#if os(iOS)
+import UIKit
+#endif
 
 /// What one window shows: its session, whether its sidebar shows, and what's open over it. Each
 /// window has its own, so two windows show two sessions. A view in a window reads its window's
@@ -12,6 +15,9 @@ final class WindowState {
     #if os(macOS)
     /// The window itself, to tell session windows from the app's others.
     @ObservationIgnored weak var nsWindow: NSWindow?
+    #else
+    /// The window's scene, so standalone file windows can bring an existing session window forward.
+    @ObservationIgnored weak var uiScene: UIWindowScene?
     #endif
 
     /// The session on screen. A session shows in one window at a time, since its terminal can

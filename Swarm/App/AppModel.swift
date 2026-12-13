@@ -33,6 +33,8 @@ final class AppModel {
     private(set) var keyWindow: WindowState?
     /// Opens a window for a session, or brings forward the window that shows it; set by the first window.
     @ObservationIgnored var openWindowAction: ((String) -> Void)?
+    /// Opens a standalone file window from the root window's `openWindow` environment (reliable even from inside iOS sheets).
+    @ObservationIgnored var openFileWindowAction: ((FileWindowTarget) -> Void)?
 
     /// A selection made before any window opened, such as at launch, for the first window.
     @ObservationIgnored private var pendingSelection: String?

@@ -1,6 +1,8 @@
 import SwiftUI
 #if os(macOS)
 import AppKit
+#else
+import UIKit
 #endif
 
 /// A file in its own window, opened from the files panel.
@@ -23,11 +25,17 @@ extension EnvironmentValues {
     @Entry var fileWindowActions: FileWindowActions? = nil
     /// In a file's own window, where presenter mode is offered.
     @Entry var isFileWindow = false
+    /// Brings a main session window forward (or opens one) from a standalone file window.
+    @Entry var fileWindowOpenSessions: (@MainActor () -> Void)? = nil
 }
 
 /// Full Screen and Open in New Window, for a pane's menu.
 struct FileWindowMenuItems: View {
     @Environment(\.fileWindowActions) private var actions
+    @Environment(\.isFileWindow) private var isFileWindow
+    @Environment(\.panelShowsClose) private var hasClose
+    @Environment(\.openWindow) private var openWindow
+    @Environment(\.dismissWindow) private var dismissWindow
 
     var body: some View {
         if let actions {
@@ -35,6 +43,16 @@ struct FileWindowMenuItems: View {
             if let newWindow = actions.newWindow {
                 Button("Open in New Window", systemImage: "macwindow.badge.plus", action: newWindow)
             }
+            Divider()
+        } else if isFileWindow, !hasClose {
+            Button("New Window", systemImage: "macwindow.badge.plus") {
+                openWindow(id: MainWindow.id)
+            }
+            #if os(iOS)
+            Button("Close Window", systemImage: "xmark") {
+                dismissWindow()
+            }
+            #endif
             Divider()
         }
     }
@@ -44,9 +62,12 @@ struct FileWindowMenuItems: View {
 struct FileWindowMenu: View {
     var doc: RemoteDocument? = nil
     @Environment(\.fileWindowActions) private var actions
+    @Environment(\.isFileWindow) private var isFileWindow
+    @Environment(\.panelShowsClose) private var hasClose
+    @Environment(\.railSession) private var railSession
 
     var body: some View {
-        if actions != nil || doc != nil {
+        if actions != nil || doc != nil || (isFileWindow && !hasClose) || railSession != nil {
             Menu {
                 FileWindowMenuItems()
                 if let doc {
@@ -57,6 +78,11 @@ struct FileWindowMenu: View {
                     if doc.kind == .image { SaveToPhotosButton(host: doc.host, path: doc.path) }
                     #endif
                 }
+                #if os(iOS)
+                if let railSession {
+                    RailSessionOverflowSection(id: railSession)
+                }
+                #endif
             } label: {
                 Image(systemName: "ellipsis")
             }
@@ -74,6 +100,8 @@ struct FileWindow: View {
     var onClose: (() -> Void)?
     @State private var root: RemoteDocument
     @State private var stack: [RemoteDocument] = []
+    @Environment(AppModel.self) private var model
+    @Environment(\.openWindow) private var openWindow
     @Environment(\.dismissWindow) private var dismissWindow
 
     init(host: Host, path: String, onClose: (() -> Void)? = nil) {
@@ -90,6 +118,16 @@ struct FileWindow: View {
         }
         .environment(\.panelShowsClose, onClose != nil)
         .environment(\.isFileWindow, true)
+        #if os(iOS)
+        .environment(\.fileWindowOpenSessions, onClose == nil ? openSessionsWindow : nil)
+        .onAppear {
+            QuickAction.openNewWindow = { [openWindow] in openWindow(id: MainWindow.id) }
+            if QuickAction.pendingNewWindow {
+                QuickAction.pendingNewWindow = false
+                openWindow(id: MainWindow.id)
+            }
+        }
+        #endif
         #if os(macOS)
         // The file's header leads the bar; the system's "File" title pushed it off center.
         .toolbar(removing: .title)
@@ -97,6 +135,18 @@ struct FileWindow: View {
         #endif
         .canvasBackground()
     }
+
+    #if os(iOS)
+    /// Brings an existing session window forward, or opens a fresh one if all session windows were closed.
+    private func openSessionsWindow() {
+        Haptics.tap()
+        if let existingScene = model.windows.compactMap(\.uiScene).first {
+            UIApplication.shared.requestSceneSessionActivation(existingScene.session, userActivity: nil, options: nil)
+        } else {
+            openWindow(id: MainWindow.id)
+        }
+    }
+    #endif
 
     private func pane(_ doc: RemoteDocument, isRoot: Bool) -> some View {
         DocumentPane(doc: doc, isRoot: isRoot,
@@ -134,19 +184,36 @@ struct FileWindowScene: Scene {
 
     var body: some Scene {
         WindowGroup("File", id: FileWindowTarget.windowID, for: FileWindowTarget.self) { $target in
-            if let target, let host = model.hosts.host(named: target.host) {
-                FileWindow(host: host, path: target.path)
-                    #if os(macOS)
-                    .background { if target.fullScreen { EnterFullScreen() } }
-                    .frame(minWidth: 480, minHeight: 360)
-                    #endif
-                    .environment(model)
-                    .tint(Theme.accent)
-                    .appAppearance()
+            Group {
+                if let target, let host = model.hosts.host(named: target.host) {
+                    FileWindow(host: host, path: target.path)
+                        #if os(macOS)
+                        .background { if target.fullScreen { EnterFullScreen() } }
+                        .frame(minWidth: 480, minHeight: 360)
+                        #endif
+                } else {
+                    FileWindowUnavailable()
+                }
             }
+            .environment(model)
+            .tint(Theme.accent)
+            .appAppearance()
         }
         #if os(macOS)
         .defaultSize(width: 900, height: 1000)
         #endif
+    }
+}
+
+private struct FileWindowUnavailable: View {
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        EmptyState("File unavailable", symbol: "doc.questionmark") {
+            EmptyStateButton(title: "Open Sessions", symbol: "sidebar.leading") {
+                openWindow(id: MainWindow.id)
+            }
+        }
+        .canvasBackground()
     }
 }

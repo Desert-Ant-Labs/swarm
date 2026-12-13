@@ -24,7 +24,7 @@ struct VideoPane: View {
             }
         }
         .fillsCanvas()
-        .paneBar(title: doc.name, subtitle: doc.host.name, isRoot: isRoot, onClose: onClose) { actions }
+        .paneBar(title: doc.name, subtitle: doc.host.name, isRoot: isRoot, hasOwnMenu: true, onClose: onClose) { actions }
         .animation(Motion.gentle, value: player != nil || error != nil)
         // Again when the file changes on the host.
         .task(id: "\(doc.id) \(doc.version)") { await load() }

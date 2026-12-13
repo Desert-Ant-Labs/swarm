@@ -15,16 +15,18 @@ extension EnvironmentValues {
 
 extension View {
     /// A file pane's bar: title, subtitle, actions, and Close at the first page.
-    func paneBar<Actions: View>(title: String, subtitle: String = "", isRoot: Bool, onClose: @escaping () -> Void,
+    func paneBar<Actions: View>(title: String, subtitle: String = "", isRoot: Bool, hasOwnMenu: Bool = false,
+                                onClose: @escaping () -> Void,
                                 @ViewBuilder actions: () -> Actions) -> some View {
-        modifier(PaneBar(title: title, subtitle: subtitle, isRoot: isRoot, onClose: onClose, accessory: EmptyView(), actions: actions()))
+        modifier(PaneBar(title: title, subtitle: subtitle, isRoot: isRoot, hasOwnMenu: hasOwnMenu, onClose: onClose, accessory: EmptyView(), actions: actions()))
     }
 
     /// With an accessory in a glass of its own before the actions, such as the git branch.
-    func paneBar<Accessory: View, Actions: View>(title: String, subtitle: String = "", isRoot: Bool, onClose: @escaping () -> Void,
+    func paneBar<Accessory: View, Actions: View>(title: String, subtitle: String = "", isRoot: Bool, hasOwnMenu: Bool = false,
+                                                 onClose: @escaping () -> Void,
                                                  @ViewBuilder accessory: () -> Accessory,
                                                  @ViewBuilder actions: () -> Actions) -> some View {
-        modifier(PaneBar(title: title, subtitle: subtitle, isRoot: isRoot, onClose: onClose, accessory: accessory(), actions: actions()))
+        modifier(PaneBar(title: title, subtitle: subtitle, isRoot: isRoot, hasOwnMenu: hasOwnMenu, onClose: onClose, accessory: accessory(), actions: actions()))
     }
 }
 
@@ -34,9 +36,11 @@ struct PaneBar<Accessory: View, Actions: View>: ViewModifier {
     @Environment(\.panelShowsClose) private var hasClose
     @Environment(\.railSession) private var railSession
     @Environment(\.panelBack) private var panelBack
+    @Environment(\.fileWindowOpenSessions) private var fileWindowOpenSessions
     let title: String
     let subtitle: String
     let isRoot: Bool
+    var hasOwnMenu = false
     let onClose: () -> Void
     let accessory: Accessory
     let actions: Actions
@@ -85,6 +89,12 @@ struct PaneBar<Accessory: View, Actions: View>: ViewModifier {
                             .help("Close")
                             .accessibilityLabel("Close")
                     }
+                } else if isRoot, let openSessions = fileWindowOpenSessions, panelBack == nil {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button(action: openSessions) { Image(systemName: "sidebar.leading") }
+                            .help("Sessions")
+                            .accessibilityLabel("Sessions")
+                    }
                 }
                 if Accessory.self != EmptyView.self {
                     ToolbarItem(placement: .primaryAction) { accessory }
@@ -96,7 +106,7 @@ struct PaneBar<Accessory: View, Actions: View>: ViewModifier {
                 #if os(iOS)
                 if let railSession {
                     ToolbarSpacer(.fixed, placement: .primaryAction)
-                    RailSessionToolbar(id: railSession)
+                    RailSessionToolbar(id: railSession, includeMenu: !hasOwnMenu)
                 }
                 #endif
             }

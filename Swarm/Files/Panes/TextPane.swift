@@ -37,6 +37,7 @@ struct TextPane: View {
     @Environment(\.isRegularWidth) private var isRegularWidth
     @Environment(\.panelShowsClose) private var hasClose
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.railSession) private var railSession
     /// Multi-select state for picking Markdown blocks to copy or export.
     @State private var selection = MarkdownBlockSelection()
     @State private var drag = MarkdownDragTracker()
@@ -71,7 +72,7 @@ struct TextPane: View {
                 .scrollEdgeEffectStyle(.soft, for: [.top, .bottom])
                 .documentBackground()
                 .onGeometryChange(for: Bool.self) { $0.size.width < 560 } action: { narrow = $0 }
-                .paneBar(title: doc.name, subtitle: subtitle, isRoot: isRoot, onClose: onClose) { paneActions }
+                .paneBar(title: doc.name, subtitle: subtitle, isRoot: isRoot, hasOwnMenu: true, onClose: onClose) { paneActions }
                 .background {
                     Button("") { toggleEdit() }
                         .keyboardShortcut("e", modifiers: .command)
@@ -243,6 +244,11 @@ struct TextPane: View {
                     Divider()
                     Button("Close", systemImage: "xmark", action: onClose)
                 }
+                #if os(iOS)
+                if let railSession {
+                    RailSessionOverflowSection(id: railSession)
+                }
+                #endif
             } label: {
                 Image(systemName: "ellipsis")
             }

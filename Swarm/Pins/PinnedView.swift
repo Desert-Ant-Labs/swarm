@@ -151,6 +151,7 @@ private struct PinDetail: View {
     var onOpenSource: () -> Void
     @Environment(AppModel.self) private var model
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.railSession) private var railSession
     @State private var editing = false
     @State private var text = ""
 
@@ -227,6 +228,11 @@ private struct PinDetail: View {
                 Divider()
                 Button("Unpin", systemImage: "pin.slash", role: .destructive) { model.pins.unpin(pin) }
                     .tint(Theme.destructive)
+                #if os(iOS)
+                if let railSession {
+                    RailSessionOverflowSection(id: railSession)
+                }
+                #endif
             } label: {
                 Image(systemName: "ellipsis")
             }
@@ -304,7 +310,7 @@ private struct PinChrome<Actions: View>: ViewModifier {
         if inPanel {
             // The message shows its own source and date under the bar, so the bar only says where you are.
             content.paneBar(title: editing ? "Edit" : "Pinned", subtitle: editing ? "" : pin?.source.session ?? "",
-                            isRoot: false, onClose: {}) {
+                            isRoot: false, hasOwnMenu: !editing && pin != nil, onClose: {}) {
                 if editing {
                     ConfirmButton("Done", action: done)
                 } else {

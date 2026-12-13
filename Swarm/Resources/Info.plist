@@ -55,6 +55,17 @@
 		<key>UIApplicationSupportsMultipleScenes</key>
 		<true/>
 	</dict>
+	<key>UIApplicationShortcutItems</key>
+	<array>
+		<dict>
+			<key>UIApplicationShortcutItemIconSymbolName</key>
+			<string>macwindow.badge.plus</string>
+			<key>UIApplicationShortcutItemTitle</key>
+			<string>New Window</string>
+			<key>UIApplicationShortcutItemType</key>
+			<string>com.desertant.swarm.new-window</string>
+		</dict>
+	</array>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>fetch</string>

@@ -6,7 +6,8 @@ struct FileInspector: View {
     let id: String
     @Environment(AppModel.self) private var model
     @Environment(\.openWindow) private var openWindow
-    @Environment(\.supportsMultipleWindows) private var supportsMultipleWindows
+    @Environment(\.canOpenMultipleWindows) private var canOpenMultipleWindows
+    @Environment(\.isRegularWidth) private var isRegularWidth
     #if os(iOS)
     @State private var fullScreen: RemoteDocument?
     #endif
@@ -149,9 +150,26 @@ struct FileInspector: View {
         #else
         return FileWindowActions(
             fullScreen: { fullScreen = doc },
-            newWindow: supportsMultipleWindows ? { openWindow(id: FileWindowTarget.windowID, value: target) } : nil)
+            newWindow: canOpenMultipleWindows ? { openFileInNewWindow(target) } : nil)
         #endif
     }
+
+    #if os(iOS)
+    /// Opens the file in a new scene using the root window's `openWindow` action so it works even
+    /// when `FileInspector` is presented inside a compact sheet (such as folded Duo or Split View).
+    private func openFileInNewWindow(_ target: FileWindowTarget) {
+        let open = model.openFileWindowAction ?? { [openWindow] t in openWindow(id: FileWindowTarget.windowID, value: t) }
+        if !isRegularWidth {
+            model.files.closeFilesPanel(for: id)
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(150))
+                open(target)
+            }
+        } else {
+            open(target)
+        }
+    }
+    #endif
 
     /// Replaces the top file, so stepping through a folder doesn't stack up pages.
     private func swap(to path: String) {
