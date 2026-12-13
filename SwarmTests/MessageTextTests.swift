@@ -51,6 +51,20 @@ struct MessageTextTests {
         #expect(FileLinks.path(of: try #require(URL(string: "https://example.com/a.md"))) == nil)
     }
 
+    @Test func percentEncodedAndTildePathsLinkAndDecodeCleanly() throws {
+        let bare = "/Users/me/Library/Mobile%20Documents/iCloud~md~obsidian/Documents/Product%20Strategy/Ant%20Kernels%20benchmarks.md"
+        let decoded = "/Users/me/Library/Mobile Documents/iCloud~md~obsidian/Documents/Product Strategy/Ant Kernels benchmarks.md"
+        let linkedBare = FileLinks.linkify("  - \(bare) (updated)")
+        #expect(linkedBare == "  - [\(decoded)](swarm-file:\(bare)) (updated)")
+
+        let linkedCode = FileLinks.linkify("See `\(decoded)` now")
+        #expect(linkedCode == "See [`\(decoded)`](swarm-file:\(bare)) now")
+
+        let url = try #require(URL(string: "swarm-file:\(bare)"))
+        #expect(FileLinks.path(of: url) == decoded)
+        #expect(FileLinks.copyables(in: "  - \(bare)") == [.path(decoded)])
+    }
+
     @Test func singleLabelHostURLsBecomeLinksWithoutTouchingDottedOrExistingLinks() {
         #expect(FileLinks.linkify("  - http://dev-mac:8765/kernels/") == "  - [http://dev-mac:8765/kernels/](http://dev-mac:8765/kernels/)")
         #expect(FileLinks.linkify("Open (http://dev-mac:8765/index.html).") == "Open ([http://dev-mac:8765/index.html](http://dev-mac:8765/index.html)).")
@@ -59,6 +73,9 @@ struct MessageTextTests {
         #expect(FileLinks.linkify("See <http://dev-mac:8765/kernels/>") == "See <http://dev-mac:8765/kernels/>")
         #expect(FileLinks.linkify("Visit https://example.com/a.html") == "Visit https://example.com/a.html")
         #expect(FileLinks.linkify("http://192.0.2.1:8765/app") == "http://192.0.2.1:8765/app")
+        // Closing Markdown emphasis/strikethrough delimiters stay outside the URL.
+        #expect(FileLinks.linkify("Live at: **http://dev-mac:4400/decks/ant-kernels/**") == "Live at: **[http://dev-mac:4400/decks/ant-kernels/](http://dev-mac:4400/decks/ant-kernels/)**")
+        #expect(FileLinks.linkify("*http://dev-mac:4400/a/* and ~~http://dev-mac:4400/b~~ and __http://dev-mac:4400/c/__") == "*[http://dev-mac:4400/a/](http://dev-mac:4400/a/)* and ~~[http://dev-mac:4400/b](http://dev-mac:4400/b)~~ and __[http://dev-mac:4400/c/](http://dev-mac:4400/c/)__")
     }
 
     @Test func userBubbleParagraphsSpaceStackedSentencesButKeepListsTight() {

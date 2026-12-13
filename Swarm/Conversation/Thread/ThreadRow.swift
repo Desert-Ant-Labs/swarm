@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// One block of the conversation, with what a long-press or right-click offers for it.
 struct ThreadRow: View, Equatable {
@@ -30,7 +31,7 @@ struct ThreadRow: View, Equatable {
             UserBubble(text: text, images: images, host: conversation.host, segments: conversation.segments)
                 .menu {
                     guard !isSelecting else { return [] }
-                    return copyItems(text, copyables: block.copyables) + selectTextAction(text) + [pinAction(text)] + unreadAction + selectAction
+                    return copyItems(text) + selectTextAction(text) + [pinAction(text)] + unreadAction + selectAction
                 } preview: {
                     MessageMenuPreview(maxWidth: previewWidth, maxHeight: 280, background: Theme.surface,
                                        padding: 0, shrinkToFit: true) {
@@ -43,7 +44,7 @@ struct ThreadRow: View, Equatable {
                 .environment(\.selectThreadBlock, isSelecting ? nil : onSelect)
                 .menu {
                     guard !isSelecting else { return [] }
-                    return copyItems(text, copyables: block.copyables) + selectTextAction(text) + [
+                    return copyItems(text) + selectTextAction(text) + [
                         MenuAction("Quote in Reply", symbol: "text.quote") {
                             conversation.replyWith = ReplyMaterial(kind: .quote(text))
                         },
@@ -90,7 +91,7 @@ struct ThreadRow: View, Equatable {
             SummaryRow(text: text)
                 .menu {
                     guard !isSelecting else { return [] }
-                    return copyItems(text, copyables: block.copyables) + selectTextAction(text) + selectAction
+                    return copyItems(text) + selectTextAction(text) + selectAction
                 } preview: {
                     MessageMenuPreview(maxWidth: previewWidth, maxHeight: 320, background: Theme.canvas,
                                        padding: ChatStyle.space(Space.l)) {
@@ -101,7 +102,7 @@ struct ThreadRow: View, Equatable {
             SummaryRow(text: text, title: "Skill: \(name)", symbol: "book.pages")
                 .menu {
                     guard !isSelecting else { return [] }
-                    return copyItems(text, copyables: block.copyables) + selectTextAction(text) + selectAction
+                    return copyItems(text) + selectTextAction(text) + selectAction
                 } preview: {
                     MessageMenuPreview(maxWidth: previewWidth, maxHeight: 320, background: Theme.canvas,
                                        padding: ChatStyle.space(Space.l)) {
@@ -113,7 +114,7 @@ struct ThreadRow: View, Equatable {
                        symbol: from == nil ? "person.2" : "bubble.left.and.text.bubble.right", prominent: true)
                 .menu {
                     guard !isSelecting else { return [] }
-                    return copyItems(text, copyables: block.copyables) + selectTextAction(text) + selectAction
+                    return copyItems(text) + selectTextAction(text) + selectAction
                 } preview: {
                     MessageMenuPreview(maxWidth: previewWidth, maxHeight: 320, background: Theme.canvas,
                                        padding: ChatStyle.space(Space.l)) {
@@ -128,13 +129,34 @@ struct ThreadRow: View, Equatable {
         isRegularWidth ? 480 : 340
     }
 
-    private func copyItems(_ text: String, copyables: [FileLinks.Copyable]? = nil) -> [MenuAction] {
-        MessageCopy.items(text, copyables: copyables) {
-            if let png = ThreadExport.png(for: [block], host: conversation.host,
-                                          segments: conversation.segments, colorScheme: colorScheme) {
-                Pasteboard.setImage(png, ext: "png")
+    private var fileStem: String {
+        let base = conversation.session.name.replacingOccurrences(of: #"[^A-Za-z0-9._-]+"#, with: "-", options: .regularExpression)
+        return base.isEmpty ? "message" : base
+    }
+
+    private func copyItems(_ text: String) -> [MenuAction] {
+        let stem = fileStem
+        return MessageCopy.items(
+            text,
+            copyAsImage: {
+                if let png = ThreadExport.png(for: [block], host: conversation.host,
+                                              segments: conversation.segments, colorScheme: colorScheme) {
+                    Pasteboard.setImage(png, ext: "png")
+                    Haptics.success()
+                }
+            },
+            shareAsImage: {
+                if let png = ThreadExport.png(for: [block], host: conversation.host,
+                                              segments: conversation.segments, colorScheme: colorScheme) {
+                    Haptics.tap()
+                    ThreadExport.export(png, suggestedName: "\(stem).png", contentType: .png)
+                }
+            },
+            shareAsMarkdown: {
+                Haptics.tap()
+                ThreadExport.export(Data(text.utf8), suggestedName: "\(stem).md", contentType: .plainText)
             }
-        }
+        )
     }
 
     private var selectAction: [MenuAction] {
@@ -179,9 +201,9 @@ struct ThreadRow: View, Equatable {
     }
 }
 
-/// Bounded, opaque rounded card shown when long-pressing a message on iPhone and iPad, so
-/// transparent or tall messages never float over the composer or navigation bar.
-private struct MessageMenuPreview<Content: View>: View {
+/// Bounded, opaque rounded card shown when long-pressing a message or Markdown block on iPhone
+/// and iPad, so transparent or tall content never floats awkwardly over chrome.
+struct MessageMenuPreview<Content: View>: View {
     let maxWidth: CGFloat
     let maxHeight: CGFloat
     let background: Color

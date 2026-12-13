@@ -17,15 +17,58 @@ struct CopyMenuTests {
         #expect(FileLinks.copyables(in: text) == [.path("Swarm/App/Main.swift"), .path("/Users/me/app/README.md"), .code("npm run dev")])
     }
 
-    @Test func plainTextOffersNothingExtra() {
+    @Test func copyAsMenuIsMinimalAndIncludesShareWhenProvided() {
         #expect(FileLinks.copyables(in: "All done, nothing to copy.").isEmpty)
         let items = MessageCopy.items("All done.")
         #expect(items.map(\.title) == ["Copy", "Copy As"])
-        #expect(items[1].children.map(\.title) == ["Copy as Markdown"])
+        #expect(items[1].children.map(\.title) == ["Plain Text", "Markdown"])
 
-        let withImage = MessageCopy.items("Changed `App.swift`.", copyAsImage: {})
-        #expect(withImage.map(\.title) == ["Copy", "Copy As"])
-        #expect(withImage[1].children.map(\.title) == ["Copy as Markdown", "Copy as Image", "Copy App.swift"])
+        let withImageAndShare = MessageCopy.items("Changed `App.swift`.",
+                                                  copyAsImage: {},
+                                                  shareAsImage: {},
+                                                  shareAsMarkdown: {})
+        #expect(withImageAndShare.map(\.title) == ["Copy", "Copy As", "Share"])
+        #expect(withImageAndShare[1].children.map(\.title) == ["Plain Text", "Markdown", "Image"])
+        #expect(withImageAndShare[2].children.map(\.title) == ["Image…", "Markdown…"])
+    }
+
+    @Test func richTextConvertsMarkdownForSlackAndFormattedApps() {
+        let md = """
+        ## Summary
+
+        Built **fast** *kernels* with `foo_bar_baz` and ~~old~~ paths, plus [site](https://example.com/a) and [local](/tmp/a.md).
+
+        - First item
+          - Nested item
+        - [x] Shipped
+
+        > Quoted note
+
+        ```swift
+        let x = a < b && c > d
+        ```
+
+        | Model | Speed |
+        | --- | ---: |
+        | Gemma | 688 |
+        """
+        let html = RichTextCopy.htmlBody(from: md)
+        #expect(html.contains("<h2><strong>Summary</strong></h2>"))
+        #expect(html.contains("<strong>fast</strong>"))
+        #expect(html.contains("<em>kernels</em>"))
+        #expect(html.contains("<code>foo_bar_baz</code>"))
+        #expect(html.contains("<s>old</s>"))
+        #expect(html.contains("<a href=\"https://example.com/a\">site</a>"))
+        // Local paths stay plain text rather than broken file links.
+        #expect(!html.contains("/tmp/a.md"))
+        #expect(html.contains("and local."))
+        #expect(html.contains("<ul><li>First item<ul><li>Nested item</li></ul></li><li>☑ Shipped</li></ul>"))
+        #expect(html.contains("<blockquote><p>Quoted note</p></blockquote>"))
+        #expect(html.contains("<pre><code>let x = a &lt; b &amp;&amp; c &gt; d</code></pre>"))
+        #expect(html.contains("<table><thead><tr><th>Model</th><th style=\"text-align:right\">Speed</th></tr></thead><tbody><tr><td>Gemma</td><td style=\"text-align:right\">688</td></tr></tbody></table>"))
+
+        // Underscores inside identifiers outside backticks never become italics.
+        #expect(RichTextCopy.renderInline("use hybrid_cuda_fast here") == "use hybrid_cuda_fast here")
     }
 
     @Test func tableTitleIncludesHeadingBoldOrColonLeadIn() throws {

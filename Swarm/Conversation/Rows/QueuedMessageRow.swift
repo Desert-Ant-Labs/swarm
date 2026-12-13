@@ -109,7 +109,7 @@ private struct SwipeToDelete: ViewModifier {
                     }
                     .onEnded { g in
                         if offset < -Self.threshold {
-                            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                            Haptics.stop()
                             withAnimation(Motion.quick) { offset = -600 }
                             action()
                         } else {

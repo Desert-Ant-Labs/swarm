@@ -9,6 +9,8 @@ extension EnvironmentValues {
     @Entry var markdownSource: String? = nil
     /// Starts thread multi-select with the enclosing conversation block, when inside a thread.
     @Entry var selectThreadBlock: (() -> Void)? = nil
+    /// Starts block multi-select with the enclosing Markdown block, when inside a Markdown preview.
+    @Entry var selectMarkdownBlock: (() -> Void)? = nil
 }
 
 extension View {
@@ -25,27 +27,53 @@ private struct TableMenu: ViewModifier {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.markdownSource) private var markdownSource
     @Environment(\.selectThreadBlock) private var selectThreadBlock
+    @Environment(\.selectMarkdownBlock) private var selectMarkdownBlock
 
     func body(content view: Content) -> some View {
         view.menu {
             guard let table = CopiedTable(markdown: content.renderMarkdown()) else { return [] }
             let title = markdownSource.flatMap { CopiedTable.title(before: table, in: $0) }
-            var actions = [
-                MenuAction("Copy Table", symbol: "tablecells") { Pasteboard.setTable(table) },
-                MenuAction("Copy Table as Image", symbol: "photo") {
-                    if let png = TableImage.png(table, title: title, textSize: textSize, colorScheme: colorScheme) {
-                        Pasteboard.setImage(png, ext: "png")
-                    }
-                },
-            ]
+            var actions = [MenuAction("Copy Table", symbol: "tablecells") { Pasteboard.setTable(table) }]
+            if let title {
+                actions.append(MenuAction("Copy Image", symbol: "photo") { copyImage(table, title: nil) })
+                actions.append(MenuAction("Copy Image with Header", symbol: "photo") { copyImage(table, title: title) })
+                actions.append(MenuAction("Share Image", symbol: "square.and.arrow.up", children: [
+                    MenuAction("Without Header…", symbol: "photo") { shareImage(table, title: nil, suggestedTitle: title) },
+                    MenuAction("With Header…", symbol: "photo") { shareImage(table, title: title, suggestedTitle: title) },
+                ]))
+            } else {
+                actions.append(MenuAction("Copy Image", symbol: "photo") { copyImage(table, title: nil) })
+                actions.append(MenuAction("Share Image…", symbol: "square.and.arrow.up") {
+                    shareImage(table, title: nil, suggestedTitle: nil)
+                })
+            }
             #if !os(macOS)
             if let selectThreadBlock {
                 actions.append(MenuAction("Select Messages…", symbol: "checkmark.circle", action: selectThreadBlock))
+            } else if let selectMarkdownBlock {
+                actions.append(MenuAction("Select…", symbol: "checkmark.circle", action: selectMarkdownBlock))
             }
             #endif
             return actions
         } preview: {
             TableMenuPreview(content: content, markdownSource: markdownSource, textSize: textSize)
+        }
+    }
+
+    private func copyImage(_ table: CopiedTable, title: String?) {
+        if let png = TableImage.png(table, title: title, textSize: textSize, colorScheme: colorScheme) {
+            Pasteboard.setImage(png, ext: "png")
+            Haptics.success()
+        }
+    }
+
+    private func shareImage(_ table: CopiedTable, title: String?, suggestedTitle: String?) {
+        if let png = TableImage.png(table, title: title, textSize: textSize, colorScheme: colorScheme) {
+            Haptics.tap()
+            let stem = (suggestedTitle ?? "table")
+                .replacingOccurrences(of: #"[^A-Za-z0-9._-]+"#, with: "-", options: .regularExpression)
+                .trimmingCharacters(in: CharacterSet(charactersIn: "-"))
+            ThreadExport.export(png, suggestedName: "\(stem.isEmpty ? "table" : stem).png", contentType: .png)
         }
     }
 }

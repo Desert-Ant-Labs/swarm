@@ -288,50 +288,7 @@ private struct ThreadSnapshot: View {
 
 private extension MarkdownUI.Theme {
     @MainActor static var exportChat: MarkdownUI.Theme {
-        let body = ChatStyle.bodySize
-        return prose(body: body, headings: 0.55, wideTables: false)
-            .codeBlock { configuration in
-                let language = configuration.language?.trimmingCharacters(in: .whitespaces) ?? ""
-                let hasLanguage = !language.isEmpty
-                VStack(alignment: .leading, spacing: 0) {
-                    if hasLanguage {
-                        Text(language.uppercased())
-                            .font(.system(size: (body * 0.66).rounded(), weight: .semibold))
-                            .tracking(body * 0.04)
-                            .foregroundStyle(.tertiary)
-                            .relativePadding(.horizontal, length: .em(1.2))
-                            .relativePadding(.top, length: .em(0.85))
-                    }
-                    configuration.label
-                        .fixedSize(horizontal: false, vertical: true)
-                        .relativeLineSpacing(.em(0.38))
-                        .markdownTextStyle {
-                            FontFamily(.custom(Theme.fontRegular))
-                            FontSize(.em(0.84))
-                        }
-                        .relativePadding(.horizontal, length: .em(1.2))
-                        .relativePadding(.top, length: .em(hasLanguage ? 0.45 : 1))
-                        .relativePadding(.bottom, length: .em(1))
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Theme.surface, in: RoundedRectangle.rounded(Radius.s + 2))
-                .overlay {
-                    RoundedRectangle.rounded(Radius.s + 2)
-                        .strokeBorder(Theme.hairline, lineWidth: 0.5)
-                }
-                .relativePadding(.bottom, length: .em(0.9))
-                .markdownMargin(top: .em(1.4), bottom: .em(0.9))
-            }
-            .table { configuration in
-                Group {
-                    if let table = CopiedTable(markdown: configuration.content.renderMarkdown()) {
-                        TableImage(table: table, textSize: body, padding: 0)
-                    } else {
-                        configuration.label
-                    }
-                }
-                .markdownMargin(top: .em(1.2), bottom: .em(1.6))
-            }
+        exportProse(body: ChatStyle.bodySize, headings: 0.55)
     }
 }
 
@@ -385,9 +342,10 @@ struct ThreadSelectionBar: View {
 
                 // A menu ignores the glass button style on the Mac, so its label carries the glass.
                 Menu {
-                    Button("Copy as Text", systemImage: "doc.on.doc") { copyText() }
-                    Button("Copy as Markdown", systemImage: "text.document") { copyMarkdown() }
-                    Button("Copy as Image", systemImage: "photo") { copyImage() }
+                    Button("Rich Text", systemImage: "doc.richtext") { copyRichText() }
+                    Button("Plain Text", systemImage: "doc.plaintext") { copyText() }
+                    Button("Markdown", systemImage: "text.document") { copyMarkdown() }
+                    Button("Image", systemImage: "photo") { copyImage() }
                 } label: {
                     glassMenuLabel(title: "Copy", symbol: "doc.on.doc")
                 }
@@ -400,12 +358,12 @@ struct ThreadSelectionBar: View {
                 .disabled(!hasSelection)
 
                 Menu {
-                    Button("Export Image…", systemImage: "photo") { exportImage() }
-                    Button("Export Markdown…", systemImage: "text.document") { exportMarkdown() }
+                    Button("Image…", systemImage: "photo") { exportImage() }
+                    Button("Markdown…", systemImage: "text.document") { exportMarkdown() }
                 } label: {
-                    glassMenuLabel(title: "Export", symbol: "square.and.arrow.up")
+                    glassMenuLabel(title: "Share", symbol: "square.and.arrow.up")
                 }
-                .accessibilityLabel("Export")
+                .accessibilityLabel("Share")
                 .menuStyle(.button)
                 .buttonStyle(.plain)
                 .menuIndicator(.hidden)
@@ -470,13 +428,21 @@ struct ThreadSelectionBar: View {
         }
     }
 
+    private func copyRichText() {
+        Pasteboard.setMarkdownRichText(ThreadExport.markdown(for: chosen, agentName: conversation.agent.shortName))
+        Haptics.success()
+        flash("Copied rich text")
+    }
+
     private func copyText() {
         Pasteboard.string = ThreadExport.plainText(for: chosen, agentName: conversation.agent.shortName)
-        flash("Copied text")
+        Haptics.success()
+        flash("Copied plain text")
     }
 
     private func copyMarkdown() {
         Pasteboard.string = ThreadExport.markdown(for: chosen, agentName: conversation.agent.shortName)
+        Haptics.success()
         flash("Copied Markdown")
     }
 
@@ -484,17 +450,20 @@ struct ThreadSelectionBar: View {
         guard let png = ThreadExport.png(for: chosen, host: conversation.host,
                                          segments: conversation.segments, colorScheme: colorScheme) else { return }
         Pasteboard.setImage(png, ext: "png")
+        Haptics.success()
         flash("Copied image")
     }
 
     private func exportImage() {
         guard let png = ThreadExport.png(for: chosen, host: conversation.host,
                                          segments: conversation.segments, colorScheme: colorScheme) else { return }
+        Haptics.tap()
         ThreadExport.export(png, suggestedName: "\(fileStem).png", contentType: .png)
     }
 
     private func exportMarkdown() {
         let md = ThreadExport.markdown(for: chosen, agentName: conversation.agent.shortName)
+        Haptics.tap()
         ThreadExport.export(Data(md.utf8), suggestedName: "\(fileStem).md", contentType: .plainText)
     }
 }
@@ -521,6 +490,7 @@ struct SelectTextSheet: View {
                     ToolbarItem(placement: .cancellationAction) {
                         Button("Copy All", systemImage: "doc.on.doc") {
                             Pasteboard.string = message.text
+                            Haptics.success()
                             dismiss()
                         }
                     }

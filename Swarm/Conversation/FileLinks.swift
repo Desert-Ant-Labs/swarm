@@ -6,9 +6,9 @@ enum FileLinks {
     static let scheme = "swarm-file"
 
     private static let fileTypes: Set<String> = [
-        "md", "markdown", "txt", "swift", "py", "js", "ts", "tsx", "jsx", "json", "yml", "yaml",
-        "toml", "sh", "zsh", "html", "css", "rs", "go", "c", "h", "m", "cpp", "java", "kt",
-        "rb", "sql", "xml", "plist", "csv", "log", "conf", "ini", "env", "xcconfig",
+        "md", "markdown", "txt", "swift", "py", "js", "ts", "tsx", "jsx", "json", "jsonl", "yml", "yaml",
+        "toml", "sh", "zsh", "html", "css", "rs", "go", "c", "h", "hpp", "m", "mm", "cc", "cpp", "cu", "cuh", "metal",
+        "java", "kt", "rb", "sql", "xml", "plist", "csv", "log", "conf", "ini", "env", "xcconfig",
         "png", "jpg", "jpeg", "gif", "webp", "heic", "pdf", "stl", "scad", "obj", "3mf", "usdz",
     ]
 
@@ -54,13 +54,13 @@ enum FileLinks {
                 let t = text as NSString
                 for m in barePath.matches(in: text, range: NSRange(location: 0, length: t.length)) {
                     let p = t.substring(with: m.range(at: 1))
-                    if looksLikeFile(p) { add(.path(stripLine(p))) }
+                    if looksLikeFile(p) { add(.path(normalizedPath(p))) }
                 }
             }
             for m in codeSpan.matches(in: line, range: NSRange(location: 0, length: ns.length)) {
                 bare(ns.substring(with: NSRange(location: cursor, length: m.range.location - cursor)))
                 let inner = ns.substring(with: m.range(at: 1)).trimmingCharacters(in: .whitespaces)
-                add(looksLikeFile(inner) ? .path(stripLine(inner)) : .code(inner))
+                add(looksLikeFile(inner) ? .path(normalizedPath(inner)) : .code(inner))
                 cursor = m.range.location + m.range.length
             }
             bare(ns.substring(from: cursor))
@@ -80,30 +80,50 @@ enum FileLinks {
     }
 
     private static let trailingLine = NSRegularExpression.fixed(#"(:\d+){1,2}$"#)
-    private static let fileChars = NSRegularExpression.fixed(#"^[\w.~/@+\-]+$"#)
+    private static let fileChars = NSRegularExpression.fixed(#"^(?:[\w.~/@+\-]|%[0-9A-Fa-f]{2})+$"#)
+    /// Rooted macOS/iCloud paths with spaces (e.g. `/Users/.../Mobile Documents/.../File.md`) inside code spans.
+    private static let rootedSpacePath = NSRegularExpression.fixed(#"^~?/(?:[\w.~@+\- ]+/)*[\w.~@+\- ]+\.[A-Za-z0-9]{1,8}$"#)
 
     /// `path` without a trailing :line or :line:column.
     private static func stripLine(_ s: String) -> String {
         trailingLine.replacing(in: s, with: "")
     }
 
+    /// Decodes percent-encoded file paths (such as `%20` from `file://` URLs) before linking or copying
+    /// so `link(_:to:)` never double-encodes `%` into `%2520`.
+    private static func normalizedPath(_ s: String) -> String {
+        let stripped = stripLine(s)
+        return stripped.contains("%") ? (stripped.removingPercentEncoding ?? stripped) : stripped
+    }
+
+    private static func displayLabel(_ s: String) -> String {
+        s.contains("%") ? (s.removingPercentEncoding ?? s) : s
+    }
+
     private static func looksLikeFile(_ s: String) -> Bool {
         let p = stripLine(s)
-        guard !p.isEmpty, !p.contains(" "), !p.contains("://"),
-              fileChars.matches(p) else { return false }
+        guard !p.isEmpty, !p.contains("://") else { return false }
+        if p.contains(" ") {
+            guard (p.hasPrefix("/") || p.hasPrefix("~/")), !p.hasSuffix("/"),
+                  rootedSpacePath.matches(p) else { return false }
+            let ext = (p as NSString).pathExtension.lowercased()
+            return fileTypes.contains(ext)
+        }
+        guard fileChars.matches(p) else { return false }
         if p.hasPrefix("/") || p.hasPrefix("~/") { return p.count > 1 && !p.hasSuffix("/") }
         let ext = (p as NSString).pathExtension.lowercased()
         return fileTypes.contains(ext) && (p.contains("/") || !p.hasPrefix("."))
     }
 
     private static let codeSpan = NSRegularExpression.fixed(#"(?<![\[`])`([^`\n]+)`(?![`\]])"#)
-    /// An absolute or ~ path with a file type, not already part of a link or code.
+    /// An absolute or ~ path with a file type (allowing `~` and `%XX` escapes in components),
+    /// not already part of a link or code.
     private static let barePath = NSRegularExpression.fixed(
-        #"(?<![\w/(\[`<.:])(~?/[\w.@+\-]+(?:/[\w.@+\-]+)*\.[A-Za-z0-9]{1,8}(?::\d+){0,2})(?![\w/`\]])"#)
+        #"(?<![\w/(\[`<.:])(~?/(?:[\w.~@+\-]|%[0-9A-Fa-f]{2})+(?:/(?:[\w.~@+\-]|%[0-9A-Fa-f]{2})+)*\.[A-Za-z0-9]{1,8}(?::\d+){0,2})(?![\w/`\]])"#)
     /// A bare http(s) URL whose host has no dot (Tailscale MagicDNS, localhost, LAN hosts).
     /// GFM autolinks only hosts containing a dot, so these need explicit Markdown link syntax.
     private static let singleLabelURL = NSRegularExpression.fixed(
-        #"(?<![\w\[`<])(https?://[A-Za-z0-9](?:[A-Za-z0-9\-]*[A-Za-z0-9])?(?::\d{1,5})?(?:/[^\s<>\[\]`"']*)?)(?![\w.`\]])"#)
+        #"(?<![A-Za-z0-9\[`<])(https?://[A-Za-z0-9](?:[A-Za-z0-9\-]*[A-Za-z0-9])?(?::\d{1,5})?(?:/[^\s<>\[\]`"']*)?)(?![A-Za-z0-9.`\]])"#)
 
     private static func isSingleLabelURL(_ s: String) -> Bool {
         let range = NSRange(location: 0, length: (s as NSString).length)
@@ -111,12 +131,17 @@ enum FileLinks {
         return URL(string: s)?.host.map { !$0.contains(".") } == true
     }
 
-    /// Trims trailing sentence punctuation from a bare URL while keeping balanced parentheses inside it.
-    private static func splitTrailingPunctuation(_ url: String) -> (url: String, trailing: String) {
+    /// Trims trailing sentence punctuation and closing Markdown delimiters (`**`, `*`, `~~`, matching `__`/`_`)
+    /// from a bare URL while keeping balanced parentheses inside it.
+    private static func splitTrailingPunctuation(_ url: String, preceding: String = "") -> (url: String, trailing: String) {
         var core = url
         var trailing = ""
+        var leadingUnderscores = preceding.reversed().prefix(while: { $0 == "_" }).count
         while let last = core.last {
-            if ".,;:!?".contains(last) {
+            if ".,;:!?*~".contains(last) {
+                trailing.insert(core.removeLast(), at: trailing.startIndex)
+            } else if last == "_", leadingUnderscores > 0 {
+                leadingUnderscores -= 1
                 trailing.insert(core.removeLast(), at: trailing.startIndex)
             } else if last == ")" {
                 let opens = core.filter { $0 == "(" }.count
@@ -143,7 +168,7 @@ enum FileLinks {
             let inner = ns.substring(with: m.range(at: 1))
             let whole = ns.substring(with: m.range)
             if looksLikeFile(inner) {
-                result += link(whole, to: stripLine(inner))
+                result += link("`\(displayLabel(inner))`", to: normalizedPath(inner))
             } else if isSingleLabelURL(inner) {
                 result += "[\(whole)](\(inner))"
             } else {
@@ -166,9 +191,10 @@ enum FileLinks {
             // Leave Markdown link destinations `[label](http://...)` alone.
             if start >= 2, ns.substring(with: NSRange(location: start - 2, length: 2)) == "](" { continue }
             let raw = ns.substring(with: m.range(at: 1))
-            let (url, trailing) = splitTrailingPunctuation(raw)
+            let before = ns.substring(with: NSRange(location: cursor, length: start - cursor))
+            let (url, trailing) = splitTrailingPunctuation(raw, preceding: before)
             guard URL(string: url)?.host.map({ !$0.contains(".") }) == true else { continue }
-            out += linkBarePaths(ns.substring(with: NSRange(location: cursor, length: start - cursor)))
+            out += linkBarePaths(before)
             out += "[\(url)](\(url))\(trailing)"
             cursor = start + m.range.length
         }
@@ -183,7 +209,7 @@ enum FileLinks {
         for m in barePath.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
             out += ns.substring(with: NSRange(location: cursor, length: m.range.location - cursor))
             let p = ns.substring(with: m.range(at: 1))
-            out += looksLikeFile(p) ? link(p, to: stripLine(p)) : p
+            out += looksLikeFile(p) ? link(displayLabel(p), to: normalizedPath(p)) : p
             cursor = m.range.location + m.range.length
         }
         return out + ns.substring(from: cursor)

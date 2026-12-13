@@ -96,31 +96,37 @@ private struct MenuActionList: View {
 }
 #endif
 
-/// Streamlined copy menu for a message: top-level Copy (plain text) plus a Copy As submenu holding
-/// Markdown, optional Image rendering, and any extracted file paths or inline code snippets.
+/// Streamlined copy and share menu for a message: top-level Copy (rich text with plain-text
+/// fallback), a compact Copy As submenu, and an optional Share submenu (Save to Files / Share Sheet).
 enum MessageCopy {
-    static func items(_ markdown: String, copyables: [FileLinks.Copyable]? = nil,
-                      copyAsImage: (() -> Void)? = nil) -> [MenuAction] {
-        var secondary: [MenuAction] = [
-            MenuAction("Copy as Markdown", symbol: "text.document") { Pasteboard.string = markdown },
+    static func items(_ markdown: String,
+                      copyAsImage: (() -> Void)? = nil,
+                      shareAsImage: (() -> Void)? = nil,
+                      shareAsMarkdown: (() -> Void)? = nil) -> [MenuAction] {
+        var copyAs: [MenuAction] = [
+            MenuAction("Plain Text", symbol: "doc.plaintext") { Pasteboard.string = plainText(markdown) },
+            MenuAction("Markdown", symbol: "text.document") { Pasteboard.string = markdown },
         ]
         if let copyAsImage {
-            secondary.append(MenuAction("Copy as Image", symbol: "photo", action: copyAsImage))
+            copyAs.append(MenuAction("Image", symbol: "photo", action: copyAsImage))
         }
-        secondary += (copyables ?? FileLinks.copyables(in: markdown)).map(item)
-        return [
-            MenuAction("Copy", symbol: "doc.on.doc") { Pasteboard.string = plainText(markdown) },
-            MenuAction("Copy As", symbol: "square.on.square", children: secondary),
+        var actions: [MenuAction] = [
+            MenuAction("Copy", symbol: "doc.on.doc") { Pasteboard.setMarkdownRichText(markdown) },
+            MenuAction("Copy As", symbol: "square.on.square", children: copyAs),
         ]
-    }
-
-    private static func item(_ copyable: FileLinks.Copyable) -> MenuAction {
-        switch copyable {
-        case .path(let path):
-            MenuAction("Copy \(shortened(path))", symbol: "doc") { Pasteboard.string = path }
-        case .code(let code):
-            MenuAction("Copy \(shortened(code))", symbol: "chevron.left.forwardslash.chevron.right") { Pasteboard.string = code }
+        var share: [MenuAction] = []
+        if let shareAsImage {
+            share.append(MenuAction("Image…", symbol: "photo", action: shareAsImage))
         }
+        if let shareAsMarkdown {
+            share.append(MenuAction("Markdown…", symbol: "text.document", action: shareAsMarkdown))
+        }
+        if share.count == 1, let single = share.first {
+            actions.append(MenuAction("Share…", symbol: "square.and.arrow.up", action: single.action))
+        } else if !share.isEmpty {
+            actions.append(MenuAction("Share", symbol: "square.and.arrow.up", children: share))
+        }
+        return actions
     }
 
     /// One line of at most 50 characters, cut in the middle, where a path's least telling part is.
