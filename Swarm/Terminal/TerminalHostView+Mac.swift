@@ -5,19 +5,26 @@ import SwiftTerm
 /// Hosts a session's long-lived TerminalView, moved between containers and never recreated so scrollback survives.
 struct TerminalHostView: NSViewRepresentable {
     let terminal: TerminalSession
+    var appearance: TerminalAppearance = .matchApp
 
     func makeNSView(context: Context) -> TerminalContainer {
         let container = TerminalContainer()
-        container.host(terminal.view)
+        terminal.appearanceOverride = appearance
+        container.host(terminal)
         DispatchQueue.main.async {
             terminal.applyColors()
+            container.updateBackground()
             container.window?.makeFirstResponder(terminal.view)
         }
         return container
     }
 
     func updateNSView(_ container: TerminalContainer, context: Context) {
-        container.host(terminal.view)
+        if terminal.appearanceOverride != appearance {
+            terminal.appearanceOverride = appearance
+        }
+        container.host(terminal)
+        container.updateBackground()
     }
 
     static func dismantleNSView(_ container: TerminalContainer, coordinator: ()) {
@@ -26,6 +33,7 @@ struct TerminalHostView: NSViewRepresentable {
 }
 
 final class TerminalContainer: NSView {
+    private weak var session: TerminalSession?
     private weak var hosted: TerminalView?
 
     override var isFlipped: Bool { true }
@@ -44,7 +52,15 @@ final class TerminalContainer: NSView {
     }
 
     override func updateLayer() {
-        layer?.backgroundColor = NSColor(Theme.terminal).cgColor
+        if let session {
+            layer?.backgroundColor = Theme.terminalPalette(dark: session.isDark).background.cgColor
+        } else {
+            layer?.backgroundColor = NSColor(Theme.terminal).cgColor
+        }
+    }
+
+    func updateBackground() {
+        needsDisplay = true
     }
 
     override var wantsUpdateLayer: Bool { true }
@@ -61,7 +77,9 @@ final class TerminalContainer: NSView {
         if view.frame != frame { view.frame = frame }
     }
 
-    func host(_ view: TerminalView) {
+    func host(_ terminal: TerminalSession) {
+        session = terminal
+        let view = terminal.view
         for sub in subviews where sub !== view {
             sub.removeFromSuperview()
         }
@@ -78,6 +96,7 @@ final class TerminalContainer: NSView {
             hosted.removeFromSuperview()
         }
         hosted = nil
+        session = nil
     }
 
 }

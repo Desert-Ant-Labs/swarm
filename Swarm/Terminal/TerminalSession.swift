@@ -34,6 +34,12 @@ final class TerminalSession: NSObject {
     private(set) var title: String = ""
     /// A selection was just copied, for a brief "Copied" badge.
     private(set) var justCopied = false
+    /// Per-session or global terminal light/dark override; `.matchApp` follows the app's appearance.
+    @ObservationIgnored var appearanceOverride: TerminalAppearance = .matchApp {
+        didSet {
+            if appearanceOverride != oldValue { applyColors() }
+        }
+    }
 
     @ObservationIgnored let view: SwarmTerminalView
     private(set) var uploadingImage = false
@@ -116,7 +122,11 @@ final class TerminalSession: NSObject {
         view.minimumContrastRatio = p.minimumContrast
         view.updateColorScheme(dark ? .dark : .light)
         #if os(iOS)
-        view.keyboardAppearance = dark ? .dark : .light
+        let keyboard: UIKeyboardAppearance = dark ? .dark : .light
+        if view.keyboardAppearance != keyboard {
+            view.keyboardAppearance = keyboard
+            if view.isFirstResponder { view.reloadInputViews() }
+        }
         #endif
     }
 

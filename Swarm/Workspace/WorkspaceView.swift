@@ -55,7 +55,15 @@ struct WorkspaceView: View {
     }
     private var transcriptBlocked: Bool { conversation?.blocked == true }
     private var mode: Mode { model.mode(for: id) }
-    private var background: Color { mode == .terminal ? Theme.terminal : Theme.canvas }
+    private var terminalAppearance: TerminalAppearance { model.prefs.effectiveTerminalAppearance(for: id) }
+    private var terminalBackground: Color {
+        switch terminalAppearance {
+        case .matchApp: Theme.terminal
+        case .dark: Color(Theme.terminalDark.background)
+        case .light: Color(Theme.terminalLight.background)
+        }
+    }
+    private var background: Color { mode == .terminal ? terminalBackground : Theme.canvas }
 
     var body: some View {
         Group {
@@ -103,8 +111,9 @@ struct WorkspaceView: View {
         #endif
         .scrollEdgeEffectStyle(.soft, for: [.top, .bottom])
         #if os(iOS)
-        .toolbarBackground(Theme.terminal, for: .navigationBar)
+        .toolbarBackground(terminalBackground, for: .navigationBar)
         .toolbarBackgroundVisibility(mode == .terminal ? .visible : .hidden, for: .navigationBar)
+        .toolbarColorScheme(mode == .terminal ? terminalAppearance.colorScheme : nil, for: .navigationBar)
         #endif
         .toolbar {
             // On the Duo with files or pins open, the panel stands at the rail and carries these.
@@ -128,7 +137,7 @@ struct WorkspaceView: View {
     }
 
     private func terminalView(_ terminal: TerminalSession) -> some View {
-        TerminalHostView(terminal: terminal)
+        TerminalHostView(terminal: terminal, appearance: terminalAppearance)
             .scrollEdgeEffectHidden(true, for: .all)
             .ignoresSafeArea(.container, edges: .bottom)
             .overlay { statusOverlay(terminal) }
@@ -140,6 +149,7 @@ struct WorkspaceView: View {
                 }
             }
             .animation(Motion.gentle, value: terminal.justCopied)
+            .modifier(OptionalColorScheme(scheme: terminalAppearance.colorScheme))
     }
 
     @ViewBuilder private func statusOverlay(_ terminal: TerminalSession) -> some View {

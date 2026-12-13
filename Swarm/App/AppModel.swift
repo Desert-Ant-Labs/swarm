@@ -428,6 +428,7 @@ final class AppModel {
         chosenModes[id] = nil
         screenInPanel[id] = nil
         pinsInPanel.remove(id)
+        prefs.setTerminalAppearance(.matchApp, for: id)
     }
 
     func rename(_ s: TmuxSession, to name: String) {
@@ -444,6 +445,11 @@ final class AppModel {
         if let mode = chosenModes.removeValue(forKey: oldID) { chosenModes[newID] = mode }
         if let host = screenInPanel.removeValue(forKey: oldID) { screenInPanel[newID] = host }
         if pinsInPanel.remove(oldID) != nil { pinsInPanel.insert(newID) }
+        let termAppearance = prefs.terminalAppearanceOverride(for: oldID)
+        if termAppearance != .matchApp {
+            prefs.setTerminalAppearance(.matchApp, for: oldID)
+            prefs.setTerminalAppearance(termAppearance, for: newID)
+        }
         for window in windows where window.selectedID == oldID { window.selectedID = newID }
         terminals.close(oldID)
         conversations[oldID]?.end()

@@ -52,6 +52,8 @@ enum DefaultsKey {
     static func hostKey(host: String) -> String { "hostkey." + host }
 
     static let appearance = "appearance"
+    static let terminalAppearance = "appearance.terminal"
+    static let terminalSessionAppearances = "appearance.terminal.sessions"
     static let refreshInterval = "pref.refresh"
     static let showKeyBar = "pref.keyBar"
     /// Unused; removed on launch.

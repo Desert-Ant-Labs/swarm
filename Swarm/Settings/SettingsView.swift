@@ -16,6 +16,7 @@ struct GeneralRows: View {
         @Bindable var hosts = model.hosts
         @Bindable var prefs = model.prefs
         AppearancePicker()
+        TerminalAppearancePicker()
         Picker("Default Host", selection: $hosts.defaultHostName) {
             ForEach(hosts.hosts) { Text($0.name).tag($0.name) }
         }
