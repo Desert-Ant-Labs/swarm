@@ -124,6 +124,9 @@ protocol TranscriptBuilder: AnyObject {
     func workingDirectory(_ path: String)
     /// News of a background task: started, its details, or finished.
     func backgroundTask(_ id: String, _ update: BackgroundTask.Update)
+    /// Every task the agent still holds, as it lists them all at `at`: one running before then
+    /// and missing from the list has ended.
+    func taskList(_ ids: Set<String>, at: Date?)
     /// The model, effort and permissions the transcript records, for agents whose screen doesn't show them.
     func settings(model: String?, effort: String?, permissions: String?)
 }
@@ -133,6 +136,7 @@ extension TranscriptBuilder {
     func toolImages(of toolID: String, _ images: [Data]) {}
     func workingDirectory(_ path: String) {}
     func backgroundTask(_ id: String, _ update: BackgroundTask.Update) {}
+    func taskList(_ ids: Set<String>, at: Date?) {}
     func settings(model: String?, effort: String?, permissions: String?) {}
 }
 
@@ -154,6 +158,7 @@ enum TranscriptEvent: Equatable, Sendable {
     case plan([Todo])
     case workingDirectory(String)
     case backgroundTask(String, BackgroundTask.Update)
+    case taskList(Set<String>, at: Date?)
     case settings(model: String?, effort: String?, permissions: String?)
 }
 
@@ -185,6 +190,7 @@ final class TranscriptRecorder: TranscriptBuilder {
     func plan(_ todos: [Todo]) { events.append(.plan(todos)) }
     func workingDirectory(_ path: String) { events.append(.workingDirectory(path)) }
     func backgroundTask(_ id: String, _ update: BackgroundTask.Update) { events.append(.backgroundTask(id, update)) }
+    func taskList(_ ids: Set<String>, at: Date?) { events.append(.taskList(ids, at: at)) }
     func settings(model: String?, effort: String?, permissions: String?) {
         events.append(.settings(model: model, effort: effort, permissions: permissions))
     }

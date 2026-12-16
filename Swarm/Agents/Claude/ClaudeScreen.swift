@@ -400,6 +400,32 @@ enum ClaudeScreen {
         }
     }
 
+    /// The spinner line above the input box, "✶ Hatching… (42s · ↓ 3.6k tokens)", as the status
+    /// "Hatching… 42s · ↓ 3.6k tokens", and whether its time counts up, which means Claude is
+    /// working. "✻ Worked for 3m 2s" after a turn has no time to count.
+    static func spinner(in lines: [String]) -> (status: String, counting: Bool)? {
+        let glyphs: Set<Character> = ["✻", "✶", "✢", "✳", "✽", "·", "*"]
+        guard let line = lines.last(where: { line in
+            guard let first = line.first, glyphs.contains(first) else { return false }
+            return line.contains("…") || line.contains(" for ") || line.contains("esc to interrupt")
+        }) else { return nil }
+        var text = line.dropFirst().trimmingCharacters(in: .whitespaces)
+        var counting = false
+        if let open = text.lastIndex(of: "("), text.hasSuffix(")") {
+            let head = text[..<open].trimmingCharacters(in: .whitespaces)
+            let parts = text[text.index(after: open)..<text.index(before: text.endIndex)]
+                .components(separatedBy: " · ").map { $0.trimmingCharacters(in: .whitespaces) }
+                .filter { !$0.isEmpty && $0 != "esc to interrupt" }
+            counting = head.hasSuffix("…") && parts.first.map(elapsed.matches) == true
+            text = ([head] + [parts.joined(separator: " · ")]).filter { !$0.isEmpty }.joined(separator: " ")
+        }
+        text = text.replacingOccurrences(of: " · esc to interrupt", with: "").trimmingCharacters(in: .whitespaces)
+        return text.isEmpty ? nil : (text, counting)
+    }
+
+    /// How long the spinner has run: "42s", "1m 3s", "2h 5m".
+    private static let elapsed = NSRegularExpression.fixed(#"^\d+[hms]( \d+[hms])*$"#)
+
     /// "3 background tasks" in the footer.
     static func backgroundCount(in lines: [String]) -> Int {
         for line in lines.reversed() {

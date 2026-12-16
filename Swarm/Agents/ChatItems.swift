@@ -247,6 +247,18 @@ struct BackgroundTask: Identifiable, Equatable, Sendable {
         return task
     }
 
+    /// Running tasks missing from a full list of the agent's tasks made at `at`. Claude Code
+    /// lists them after each compaction, and a task ends there without a notification when it
+    /// finished in the part the compaction dropped. A task started after the list isn't in it.
+    static func unlisted(in tasks: [String: BackgroundTask], listed: Set<String>, at: Date?) -> [String] {
+        guard !listed.isEmpty else { return [] }
+        return tasks.values.filter { task in
+            guard task.isRunning, !listed.contains(task.id) else { return false }
+            guard let at, let start = task.startedAt else { return true }
+            return start <= at
+        }.map(\.id).sorted()
+    }
+
     /// Running tasks, oldest first. One started over a day ago is taken as gone: its end
     /// fell outside what was read.
     static func running(in tasks: [String: BackgroundTask], now: Date) -> [BackgroundTask] {

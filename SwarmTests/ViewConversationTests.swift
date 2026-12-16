@@ -216,4 +216,20 @@ struct ViewConversationTests {
         )
         #expect(remaining == ["New Researcher"])
     }
+
+    @Test func tasksMissingFromClaudesListHaveEnded() {
+        let listedAt = Date(timeIntervalSince1970: 10_000)
+        let tasks: [String: Swarm.BackgroundTask] = [
+            "listed": BackgroundTask(id: "listed", kind: .agent, title: "Review", status: .running,
+                                     startedAt: listedAt.addingTimeInterval(-600)),
+            "gone": BackgroundTask(id: "gone", kind: .agent, title: "Research", status: .running,
+                                   startedAt: listedAt.addingTimeInterval(-900)),
+            "later": BackgroundTask(id: "later", kind: .shell, title: "Build", status: .running,
+                                    startedAt: listedAt.addingTimeInterval(60)),
+            "done": BackgroundTask(id: "done", kind: .shell, title: "Test", status: .completed,
+                                   startedAt: listedAt.addingTimeInterval(-300)),
+        ]
+        #expect(BackgroundTask.unlisted(in: tasks, listed: ["listed"], at: listedAt) == ["gone"])
+        #expect(BackgroundTask.unlisted(in: tasks, listed: [], at: listedAt).isEmpty)
+    }
 }

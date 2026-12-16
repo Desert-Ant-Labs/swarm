@@ -141,15 +141,22 @@ struct ClaudeTranscripts: TranscriptSource {
 
     /// Background tasks across the whole transcript, read by perl on the host: a run's
     /// start, its id and output file from the result, its task_status records, and the
-    /// notification when it ends. Only lines that mention them are decoded.
+    /// notification when it ends, or its absence from the list Claude writes after a
+    /// compaction. Only lines that mention them are decoded.
     func backgroundTasks(in path: String, on host: Host) async -> [(id: String, update: BackgroundTask.Update)] {
         let script = #"""
-        use JSON::PP; my %start;
+        use JSON::PP; my (%start, %live, %listed, $listing, $listAt); $listing = "";
         sub clean { my $s = shift // ""; $s =~ s/[\t\r\n]+/ /g; substr($s, 0, 160) }
-        sub emit { print join("\t", map { clean($_) } @_), "\n" }
+        sub emit { my ($id, $st) = @_[0, 2]; if (($st // "") =~ /^(running|pending|started)$/) { $live{$id} = 1 } else { delete $live{$id} } print join("\t", map { clean($_) } @_), "\n" }
         sub notes { my ($t, $ts) = @_; while ($t =~ m{<task-notification>(.*?)</task-notification>}sg) { my $n = $1; my ($id) = $n =~ m{<task-id>([^<]+)</task-id>}; my ($st) = $n =~ m{<status>([^<]+)</status>}; my ($o) = $n =~ m{<output-file>([^<]+)</output-file>}; emit($id, "", $st // "completed", "", $o, $ts) if $id } }
         open(my $h, "<", $ARGV[0]) or exit 0;
         while (my $l = <$h>) {
+          # After a compaction Claude lists every task it holds; one running and not listed has ended.
+          my $status = $l =~ /"attachment":\{"type":"task_status"/ && $l !~ /"isSidechain":true/;
+          if ($listing eq "reading" && !$status) { for my $id (keys %live) { emit($id, "", "completed", "", "", $listAt) unless $listed{$id} } $listing = ""; %listed = () }
+          if ($l =~ /"subtype":"compact_boundary"/) { my $d = eval { decode_json($l) }; if ($d && ($d->{subtype} // "") eq "compact_boundary" && !$d->{isSidechain}) { $listing = "awaiting"; $listAt = $d->{timestamp} // ""; next } }
+          if ($listing eq "awaiting" && $l =~ /"type":"assistant"/) { my $d = eval { decode_json($l) }; $listing = "" if $d && ($d->{type} // "") eq "assistant" }
+          if ($status && $listing ne "" && $l =~ /"taskId":"([^"]+)"/) { $listed{$1} = 1; $listing = "reading" }
           next unless $l =~ /run_in_background"\s*:\s*true|background with ID|task-notification|"task_status"|"name"\s*:\s*"Monitor"/;
           my $d = eval { decode_json($l) } or next; my $ts = $d->{timestamp} // "";
           if (($d->{type} // "") eq "attachment" && ref $d->{attachment} eq "HASH") {

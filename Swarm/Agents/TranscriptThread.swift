@@ -139,6 +139,12 @@ struct TranscriptThread: Sendable {
                 if !history || agentFolder == nil { agentFolder = path }
             case .backgroundTask(let id, let update):
                 mergeTask(id, update, history: history)
+            case .taskList(let ids, let at):
+                // An old list can't speak for tasks that later lines, already read, moved on.
+                guard !history else { break }
+                for id in BackgroundTask.unlisted(in: tasks, listed: ids, at: at) {
+                    mergeTask(id, BackgroundTask.Update(status: .completed, at: at))
+                }
             case .settings(let model, let effort, let permissions):
                 news.settings.model = model ?? news.settings.model
                 news.settings.effort = effort ?? news.settings.effort
