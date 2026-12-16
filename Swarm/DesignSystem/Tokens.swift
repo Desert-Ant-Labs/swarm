@@ -36,9 +36,15 @@ enum Radius {
 /// Fixed sizes of controls.
 enum Size {
     /// An icon button in a panel's header or a floating bar: the toolbar's own size.
+    #if os(iOS)
+    static let iconButton: CGFloat = 44
+    /// The symbol in an icon button.
+    static let iconFont: CGFloat = 18
+    #else
     static let iconButton: CGFloat = 36
     /// The symbol in an icon button.
     static let iconFont: CGFloat = 15
+    #endif
     /// The strip above each pane of a split, naming its session.
     static let paneHeader: CGFloat = 32
     /// The column a list row's leading icon sits in, so the titles line up.

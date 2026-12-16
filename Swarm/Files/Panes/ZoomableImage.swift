@@ -85,9 +85,16 @@ struct ZoomControls: View {
     }
 
     private func button(_ title: String, symbol: String, key: KeyEquivalent, action: (() -> Void)?) -> some View {
-        Button { action?() } label: {
+        Button {
+            Haptics.tap()
+            action?()
+        } label: {
             Image(systemName: symbol)
+                #if os(iOS)
+                .font(.system(size: Size.iconFont, weight: .medium))
+                #else
                 .font(.system(size: Size.iconFont))
+                #endif
                 .frame(width: Size.iconButton, height: Size.iconButton)
                 .contentShape(.rect)
         }
