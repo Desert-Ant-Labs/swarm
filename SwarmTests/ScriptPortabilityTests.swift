@@ -18,6 +18,7 @@ struct ScriptPortabilityTests {
             ("statelog append", StateLog.append(["x"]).shellLine),
             ("statelog rewrite", StateLog.rewrite(["x"], replacing: 3).shellLine),
         ]
+        if let ant = HostKit.antScript { all.append(("swarm-ant", ant)) }
         for agent in Agents.all {
             if let scan = agent.scanScript { all.append(("\(agent.kind) scan", scan)) }
             if let source = agent.transcripts {

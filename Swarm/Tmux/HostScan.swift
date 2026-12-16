@@ -287,10 +287,11 @@ enum HostScan {
                 guard let dot = tmux.lastIndex(of: "."), tmux[tmux.index(after: dot)...].hasPrefix("%") else { continue }
                 let pane = String(tmux[tmux.index(after: dot)...])
                 let regSession = tmux.firstIndex(of: ":").map { String(tmux[..<$0]) } ?? ""
-                agents.append((AgentRun(kind: AgentKind(f[1]), pid: pid, conversation: f[5], status: f[4], pane: pane,
+                let kind = Agents.kind(of: AgentKind(f[1]), provider: f.count > 11 ? f[11] : "")
+                agents.append((AgentRun(kind: kind, pid: pid, conversation: f[5], status: f[4], pane: pane,
                                         name: f[7].isEmpty ? nil : f[7], title: decodeTitle(f[8]),
                                         lastMessage: isoDate(f[9]),
-                                        lastReply: f.count > 10 ? decodeReply(f[10]) : nil),
+                                        lastReply: f.count > 10 && !f[10].isEmpty ? decodeReply(f[10]) : nil),
                                Int(f[3]) ?? 0, regSession))
             default:
                 guard f.count >= 10, !f[1].isEmpty else { continue }

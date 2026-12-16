@@ -41,7 +41,13 @@ struct TmuxSession: Codable, Hashable, Identifiable, Sendable {
     var hostLabel: String { socket.map { "\(host)·\($0)" } ?? host }
 
     /// The agent in this session, by its process or, while it runs a tool, by its registry's record.
-    var agent: (any AgentPlugin)? { Agents.plugin(forProcess: command) ?? run.flatMap { Agents.plugin($0.kind) } }
+    var agent: (any AgentPlugin)? {
+        let byProcess = Agents.plugin(forProcess: command)
+        let byRun = run.flatMap { Agents.plugin($0.kind) }
+        // A run of an agent inside another, such as Desert Ant inside Pi, is the inner agent's.
+        if let byRun, byProcess == nil || byRun.runsInside?.agent == byProcess?.kind { return byRun }
+        return byProcess
+    }
 
     var isAgent: Bool { agent != nil }
 

@@ -77,7 +77,7 @@ enum HostKit {
     /// Writes only files that changed, so running it again is harmless.
     static func install(on host: Host) async throws {
         guard let command = resource("swarm-command", "sh"), let skill = resource("swarm-skill", "md"),
-              let push = resource("swarm-push", "pl") else { return }
+              let push = resource("swarm-push", "pl"), let ant = antScript else { return }
         let pool = ConnectionPool.shared
         let scripts = ["swarm": command, "swarm-push": push]
         var lines = ["umask 077", HostPaths.migrate]
@@ -102,6 +102,7 @@ enum HostKit {
             lines.append(put(push, "$HOME/.cache/swarm/bin/swarm-push", mode: "700"))
         }
         lines += [
+            put(ant, "$HOME/.cache/swarm/bin/swarm-ant", mode: "700"),
             put(host.name + "\n", "\(HostPaths.state)/host", mode: "600"),
         ] + skillInstallLines(skill) + [
             "true",
@@ -159,6 +160,9 @@ enum HostKit {
             }
         }
     }
+
+    /// Runs Pi on a Desert Ant model, for `DesertAntPlugin`: a shell script on every machine.
+    static var antScript: String? { resource("swarm-ant", "sh") }
 
     private static func resource(_ name: String, _ ext: String) -> String? {
         Bundle.main.url(forResource: name, withExtension: ext).flatMap { try? String(contentsOf: $0, encoding: .utf8) }

@@ -91,13 +91,16 @@ struct ViewConversationTests {
         #expect(resumed.isRunning && resumed.finishedAt == nil && resumed.outputFile == "/tmp/a.jsonl")
     }
 
+    /// Desert Ant leads; the rest follow alphabetically.
     @Test @MainActor func newSessionAgentsAreAlphabetical() {
         let all = NewSessionView.orderedAgents(installed: nil).map(\.name)
-        #expect(all == all.sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending })
+        #expect(all.first == "Desert Ant")
+        let rest = Array(all.dropFirst())
+        #expect(rest == rest.sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending })
         let subset = NewSessionView.orderedAgents(installed: ["pi", "claude", "antigravity"]).map(\.name)
-        #expect(subset == ["Antigravity", "Claude Code", "Pi"])
+        #expect(subset == ["Desert Ant", "Antigravity", "Claude Code", "Pi"])
         let missingAgy = NewSessionView.orderedAgents(installed: ["claude"]).map(\.name)
-        #expect(missingAgy == ["Antigravity", "Claude Code"])
+        #expect(missingAgy == ["Desert Ant", "Antigravity", "Claude Code"])
     }
 
     @Test func launchCommandInstallsAntigravityWhenMissing() {

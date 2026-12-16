@@ -73,7 +73,7 @@ struct SessionRow: View, Equatable {
                 HStack(spacing: Space.m) {
                     Label(session.hostLabel, systemImage: machineSymbol)
                     if let agent = session.agent {
-                        Label { Text(agent.command) } icon: { agent.mark.view(size: 11) }
+                        Label { Text(agent.rowLabel) } icon: { agent.mark.view(size: 11) }
                     } else if !session.command.isEmpty {
                         Label(session.command, systemImage: "terminal")
                     }

@@ -43,6 +43,7 @@ enum DefaultsKey {
     static let newSessionAgent = "newSession.agent"
     static func newSessionRecentFolders(host: String) -> String { "newSession.recentFolders.\(host)" }
     static let newSessionInstalledAgents = "newSession.installedAgents"
+    static func newSessionModel(host: String, agent: String) -> String { "newSession.model.\(agent).\(host)" }
 
     static let hosts = "hosts"
     static let defaultHost = "hosts.default"

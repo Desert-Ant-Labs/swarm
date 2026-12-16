@@ -326,13 +326,14 @@ final class AppModel {
 
     /// Starts or attaches a tmux session, running `agent` in it if given, and making the folder first with `createFolder`.
     /// `origin` is the session it was started from, whose group it joins.
-    func startSession(name: String, directory: String?, agent: (any AgentPlugin)? = nil, createFolder: Bool = false,
-                      installIfMissing: Bool = false, from origin: String? = nil, host: Host) {
+    func startSession(name: String, directory: String?, agent: (any AgentPlugin)? = nil, model: String? = nil,
+                      createFolder: Bool = false, installIfMissing: Bool = false, from origin: String? = nil,
+                      host: Host) {
         let clean = SessionStore.sanitize(name)
         guard !clean.isEmpty else { return }
         let existing = sessions.sessions.contains { $0.host == host.name && $0.socket == nil && $0.name == clean }
         if !existing { discardState(for: TmuxSession.id(host: host.name, socket: nil, name: clean)) }
-        let run = agent?.launchCommand(named: clean, installIfMissing: !existing && installIfMissing)
+        let run = agent?.launchCommand(named: clean, model: model, installIfMissing: !existing && installIfMissing)
         let (_, id) = terminals.newSession(name: clean, directory: directory, run: run,
                                            createFolder: createFolder && !existing,
                                            host: host, fontSize: prefs.fontSize)

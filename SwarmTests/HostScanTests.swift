@@ -68,6 +68,27 @@ struct HostScanTests {
         #expect(web?.hasConversation == true)
     }
 
+    /// Pi on the desert-ant provider, as Pi's scan prints it with the provider last, is a Desert
+    /// Ant session, even while the pane's process reads as Pi; on another provider it stays Pi.
+    @Test func piOnDesertAntIsADesertAntSession() {
+        func session(provider: String, command: String) -> TmuxSession? {
+            let out = [Self.sessionLine(name: "notes", command: command),
+                       Self.paneLine(pane: "%7", session: "notes", pid: 700),
+                       "@A~|~pi~|~701~|~700~|~~|~01a2~|~notes:@7.%7~|~~|~~|~2026-12-16T21:30:00.000Z~|~~|~\(provider)"]
+                .joined(separator: "\n")
+            return HostScan.parse(out, host: "mb").first
+        }
+        let ant = session(provider: "desert-ant", command: "pi")
+        #expect(ant?.run?.kind == AgentKind("desert-ant"))
+        #expect(ant?.run?.lastReply == nil)
+        #expect(ant?.agent?.name == "Desert Ant")
+        #expect(ant?.agent?.rowLabel == "desert ant")
+        #expect(ant?.agent?.transcripts != nil)
+        #expect(session(provider: "desert-ant", command: "zsh")?.agent?.name == "Desert Ant")
+        #expect(session(provider: "anthropic", command: "pi")?.agent?.name == "Pi")
+        #expect(session(provider: "", command: "pi")?.run?.kind == AgentKind("pi"))
+    }
+
     @Test func joinsAnAgentRunToThePaneWhoseShellIsItsParent() {
         let title = Self.b64(#""Fix the login bug""#)
         let reply = Self.b64(#""**Done.** The tests pass now\nand more"#)

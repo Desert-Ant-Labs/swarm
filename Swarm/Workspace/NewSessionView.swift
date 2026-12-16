@@ -11,6 +11,11 @@ struct NewSessionView: View {
     @State private var directory = ""
     @State private var agentKind = UserDefaults.standard.string(forKey: DefaultsKey.newSessionAgent) ?? ""
     @State private var installed: [String: [String]] = AgentInstalls.cached
+    /// The models the chosen agent can start on at the chosen machine; nil while they're read.
+    @State private var models: AgentInstalls.ModelList?
+    /// What the machine is doing to get ready for the agent, shown while it does.
+    @State private var settingUp: String?
+    @State private var modelID = ""
     /// Whether the folder exists on the machine; nil until the check answers.
     @State private var folderExists: Bool?
     /// The name filled in from the folder, replaced while it's still what's in the field.
@@ -76,6 +81,7 @@ struct NewSessionView: View {
                             .foregroundStyle(.secondary)
                         }
                     }
+                    if agent?.launchModels != nil { modelRow }
                 }
 
                 Section {
@@ -106,6 +112,7 @@ struct NewSessionView: View {
                             if agentNeedsInstall, let agent {
                                 Text("\(agent.name) isn't installed on \(hostName) yet. Start installs it first.")
                             }
+                            if let modelNote { Text(modelNote) }
                             if folderExists == false {
                                 Text("New folder. Start creates it.")
                             }
@@ -127,7 +134,7 @@ struct NewSessionView: View {
                 ToolbarItem(placement: .confirmationAction) {
                     ConfirmButton(taken ? "Attach" : "Start", action: create)
                         .keyboardShortcut(.defaultAction)
-                        .disabled((clean.isEmpty && !isShell) || model.hosts.host(named: hostName) == nil)
+                        .disabled((clean.isEmpty && !isShell) || needsModel || model.hosts.host(named: hostName) == nil)
                 }
             }
         }
@@ -145,6 +152,7 @@ struct NewSessionView: View {
             directoryFocused = true
         }
         .task(id: hostName) { await findAgents(on: hostName) }
+        .task(id: [hostName, agentKind]) { await findModels() }
         .task(id: [hostName, folder]) { await checkFolder() }
         .onChange(of: hostName) { old, new in
             if directory.isEmpty || directory == startFolder(on: old) {
@@ -153,6 +161,82 @@ struct NewSessionView: View {
             suggestName()
         }
         .onChange(of: directory) { suggestName() }
+    }
+
+    @ViewBuilder
+    private func modelSection(_ title: String, _ models: [AgentModel]) -> some View {
+        if !models.isEmpty {
+            Section(title) {
+                ForEach(models) { m in
+                    Text(m.detail.map { "\(m.name) · \($0)" } ?? m.name).tag(m.id)
+                }
+            }
+        }
+    }
+
+    private var modelRow: some View {
+        HStack {
+            Text("Model")
+            Spacer(minLength: Space.m)
+            switch models {
+            case .ready(let list) where !list.isEmpty:
+                Menu {
+                    Picker("Model", selection: $modelID) {
+                        modelSection("On \(hostName)", list.filter(\.onMachine))
+                        modelSection("Download", list.filter { !$0.onMachine })
+                    }
+                    .pickerStyle(.inline)
+                    .labelsHidden()
+                } label: {
+                    HStack(spacing: Space.s) {
+                        Text(pickedModel?.name ?? "")
+                        Image(systemName: "chevron.up.chevron.down")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.tertiary)
+                    }
+                    .foregroundStyle(.secondary)
+                }
+            case .ready:
+                Text("None").foregroundStyle(.secondary)
+            case .failed:
+                Text("Unavailable").foregroundStyle(.secondary)
+            case nil:
+                HStack(spacing: Space.s) {
+                    if let settingUp { Text("\(settingUp)…").foregroundStyle(.secondary) }
+                    ProgressView().controlSize(.small)
+                }
+            }
+        }
+    }
+
+    /// The model Start uses, for an agent that lists them.
+    private var pickedModel: AgentModel? {
+        guard agent?.launchModels != nil, case .ready(let list) = models else { return nil }
+        return list.first { $0.id == modelID }
+    }
+
+    /// An agent that lists models starts only on one of them. Attaching starts nothing.
+    private var needsModel: Bool { agent?.launchModels != nil && pickedModel == nil && !taken }
+
+    /// Sets the machine up for the chosen agent when it needs it, then reads its models, keeping
+    /// the one last started there.
+    private func findModels() async {
+        models = nil
+        settingUp = nil
+        guard let agent, agent.launchModels != nil, let host = model.hosts.host(named: hostName) else { return }
+        var setUp = false
+        let found = await AgentInstalls.models(of: agent, on: host) { step in
+            settingUp = step
+            setUp = true
+        }
+        guard !Task.isCancelled else { return }
+        if case .ready(let list) = found {
+            let last = UserDefaults.standard.string(forKey: DefaultsKey.newSessionModel(host: hostName, agent: agent.kind.rawValue))
+            modelID = list.first { $0.id == last }?.id ?? list.first?.id ?? ""
+        }
+        settingUp = nil
+        models = found
+        if setUp { await findAgents(on: hostName) }
     }
 
     private var nameField: some View {
@@ -270,9 +354,22 @@ struct NewSessionView: View {
         model.sessions.machines[host]?.symbol ?? "macmini"
     }
 
-    /// Whether the chosen agent is missing on `hostName` and will be installed when starting.
+    /// The Model row's news: a model to download, a machine with none, or why there are none.
+    private var modelNote: String? {
+        guard let agent, agent.launchModels != nil else { return nil }
+        switch models {
+        case .failed(let problem): return problem
+        case .ready(let list) where list.isEmpty: return "No \(agent.name) model runs on \(hostName)."
+        default:
+            guard let pickedModel, pickedModel.detail == nil else { return nil }
+            return "\(pickedModel.name) isn't on \(hostName) yet. Start downloads it first\(pickedModel.detail.map { ", \($0)" } ?? "")."
+        }
+    }
+
+    /// Whether the chosen agent is missing on `hostName` and will be installed when starting. An
+    /// agent that sets the machine up does that before Start, in the Model row.
     private var agentNeedsInstall: Bool {
-        guard let agent, agent.installCommand != nil, let found = installed[hostName] else { return false }
+        guard let agent, agent.installCommand != nil, agent.setup == nil, let found = installed[hostName] else { return false }
         return !found.contains(agent.kind.rawValue)
     }
 
@@ -286,7 +383,10 @@ struct NewSessionView: View {
         let list = found.map { kinds in
             Agents.all.filter { kinds.contains($0.kind.rawValue) || $0.installCommand != nil }
         } ?? Agents.all
-        return list.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        return list.sorted {
+            $0.listedFirst != $1.listedFirst ? $0.listedFirst
+                : $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
+        }
     }
 
     private var agent: (any AgentPlugin)? {
@@ -316,6 +416,9 @@ struct NewSessionView: View {
         let recent = [used] + Self.recentFolders(on: hostName).filter { $0 != used }
         d.set(Array(recent.prefix(10)), forKey: DefaultsKey.newSessionRecentFolders(host: hostName))
         d.set(agent?.kind.rawValue ?? "", forKey: DefaultsKey.newSessionAgent)
+        if let agent, let pickedModel {
+            d.set(pickedModel.id, forKey: DefaultsKey.newSessionModel(host: hostName, agent: agent.kind.rawValue))
+        }
         if isShell {
             model.startShell(name: name, directory: folder, createFolder: folderExists != true, host: host)
             dismiss()
@@ -326,8 +429,8 @@ struct NewSessionView: View {
         let installIfMissing = agent.map { a in
             a.installCommand != nil && !(installed[hostName]?.contains(a.kind.rawValue) ?? false)
         } ?? false
-        model.startSession(name: clean, directory: folder, agent: agent, createFolder: folderExists != true,
-                           installIfMissing: installIfMissing, host: host)
+        model.startSession(name: clean, directory: folder, agent: agent, model: pickedModel?.id,
+                           createFolder: folderExists != true, installIfMissing: installIfMissing, host: host)
         dismiss()
     }
 }
