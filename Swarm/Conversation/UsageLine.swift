@@ -126,14 +126,17 @@ private struct UsageDetail: View {
                 }
                 Divider()
             }
-            Text("Plan usage").font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
-            ForEach(usage.limits) { limit in
-                row(limit.label,
-                    detail: limit.resetsAt.map { "Resets \($0.formatted(.dateTime.weekday(.abbreviated).hour().minute()))" },
-                    percent: limit.percent)
+            // An agent with no plan, such as one on a local model, shows only its context.
+            if !usage.limits.isEmpty {
+                Text("Plan usage").font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
+                ForEach(usage.limits) { limit in
+                    row(limit.label,
+                        detail: limit.resetsAt.map { "Resets \($0.formatted(.dateTime.weekday(.abbreviated).hour().minute()))" },
+                        percent: limit.percent)
+                }
             }
             if let context = usage.contextPercent {
-                Divider()
+                if !usage.limits.isEmpty { Divider() }
                 row("Context", detail: nil, percent: context)
             }
         }

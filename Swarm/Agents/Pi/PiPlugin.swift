@@ -112,6 +112,42 @@ struct PiTranscripts: TranscriptSource {
 
     func makeParser() -> any TranscriptParser { PiTranscriptParser() }
 
+    /// How full the context is after the last reply, as Pi's footer counts it: the reply's
+    /// input, output and cache tokens over the model's context window in models.json. Pi has
+    /// no plan limits, so the usage ring shows the context. Rejects ids that aren't plain
+    /// letters, digits and dashes.
+    func usage(conversation: String, on host: Host) async -> SessionUsage? {
+        guard conversation.range(of: "^[A-Za-z0-9-]+$", options: .regularExpression) != nil else { return nil }
+        let cmd = """
+        f=$(ls "$HOME"/.pi/agent/sessions/*/*_\(conversation).jsonl 2>/dev/null | head -n 1)
+        [ -n "$f" ] || exit 0
+        tail -c 400000 "$f" | grep '"role":"assistant"' | tail -n 1; echo @@
+        cat "$HOME/.pi/agent/models.json" 2>/dev/null
+        """
+        let read = RemoteCommand(.script(cmd), timeout: 8, retry: .idempotent, parse: Self.usage(fromSession:))
+        return try? await ConnectionPool.shared.run(read, on: host)
+    }
+
+    /// The session's last assistant line and Pi's models.json, split by an `@@` line.
+    static func usage(fromSession out: String) -> SessionUsage? {
+        let parts = out.components(separatedBy: "\n@@\n")
+        func json(_ i: Int) -> [String: Any]? {
+            guard parts.indices.contains(i) else { return nil }
+            return try? JSONSerialization.jsonObject(with: Data(parts[i].utf8)) as? [String: Any]
+        }
+        guard let m = json(0)?["message"] as? [String: Any] else { return nil }
+        let model = m["model"] as? String
+        let tokens = (m["usage"] as? [String: Any]).map { u in
+            ["input", "output", "cacheRead", "cacheWrite"].reduce(0.0) { $0 + ((u[$1] as? NSNumber)?.doubleValue ?? 0) }
+        }
+        let provider = ((json(1)?["providers"] as? [String: Any])?[m["provider"] as? String ?? ""]) as? [String: Any]
+        let entry = (provider?["models"] as? [[String: Any]])?.first { $0["id"] as? String == model }
+        let window = (entry?["contextWindow"] as? NSNumber)?.doubleValue
+        let context = tokens.flatMap { t in window.flatMap { $0 > 0 ? min(Int((t / $0 * 100).rounded()), 100) : nil } }
+        return SessionUsage(model: model, effort: (m["thinkingLevel"] as? String)?.capitalized,
+                            contextPercent: context, limits: [], onAPIKey: false)
+    }
+
     /// Pi's built-in slash commands plus skills and prompt templates on the host.
     func commands(project: String, on host: Host) async -> [SlashCommand] {
         let script = #"""
@@ -200,7 +236,9 @@ final class PiTranscriptParser: TranscriptParser {
                     guard let t = (block["thinking"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !t.isEmpty else { continue }
                     c.thinking(t, id: bid)
                 case "text":
-                    guard let t = (block["text"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !t.isEmpty else { continue }
+                    guard let raw = block["text"] as? String else { continue }
+                    let t = Self.withoutLeakedName(raw, before: blocks[(i + 1)...]).trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard !t.isEmpty else { continue }
                     c.assistant(t, id: bid)
                 case "toolCall":
                     c.tool(Self.call(block), id: bid)
@@ -215,6 +253,19 @@ final class PiTranscriptParser: TranscriptParser {
         default:
             break
         }
+    }
+
+    /// Some local models' servers put the name of the tool about to run into the reply too:
+    /// a text block of just `bash`, or `bash` glued to the end of a sentence, right before the
+    /// `bash` call. That name comes off; a sentence that ends in it after a space keeps it.
+    static func withoutLeakedName(_ text: String, before rest: ArraySlice<[String: Any]>) -> String {
+        guard let next = rest.first(where: { $0["type"] as? String != "thinking" }),
+              next["type"] as? String == "toolCall", let name = next["name"] as? String, !name.isEmpty else { return text }
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard t.hasSuffix(name) else { return text }
+        let head = t.dropLast(name.count)
+        guard head.last.map({ !$0.isWhitespace }) ?? true else { return text }
+        return String(head)
     }
 
     /// An image block's bytes: `{type: image, data, mimeType}`.
@@ -247,6 +298,15 @@ final class PiTranscriptParser: TranscriptParser {
             let content = args["content"] as? String ?? ""
             return ToolCall(id: id, name: name, category: .edit, summary: "Write \(file)", detail: path ?? "",
                             edits: [.init(old: "", new: cut(content))])
+        case "grep":
+            let pattern = args["pattern"] as? String ?? ""
+            return ToolCall(id: id, name: name, category: .search, summary: "Search for \(pattern)", detail: path ?? "")
+        case "find":
+            let pattern = args["pattern"] as? String ?? ""
+            return ToolCall(id: id, name: name, category: .search, summary: "Find \(pattern)", detail: path ?? "")
+        case "ls":
+            let folder = path.map { ($0 as NSString).lastPathComponent } ?? "."
+            return ToolCall(id: id, name: name, category: .read, summary: "List \(folder)", detail: path ?? "")
         default:
             return ToolCall(id: id, name: name, category: ToolCall.asksYou(name) ? .question : .other, summary: name, detail: path ?? "")
         }
