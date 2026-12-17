@@ -122,8 +122,9 @@ enum FileLinks {
         #"(?<![\w/(\[`<.:])(~?/(?:[\w.~@+\-]|%[0-9A-Fa-f]{2})+(?:/(?:[\w.~@+\-]|%[0-9A-Fa-f]{2})+)*\.[A-Za-z0-9]{1,8}(?::\d+){0,2})(?![\w/`\]])"#)
     /// A bare http(s) URL whose host has no dot (Tailscale MagicDNS, localhost, LAN hosts).
     /// GFM autolinks only hosts containing a dot, so these need explicit Markdown link syntax.
+    /// The host must end the match: a dotted host with a hyphen in it isn't cut at the hyphen.
     private static let singleLabelURL = NSRegularExpression.fixed(
-        #"(?<![A-Za-z0-9\[`<])(https?://[A-Za-z0-9](?:[A-Za-z0-9\-]*[A-Za-z0-9])?(?::\d{1,5})?(?:/[^\s<>\[\]`"']*)?)(?![A-Za-z0-9.`\]])"#)
+        #"(?<![A-Za-z0-9\[`<])(https?://[A-Za-z0-9](?:[A-Za-z0-9\-]*[A-Za-z0-9])?(?::\d{1,5})?(?:/[^\s<>\[\]`"']*)?)(?![A-Za-z0-9.\-_`\]])"#)
 
     private static func isSingleLabelURL(_ s: String) -> Bool {
         let range = NSRange(location: 0, length: (s as NSString).length)

@@ -73,6 +73,10 @@ struct MessageTextTests {
         #expect(FileLinks.linkify("See <http://dev-mac:8765/kernels/>") == "See <http://dev-mac:8765/kernels/>")
         #expect(FileLinks.linkify("Visit https://example.com/a.html") == "Visit https://example.com/a.html")
         #expect(FileLinks.linkify("http://192.0.2.1:8765/app") == "http://192.0.2.1:8765/app")
+        // A dotted host with a hyphen in its first label is GFM's to link, whole.
+        #expect(FileLinks.linkify("See https://feature-kernels.desertant.pages.dev/kernels/ now")
+                == "See https://feature-kernels.desertant.pages.dev/kernels/ now")
+        #expect(FileLinks.linkify("Preview: https://a_b.example.com/x.") == "Preview: https://a_b.example.com/x.")
         // Closing Markdown emphasis/strikethrough delimiters stay outside the URL.
         #expect(FileLinks.linkify("Live at: **http://dev-mac:4400/decks/ant-kernels/**") == "Live at: **[http://dev-mac:4400/decks/ant-kernels/](http://dev-mac:4400/decks/ant-kernels/)**")
         #expect(FileLinks.linkify("*http://dev-mac:4400/a/* and ~~http://dev-mac:4400/b~~ and __http://dev-mac:4400/c/__") == "*[http://dev-mac:4400/a/](http://dev-mac:4400/a/)* and ~~[http://dev-mac:4400/b](http://dev-mac:4400/b)~~ and __[http://dev-mac:4400/c/](http://dev-mac:4400/c/)__")
