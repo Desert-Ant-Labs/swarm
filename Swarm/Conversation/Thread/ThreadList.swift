@@ -53,6 +53,10 @@ struct ThreadList: View {
                                     scroll.unreadVisible = visible
                                     if visible { scroll.unreadSeen = true }
                                 }
+                                .onGeometryChange(for: Bool.self) { $0.frame(in: .scrollView).minY < 0 } action: { above in
+                                    scroll.unreadAbove = above
+                                }
+                                .onDisappear { scroll.unreadAbove = true }
                         }
                         let isChosen = selecting && selection.selected.contains(block.id)
                         HStack(alignment: .top, spacing: Space.m) {

@@ -31,6 +31,9 @@ final class ThreadScroll {
     /// Whether the unread line is on screen, and whether it has been, which retires its jump button.
     var unreadVisible = false
     var unreadSeen = false
+    /// Whether the unread line is above what's on screen, rather than below it. Above when it
+    /// isn't laid out, since only older blocks are left out.
+    var unreadAbove = true
 
     /// Blocks laid out at a time: the stack isn't lazy, so a session switch lays out all of them.
     static let blockPage = 40
