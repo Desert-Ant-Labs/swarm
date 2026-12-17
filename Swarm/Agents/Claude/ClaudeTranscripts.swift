@@ -17,7 +17,8 @@ struct ClaudeTranscripts: TranscriptSource {
         ids=$(printf '%s\\n' "$panes" | awk '{ print $1 }')
         pids=$(printf '%s\\n' "$panes" | awk '{ print $2 }')
         # busybox ps takes no -a, -x or -p and lists every process; macOS ps needs -ax for that.
-        PS=$(ps -axo pid=,ppid= 2>/dev/null || ps -o pid,ppid 2>/dev/null)
+        procs() { ps -axo pid=,ppid= 2>/dev/null || ps -o pid,ppid 2>/dev/null; }
+        PS=$(procs)
         inside() {
           x=$1; i=0
           while [ -n "$x" ] && [ "$x" != 0 ] && [ "$x" != 1 ] && [ $i -lt 16 ]; do
