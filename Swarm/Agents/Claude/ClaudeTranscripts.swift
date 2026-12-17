@@ -5,24 +5,41 @@ import Foundation
 struct ClaudeTranscripts: TranscriptSource {
     /// The newest registry entry for this session, and the transcript for its session id.
     /// The registry records the tmux session name from when Claude started, so the script matches
-    /// a renamed session by its pane ids first and by name as the fallback.
+    /// a renamed session by its pane ids first and by name as the fallback. Pane ids count from %0
+    /// on each tmux server and the registry doesn't say which server, so with a host's extra sockets
+    /// an entry counts only when its Claude, the pid it's named after, runs inside this session.
     func locateScript(session: TmuxSession) -> String {
         let name = session.name.replacingOccurrences(of: "'", with: "")
         return """
         export \(homebrewPATH)
         best=""
-        panes=$(tmux \(session.tmuxFlags)list-panes -s -t \(shellQuoted("=" + session.name)) -F '#{pane_id}' 2>/dev/null)
+        panes=$(tmux \(session.tmuxFlags)list-panes -s -t \(shellQuoted("=" + session.name)) -F '#{pane_id} #{pane_pid}' 2>/dev/null)
+        ids=$(printf '%s\\n' "$panes" | awk '{ print $1 }')
+        pids=$(printf '%s\\n' "$panes" | awk '{ print $2 }')
+        # busybox ps takes no -a, -x or -p and lists every process; macOS ps needs -ax for that.
+        PS=$(ps -axo pid=,ppid= 2>/dev/null || ps -o pid,ppid 2>/dev/null)
+        inside() {
+          x=$1; i=0
+          while [ -n "$x" ] && [ "$x" != 0 ] && [ "$x" != 1 ] && [ $i -lt 16 ]; do
+            for q in $pids; do [ "$x" = "$q" ] && return 0; done
+            x=$(printf '%s\\n' "$PS" | awk -v p="$x" '$1 == p { print $2; exit }'); i=$((i+1))
+          done
+          return 1
+        }
         for f in $(ls -t "$HOME"/.claude/sessions/*.json 2>/dev/null); do
           n=${f##*/}; n=${n%.json}
           case $n in ''|*[!0-9]*) ;; *) kill -0 "$n" 2>/dev/null || continue ;; esac
-          for p in $panes; do
-            if grep -qF ".$p\\"" "$f"; then best=$f; break 2; fi
+          for p in $ids; do
+            if grep -qF ".$p\\"" "$f"; then
+              case $n in ''|*[!0-9]*) ;; *) inside "$n" || continue ;; esac
+              best=$f; break 2
+            fi
           done
         done
         if [ -z "$best" ]; then
           for f in $(ls -t "$HOME"/.claude/sessions/*.json 2>/dev/null); do
             n=${f##*/}; n=${n%.json}
-            case $n in ''|*[!0-9]*) ;; *) kill -0 "$n" 2>/dev/null || continue ;; esac
+            case $n in ''|*[!0-9]*) ;; *) { kill -0 "$n" 2>/dev/null && inside "$n"; } || continue ;; esac
             if grep -qF '"tmux":"\(name):' "$f"; then best=$f; break; fi
           done
         fi
