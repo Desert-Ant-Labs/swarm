@@ -123,6 +123,49 @@ pi_config() {
   ' "$1" "$config" "$model" "${2:-}"
 }
 
+# Pi's agent folder for the model: Pi's own, with settings that compact in time for the model's
+# context window. Pi reads compaction settings only globally or per project, never per model,
+# and its defaults suit a window of 128k or more: in a 32k window it keeps more than fits. So a
+# folder per window links to everything in Pi's (logins, models, extensions, sessions) beside a
+# settings.json made from Pi's own each launch, with compaction scaled down. Prints the folder.
+pi_agent() {
+  src="$HOME/.pi/agent"
+  mkdir -p "$src/sessions"
+  window=$(node -e '
+    const fs = require("fs");
+    try {
+      const p = JSON.parse(fs.readFileSync(process.argv[1], "utf8")).providers["desert-ant"];
+      console.log((p.models.find(m => m.id === process.argv[2]) || {}).contextWindow || 0);
+    } catch { console.log(0); }
+  ' "$config" "$model")
+  case $window in ''|*[!0-9]*) window=0 ;; esac
+  [ "$window" -gt 0 ] && [ "$window" -lt 131072 ] || { echo "$src"; return; }
+  agent="$dir/pi-agent-$window"
+  mkdir -p "$agent"
+  for entry in "$src"/* "$src"/.[!.]*; do
+    [ -e "$entry" ] || continue
+    n=${entry##*/}
+    [ "$n" = settings.json ] && continue
+    [ -e "$agent/$n" ] && [ ! -L "$agent/$n" ] && continue
+    ln -sfn "$entry" "$agent/$n"
+  done
+  node -e '
+    const fs = require("fs");
+    const [from, to, window] = process.argv.slice(1);
+    let settings = {};
+    try { settings = JSON.parse(fs.readFileSync(from, "utf8")); } catch {}
+    const w = Number(window);
+    // Compacts once the context passes 5/8 of the window and keeps the last 3/16 of it: after
+    // the system prompt, tools and summary that leaves room for a turn of file reads.
+    settings.compaction = { ...(settings.compaction || {}),
+      reserveTokens: Math.min(16384, Math.floor(w * 3 / 8)),
+      keepRecentTokens: Math.min(20000, Math.floor(w * 3 / 16)) };
+    fs.writeFileSync(to + ".swarm", JSON.stringify(settings, null, 2) + "\n");
+    fs.renameSync(to + ".swarm", to);
+  ' "$src/settings.json" "$agent/settings.json" "$window"
+  echo "$agent"
+}
+
 procs() { ps -axo pid=,args= 2>/dev/null || ps -o pid,args 2>/dev/null; }
 # The pids of the running `da serve` processes.
 servers() { procs | awk '{ n = $2; sub(/.*\//, "", n) } (n == "da" || n == "desertant") && $3 == "serve" { print $1 }'; }
@@ -219,6 +262,6 @@ locked=0
 
 # Ctrl-C is Pi's from here. A handler rather than an ignore, so Pi still gets it.
 trap : INT
-set -- --provider desert-ant --model "$model"
+set -- --agent-dir "$(pi_agent)" --provider desert-ant --model "$model"
 [ -n "$name" ] && set -- "$@" -n "$name"
 pi "$@"
