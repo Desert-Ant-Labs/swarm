@@ -19,6 +19,9 @@ struct AgentScreen: Hashable, Codable, Sendable {
     var footer: [String] = []
     /// Queued messages shown above the input box (`▸ ...`), so relaunches and other devices see them.
     var queued: [String] = []
+    /// What the input box shows, typed text or its placeholder, for an agent whose queue the app
+    /// takes back into the box: what's there is what must be erased. Nil when the plugin doesn't read it.
+    var input: String?
     /// How freely the agent acts, from its footer; nil when it doesn't say.
     var mode: AgentMode?
     /// The model and effort the footer shows, for agents without a status line.

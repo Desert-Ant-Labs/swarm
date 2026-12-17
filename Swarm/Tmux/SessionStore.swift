@@ -101,6 +101,7 @@ final class SessionStore {
     let marks: SessionMarks
     @ObservationIgnored private let log: StateLog
     @ObservationIgnored private let cache = SessionCache()
+    @ObservationIgnored private let restore = SessionRestore()
     /// Called once a burst of host answers settles, for notifications and the Live Activity.
     @ObservationIgnored var onPublish: ((SessionStore) -> Void)?
     /// The session each started one was started from, and when, to list it right after. Kept
@@ -270,13 +271,45 @@ final class SessionStore {
         let renames = Self.detectedRenames(from: previous, to: found)
         for (old, new) in renames { marks.migrate(old, to: new, host: name) }
         provisioner.prepare(host, kitMissing: snapshot.kitMissing)
+        let lost = restore.note(host: name, boot: snapshot.boot,
+                                sessions: SessionRestore.saved(found, order: marks.order, placed: marks.placed) { marks[$0] })
+        if let boot = snapshot.boot, !lost.isEmpty { startAgain(lost, on: host, boot: boot) }
         for id in marks.noteScan(found, host: name) { onNewUnderOldName(id) }
+        putBack(restore.arrived(found))
         failingSince[name] = nil
         if hostState[name] != .ok(found.count) { hostState[name] = .ok(found.count) }
         // Arrange before writing `sessions` so multi-host scans write `sessions` and `index()` once.
         let merged = sessions.filter { $0.host != name } + found
         arrange(merged)
         for (old, new) in renames { onRename(old, new) }
+    }
+
+    /// Starts a restarted machine's sessions again, then scans it, so they show up at once.
+    private func startAgain(_ sessions: [SessionRestore.Saved], on host: Host, boot: String) {
+        Logger.scan.info("\(host.name, privacy: .public) restarted: starting \(sessions.count) sessions again")
+        Task {
+            guard let started = try? await pool.run(SessionRestore.command(sessions, host: host.name, boot: boot), on: host),
+                  !started.isEmpty else { return }
+            restore.started(sessions.filter { started.contains($0.id(host: host.name)) }, host: host.name)
+            await refresh()
+        }
+    }
+
+    /// Gives sessions started again their group, tag, icon and place in the list back. Dated now,
+    /// these win over the clears every device makes for a session new under an old name.
+    private func putBack(_ back: [(id: String, saved: SessionRestore.Saved)]) {
+        guard !back.isEmpty else { return }
+        var order = marks.order
+        for (id, s) in back {
+            if let group = s.group { marks.setGroup(group, for: id) }
+            if let tag = s.tag { marks.setTag(tag, for: id) }
+            if let icon = s.icon { marks.setIcon(icon, for: id) }
+            if s.hidden { marks.setHidden(true, for: id) }
+            if s.placed { marks.placed.insert(id) }
+            order = SessionRestore.order(order, putting: id, after: s.after)
+        }
+        marks.order = order
+        marks.shareOrder()
     }
 
     /// Pairs sessions that disappeared from a host with ones that appeared on the same host and

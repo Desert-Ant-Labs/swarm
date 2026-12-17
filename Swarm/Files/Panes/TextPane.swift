@@ -335,7 +335,7 @@ struct TextPane: View {
                                     .padding(.top, 2)
                                     .transition(.opacity.combined(with: .scale(scale: 0.75)))
                             }
-                            Markdown(Self.stripHTML(block.text), baseURL: base)
+                            Markdown(MarkdownDepth.bounded(Self.stripHTML(block.text)), baseURL: base)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .environment(\.selectMarkdownBlock, (presenting || selecting) ? nil : {
                                     withAnimation(Motion.quick) { selection.begin(with: block.id) }
@@ -358,7 +358,7 @@ struct TextPane: View {
                         } preview: {
                             MessageMenuPreview(maxWidth: isRegularWidth ? 480 : 340, maxHeight: 300,
                                                background: Theme.document, padding: Space.l) {
-                                Markdown(Self.stripHTML(block.text), baseURL: base)
+                                Markdown(MarkdownDepth.bounded(Self.stripHTML(block.text)), baseURL: base)
                                     .markdownImageProvider(RemoteImageProvider(host: doc.host))
                                     .markdownTheme(.swarm)
                                     .markdownCodeSyntaxHighlighter(.swarm)

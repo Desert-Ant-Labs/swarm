@@ -25,6 +25,9 @@ enum HostScan {
         var log: StateLog.SharedState?
         /// The `swarm` command or the host's name file is gone, so `HostProvisioner` installs again.
         var kitMissing: Bool
+        /// What tells this start of the machine from the last: Linux's boot id, or the Mac's boot
+        /// time. A new one means the machine restarted and its tmux sessions are gone.
+        var boot: String?
 
         /// Both parses, and the screen hashes, run where this is called, off the main actor: the
         /// output holds every session's screen and, on a first scan, the host's whole state log.
@@ -32,7 +35,17 @@ enum HostScan {
             sessions = HostScan.parse(out, host: host)
             log = readLog ? StateLog.parse(out, host: host) : nil
             kitMissing = out.hasPrefix("@K~|~") || out.contains("\n@K~|~")
+            boot = HostScan.boot(in: out)
         }
+    }
+
+    /// The `@B` line's boot, if the scan has one.
+    static func boot(in out: String) -> String? {
+        for line in out.split(separator: "\n") where line.hasPrefix("@B~|~") {
+            let boot = line.dropFirst(5).trimmingCharacters(in: .whitespaces)
+            return boot.isEmpty ? nil : boot
+        }
+        return nil
     }
 
     // MARK: - One scan
@@ -138,6 +151,8 @@ enum HostScan {
         t() { perl -e 'alarm shift; exec @ARGV' 10 tmux "$@"; }
         tmp=$(mktemp -d "${TMPDIR:-/tmp}/swarm-scan.XXXXXX") || exit 1
         trap 'rm -rf "$tmp"' EXIT
+        # This start of the machine: Linux's boot id, else the Mac's boot time in seconds.
+        BOOT=$(cat /proc/sys/kernel/random/boot_id 2>/dev/null || sysctl -n kern.boottime 2>/dev/null | sed -n 's/^{ sec = \([0-9]*\).*/\1/p')
         # busybox ps takes no -a, -x or -p and lists every process; macOS ps needs -ax for that.
         procs() { ps -axo "$1" 2>/dev/null || ps -o "$1" 2>/dev/null; }
         # A pid's parent from the scan's process list, else from ps for one started since.
@@ -175,6 +190,7 @@ enum HostScan {
           mkdir -p "$tmp/cache"
           # Swarm's kit gone, such as after a cleanup of ~/.cache: the app puts it back.
           [ -x "$HOME/.cache/swarm/bin/swarm" ] && [ -e "$HOME/.local/state/swarm/host" ] || echo "@K~|~missing"
+          [ -n "$BOOT" ] && echo "@B~|~$BOOT"
           PS=$(procs pid=,ppid=,comm=)
           PANES=""
           k=0
@@ -199,7 +215,9 @@ enum HostScan {
                   { IFS= read -r cact; IFS= read -r cdir; IFS= read -r branch; IFS= read -r tail; } < "$cf"
                 fi
                 if [ -z "$tail" ] || [ "$cact" != "$act" ]; then
-                  tail=$($T capture-pane -p -J -t "=$name:" 2>/dev/null | sed 's/[[:space:]]*$//' | awk '$0 != "" || !b { print } { b = $0 == "" }' | tail -n 50 | base64 | tr -d '\n')
+                  # Trailing spaces off in the C locale, where a no-break space isn't one: Claude's
+                  # input box is `❯` and one, which tells it from a message sent as a numbered list.
+                  tail=$($T capture-pane -p -J -t "=$name:" 2>/dev/null | LC_ALL=C sed 's/[[:space:]]*$//' | awk '$0 != "" || !b { print } { b = $0 == "" }' | tail -n 50 | base64 | tr -d '\n')
                 fi
                 if [ -z "$cdir" ] || [ "$cdir" != "$dir" ]; then
                   branch=$(git -C "$dir" symbolic-ref --short -q HEAD 2>/dev/null)

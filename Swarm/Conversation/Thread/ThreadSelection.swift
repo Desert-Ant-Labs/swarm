@@ -265,7 +265,7 @@ private struct ThreadSnapshot: View {
         case .user(let text, let images):
             UserBubble(text: text, images: images, host: host, segments: segments)
         case .assistant(let text):
-            Markdown(text)
+            Markdown(MarkdownDepth.bounded(text))
                 .markdownTheme(.exportChat)
                 .markdownCodeSyntaxHighlighter(.swarm)
                 .frame(maxWidth: .infinity, alignment: .leading)

@@ -43,7 +43,7 @@ struct SummaryRow: View {
             .buttonStyle(.plain)
 
             if open {
-                Markdown(text)
+                Markdown(MarkdownDepth.bounded(text))
                     .markdownTheme(.chat)
                     .markdownCodeSyntaxHighlighter(.swarm)
                     #if os(macOS)

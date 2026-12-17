@@ -145,6 +145,10 @@ enum ClaudeScreen {
         }
         func indent(_ s: String) -> Int { s.prefix { $0 == " " }.count }
         let option = #/^\s*[│|]?\s*([❯>]\s*)?(\d{1,2})\.\s+(.+?)\s*[│|]?\s*$/#
+        // The input box's top rule, which carries the session's name when it has one: "──── dal ─".
+        func isBoxTop(_ s: String) -> Bool {
+            isRule(s) || s.trimmingCharacters(in: .whitespaces).wholeMatch(of: #/[─━]{3,} +\S.* +[─━]+/#) != nil
+        }
 
         var options: [AgentPrompt.Option] = []
         var firstOption: Int?
@@ -208,7 +212,7 @@ enum ClaudeScreen {
         if lines.indices.contains(where: { i in
             i >= first && (
                 lines[i].contains("❯\u{00A0}")
-                || (i > first && i > 0 && isRule(lines[i - 1])
+                || (i > first && i > 0 && isBoxTop(lines[i - 1])
                     && lines[i].trimmingCharacters(in: .whitespaces).hasPrefix("❯")
                     && lines[i].firstMatch(of: option) == nil))
         }) { return nil }

@@ -64,6 +64,16 @@ struct ScreenReader: Sendable {
         return try? await ConnectionPool.shared.run(capture, on: host)
     }
 
+    /// The screen now as the plugin reads it, the input box included, or nil when the capture
+    /// failed. For checks made while typing into the box.
+    func readAgentScreen() async -> AgentScreen? {
+        let agent = self.agent
+        let capture = RemoteCommand(.line(Self.captureCommand(tmux)), retry: .idempotent) { out in
+            agent.read(screen: out.split(separator: "\n", omittingEmptySubsequences: false).map { ScreenText.plain(String($0)) })
+        }
+        return try? await ConnectionPool.shared.run(capture, on: host)
+    }
+
     /// A capture, from a read or the stream, read off the main actor: dozens of lines through the
     /// plugin's patterns on every poll.
     func read(_ capture: String) async -> ScreenState {

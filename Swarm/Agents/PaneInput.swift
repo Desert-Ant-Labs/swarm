@@ -98,6 +98,20 @@ struct PaneInput {
         return true
     }
 
+    /// Presses only the keys that take queued messages back into the input box, for a caller
+    /// that erases by what the box shows. False when the agent has no queue.
+    func pressRecall() async throws -> Bool {
+        guard let recall = source.recallQueue(length: 0) else { return false }
+        try await run(TmuxCommand.script(tmux.sendKeys(recall.keys, pause: 0.2)))
+        return true
+    }
+
+    /// Erases `count` characters before the cursor in the input box.
+    func erase(_ count: Int) async throws {
+        guard count > 0 else { return }
+        try await run(TmuxCommand.script(tmux.sendKey("BSpace", times: count)))
+    }
+
     /// Keys sent twice would type twice, so a run goes again only when it never reached the host.
     /// `typing` keeps a message well inside the standard timeout.
     private func run(_ keys: String) async throws {

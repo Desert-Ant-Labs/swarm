@@ -196,7 +196,7 @@ private struct StepProse: View {
     let text: String
 
     var body: some View {
-        Markdown(text)
+        Markdown(MarkdownDepth.bounded(text))
             .markdownTheme(.chat)
             .markdownTextStyle { FontSize(ChatStyle.size(15)) }
             .textSelection(.enabled).selectableTextTint()

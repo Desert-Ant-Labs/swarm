@@ -35,6 +35,11 @@ protocol AgentPlugin: Sendable {
     var runsInside: (agent: AgentKind, provider: String)? { get }
     /// The command that starts it on `model`, with its conversation named after the session.
     func command(named name: String, model: String) -> String
+    /// The shell command that opens conversation `id` again, for a session brought back after
+    /// its machine restarted. Nil for an agent that can't, whose session comes back as a shell.
+    func resumeCommand(conversation id: String) -> String?
+    /// Whether `read(screen:)` fills in `AgentScreen.input`, so typing into the box can be checked.
+    var readsInputBox: Bool { get }
     /// The slash command that names the conversation once the agent is up, for an agent with no
     /// flag for it, e.g. `/rename`.
     var renameCommand: String? { get }
@@ -115,6 +120,8 @@ extension AgentPlugin {
     var rowLabel: String { command }
     var runsInside: (agent: AgentKind, provider: String)? { nil }
     func command(named name: String, model: String) -> String { command(named: name) }
+    func resumeCommand(conversation id: String) -> String? { nil }
+    var readsInputBox: Bool { false }
 
     /// Starts the agent, on `model` when given, installing it first when `installIfMissing` is true
     /// and the plugin provides an installer. Adds `~/.local/bin` to PATH so a freshly installed

@@ -7,6 +7,8 @@ struct AntigravityPlugin: AgentPlugin {
     let name = "Antigravity"
     let shortName = "Antigravity"
     let command = "agy"
+    let readsInputBox = true
+    func resumeCommand(conversation id: String) -> String? { "agy --conversation \(shellQuoted(id))" }
     let installCommand: String? = "curl -fsSL https://antigravity.google/cli/install.sh | bash"
     /// agy has no flag to name a conversation, so the app types this once it is up.
     let renameCommand: String? = "/rename"
@@ -106,6 +108,7 @@ enum AntigravityScreen {
         }
         screen.headline = headline(above)
         screen.queued = queuedMessages(in: lines)
+        screen.input = inputText(in: lines)
         if let statusIndex = lines.lastIndex(where: { !$0.trimmingCharacters(in: .whitespaces).isEmpty }) {
             let statusLine = lines[statusIndex]
             let s = settings(statusLine: statusLine)
@@ -181,6 +184,20 @@ enum AntigravityScreen {
             guard i + 1 <= closeLimit else { return false }
             return lines[(i + 1)...closeLimit].contains(where: isRule)
         }
+    }
+
+    /// The text in the input box, however many lines it takes: the last line after a rule that
+    /// starts with `>`, through the line before the next rule, the `>` and the continuation
+    /// lines' indent taken off. Nil without a box.
+    static func inputText(in lines: [String]) -> String? {
+        guard let start = lines.indices.dropFirst().last(where: { lines[$0].hasPrefix(">") && isRule(lines[$0 - 1]) }),
+              let close = lines[(start + 1)...].firstIndex(where: isRule) else { return nil }
+        let text = lines[start..<close].enumerated().map { i, line in
+            i == 0 ? String(line.dropFirst()) : line
+        }
+        .map { $0.trimmingCharacters(in: .whitespaces) }
+        .joined(separator: "\n")
+        return text.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     /// Queued messages shown right above the input box (`▸ ...`), stripped of the send-immediately hint.

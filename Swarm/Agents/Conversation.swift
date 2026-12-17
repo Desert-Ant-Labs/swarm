@@ -63,6 +63,10 @@ final class Conversation: ScreenShowing {
     /// The model and effort from the agent's screen or transcript, for agents without a status line.
     private(set) var screenModel: String?
     private(set) var screenEffort: String?
+    /// A model or effort just picked here, shown until the agent's own report moves: Claude's
+    /// status line only catches up after its next reply, and its transcript doesn't record it.
+    private var pickedModel: Picked?
+    private var pickedEffort: Picked?
     @ObservationIgnored private var pane: String?
 
     // MARK: - The views' own
@@ -86,9 +90,25 @@ final class Conversation: ScreenShowing {
         input.screen = self
     }
 
-    /// The model to show: the status line's, else the screen's or transcript's.
-    var modelName: String? { usage?.model ?? screenModel }
-    var effortName: String? { usage?.effort ?? screenEffort }
+    /// The model to show: one just picked here, else the status line's, else the screen's or
+    /// transcript's.
+    var modelName: String? { pickedModel.shown(over: reportedModel) }
+    var effortName: String? { pickedEffort.shown(over: reportedEffort) }
+    private var reportedModel: String? { usage?.model ?? screenModel }
+    private var reportedEffort: String? { usage?.effort ?? screenEffort }
+
+    /// A value picked here and what the agent reported when it was picked.
+    struct Picked: Equatable {
+        let value: String
+        let over: String?
+    }
+
+    /// Drops a pick once the agent reports something else than it did then, so a later
+    /// change made in the terminal shows, even one back to the old value.
+    private func settlePicks() {
+        if let pick = pickedModel, pick.over != reportedModel { set(\.pickedModel, nil) }
+        if let pick = pickedEffort, pick.over != reportedEffort { set(\.pickedEffort, nil) }
+    }
     var usage: SessionUsage? { extras.usage }
     var account: AgentAccount? { extras.account }
     var apiKeyNote: APIKeyNote? { source.apiKeyNote }
@@ -248,6 +268,7 @@ final class Conversation: ScreenShowing {
         extrasTask = Task { [weak self] in
             defer { self?.extrasTask = nil }
             await self?.extras.readDue(conversationID: id)
+            self?.settlePicks()
         }
     }
 
@@ -269,6 +290,7 @@ final class Conversation: ScreenShowing {
             if let model = settings.model { set(\.screenModel, model) }
             if let effort = settings.effort { set(\.screenEffort, effort) }
             if let permissions = settings.permissions { set(\.permissions, permissions) }
+            settlePicks()
         }
         var addedSplit = false
         for arrival in change.news.arrivals {
@@ -373,6 +395,7 @@ final class Conversation: ScreenShowing {
         set(\.mode, state.mode)
         if let model = state.model { set(\.screenModel, model) }
         if let effort = state.effort { set(\.screenEffort, effort) }
+        settlePicks()
         input.updateBlocked()
     }
 
@@ -405,8 +428,22 @@ final class Conversation: ScreenShowing {
         await input.answer(text, in: option, finishingForm: finishingForm)
     }
     func setMode(_ target: AgentMode) async { await input.setMode(target) }
-    func setModel(_ model: String) async { await input.setModel(model) }
-    func setEffort(_ level: String) async { await input.setEffort(level) }
+    func setModel(_ model: String) async {
+        settlePicks()
+        let title = models.first { $0.name == model }?.title ?? model
+        // One already in use keeps its full name, as "Opus 5.5" rather than "Opus".
+        if source.modelCommand(model) != nil, reportedModel?.lowercased().contains(model) != true {
+            set(\.pickedModel, Picked(value: title, over: reportedModel))
+        }
+        await input.setModel(model)
+    }
+    func setEffort(_ level: String) async {
+        settlePicks()
+        if source.effortCommand(level) != nil, reportedEffort?.lowercased() != level {
+            set(\.pickedEffort, Picked(value: level.capitalized, over: reportedEffort))
+        }
+        await input.setEffort(level)
+    }
     func nextModel() async { await input.nextModel() }
     func press(_ key: String) async { await input.press(key) }
 
@@ -420,4 +457,12 @@ final class Conversation: ScreenShowing {
 enum ConversationSheet: String, Identifiable {
     case settings
     var id: String { rawValue }
+}
+
+extension Optional where Wrapped == Conversation.Picked {
+    /// The picked value while the agent still reports what it did when it was picked.
+    func shown(over reported: String?) -> String? {
+        if let pick = self, pick.over == reported { return pick.value }
+        return reported
+    }
 }

@@ -2,6 +2,7 @@
 # Runs Pi on a Desert Ant language model through the Desert Ant CLI.
 #   swarm-ant <model> [session name]  downloads the model, uses the machine's model server or
 #                                     starts one, and opens Pi on the model
+#   swarm-ant --resume <session id>   opens that Pi session again, on the model it last used
 #   swarm-ant --status                prints what --prepare would do, or nothing when ready
 #   swarm-ant --prepare               installs or updates the CLI, and installs Pi
 # A server keeps its model in memory until it stops, so the last session using a server this
@@ -64,10 +65,19 @@ case ${1:-} in
     prepare >"$dir/prepare.log" 2>&1 && exit 0
     tail -n 1 "$dir/prepare.log"
     exit 1 ;;
+  --resume) [ -n "${2:-}" ] || { echo "Usage: swarm-ant --resume <session id>" >&2; exit 2; } ;;
   ""|-*) echo "Usage: swarm-ant <model> [session name]" >&2; exit 2 ;;
 esac
 model=$1
 name=${2:-}
+session=""
+if [ "$model" = --resume ]; then
+  session=$(ls "$HOME"/.pi/agent/sessions/*/*_"${2:-}".jsonl 2>/dev/null | head -n 1)
+  [ -n "$session" ] || { echo "No Pi session ${2:-} on this machine." >&2; exit 1; }
+  model=$(grep '"type":"model_change"' "$session" | tail -n 1 | sed -n 's/.*"modelId":"\([^"]*\)".*/\1/p')
+  [ -n "$model" ] || { echo "The Pi session ${2:-} names no model." >&2; exit 1; }
+  name=""
+fi
 
 # MARK: Model server
 
@@ -264,4 +274,5 @@ locked=0
 trap : INT
 set -- --agent-dir "$(pi_agent)" --provider desert-ant --model "$model"
 [ -n "$name" ] && set -- "$@" -n "$name"
+[ -n "$session" ] && set -- "$@" --session "$session"
 pi "$@"

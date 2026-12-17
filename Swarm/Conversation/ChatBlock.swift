@@ -25,7 +25,7 @@ struct ChatBlock: Identifiable, Equatable, Sendable {
         searchText = Self.searchText(of: content).lowercased()
         switch content {
         case .assistant(let t):
-            linkified = FileLinks.linkify(t)
+            linkified = MarkdownDepth.bounded(FileLinks.linkify(t))
             assistantImages = ThreadMedia.assistantPaths(t)
             copyables = FileLinks.copyables(in: t)
         case .user(let t, _), .summary(let t), .skill(_, let t), .report(let t, _):

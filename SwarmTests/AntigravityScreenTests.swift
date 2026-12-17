@@ -595,4 +595,37 @@ warning: unrecognized --mode value "default" (valid: accept-edits, auto, plan)
         #expect(agent.state(status: nil, screen: screen) == .needsYou)
         #expect(screen.activeAgents == ["Datacenter CUDA Sweep", "Qwen4-35B-A3B Silver"])
     }
+
+    /// The input box as the app erases it after taking the queue back, from agy 1.5.32.
+    @Test func readsTheInputBox() {
+        let rule = String(repeating: "─", count: 80)
+        let footer = "esc to cancel                                    auto · Gemini 4 Carbon · medium"
+        let queued = ["○ Running (sleep 60) (ctrl+o to expand)", "⢿  Running command... 3s",
+                      "▸ First queued: line one...", "▸ Second queued message (alt+m to send immediately)",
+                      rule, ">", rule, "  Press up to edit queued messages\t\t auto · Gemini 4 Carbon · medium"]
+        let agent = AntigravityPlugin()
+        let waiting = agent.read(screen: queued)
+        #expect(waiting.queued == ["First queued: line one…", "Second queued message"])
+        #expect(waiting.input == "")
+
+        let recalled = ["> Run the shell command", "", "⡿  Running command... 3s", rule,
+                        "> First queued: line one",
+                        "  line two of the first, which is long enough that it should wrap across the",
+                        "  width of this terminal pane at least once",
+                        "  Second queued message", rule, footer]
+        #expect(agent.read(screen: recalled).input == """
+            First queued: line one
+            line two of the first, which is long enough that it should wrap across the
+            width of this terminal pane at least once
+            Second queued message
+            """)
+        #expect(agent.read(screen: ["no box here", footer]).input == nil)
+    }
+
+    @Test func aMessageLeftInTheBoxIsSeen() {
+        let box = "Follow up for labs:\n\n> On iPhone and iPad, the default doesn't\ndraft"
+        #expect(AgentInput.boxHolds(box, "Follow up for labs:\n\n> On iPhone and iPad, the default doesn't draft"))
+        #expect(!AgentInput.boxHolds("", "Status?"))
+        #expect(!AgentInput.boxHolds("Older text Status?", "Status?"))
+    }
 }

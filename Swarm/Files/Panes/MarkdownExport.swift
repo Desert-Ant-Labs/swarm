@@ -315,7 +315,7 @@ private struct MarkdownSnapshot: View {
                 FrontMatterView(properties: frontMatter)
             }
             if !markdown.isEmpty {
-                Markdown(markdown, baseURL: baseURL)
+                Markdown(MarkdownDepth.bounded(markdown), baseURL: baseURL)
                     .markdownImageProvider(SnapshotImageProvider(images: images))
                     .markdownTheme(.exportProse(body: textSize, headings: headings))
                     .markdownCodeSyntaxHighlighter(.swarm)

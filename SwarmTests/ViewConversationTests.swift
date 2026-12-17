@@ -235,4 +235,11 @@ struct ViewConversationTests {
         #expect(BackgroundTask.unlisted(in: tasks, listed: ["listed"], at: listedAt) == ["gone"])
         #expect(BackgroundTask.unlisted(in: tasks, listed: [], at: listedAt).isEmpty)
     }
+
+    @Test func aPickedModelShowsUntilTheAgentReportsAnother() {
+        let pick: Conversation.Picked? = Conversation.Picked(value: "Sonnet", over: "Opus 5.5")
+        #expect(pick.shown(over: "Opus 5.5") == "Sonnet")
+        #expect(pick.shown(over: "Sonnet 4.5") == "Sonnet 4.5")
+        #expect(Conversation.Picked?.none.shown(over: "Opus 5.5") == "Opus 5.5")
+    }
 }

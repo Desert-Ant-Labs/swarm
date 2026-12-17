@@ -175,7 +175,7 @@ private struct PinDetail: View {
                     ScrollView {
                         VStack(alignment: .leading, spacing: Space.l) {
                             source(pin)
-                            Markdown(pin.body)
+                            Markdown(MarkdownDepth.bounded(pin.body))
                                 .markdownTheme(.chat)
                                 .environment(\.markdownSource, pin.body)
                                 .markdownCodeSyntaxHighlighter(.swarm)

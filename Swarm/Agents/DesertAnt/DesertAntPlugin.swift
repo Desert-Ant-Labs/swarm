@@ -45,6 +45,8 @@ struct DesertAntPlugin: AgentPlugin {
 
     /// With no model picked, the CLI's own chat asks for one.
     func command(named name: String) -> String { "da chat" }
+    /// Through `swarm-ant`, which reads the model from the Pi session and serves it again.
+    func resumeCommand(conversation id: String) -> String? { "\(Self.ant) --resume \(shellQuoted(id))" }
 
     func command(named name: String, model: String) -> String {
         "\(Self.ant) \(shellQuoted(model)) \(shellQuoted(name))"

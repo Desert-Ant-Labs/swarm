@@ -45,6 +45,10 @@ final class AgentInput {
         static let afterKey: Duration = .milliseconds(300)
         static let afterStep: Duration = .milliseconds(350)
         static let menuKeyPause: Double = 0.1
+        /// For the agent to draw its recalled queue, or a box after erasing or Enter.
+        static let afterRecall: Duration = .milliseconds(400)
+        static let afterErase: Duration = .milliseconds(200)
+        static let afterEnter: Duration = .milliseconds(600)
     }
 
     /// Messages sent from here that the transcript doesn't show yet.
@@ -183,7 +187,7 @@ final class AgentInput {
 
     private func sendToPane(_ text: String, isCommand: Bool, echoID: PendingMessage.ID?) async throws {
         do {
-            try await pane.send(text, isCommand: isCommand)
+            try await type(text, isCommand: isCommand)
             sendFailed = false
         } catch {
             if let echoID { pending.remove(echoID) }
@@ -250,15 +254,16 @@ final class AgentInput {
             sendingQueuedID = chosen.id
             defer { sendingQueuedID = nil }
             let rest = queued.filter { $0.id != chosen.id }
-            let length = Self.recallLength(for: queued)
-            var recalled = false
-            guard await runKeys({ recalled = try await $0.recallQueue(length: length) }), recalled else { return }
+            guard await takeBackQueue(queued) else {
+                await readScreen()
+                return
+            }
             guard await runKeys({ try await $0.press([source.interruptKey], pause: 0) }) else { return }
             await waitForWorking(false, timeout: Timing.waitForIdle)
             withAnimation(Motion.quick) { pending.promote(chosen.id) }
             let isCommand = source.isCommand(chosen.text)
             do {
-                try await pane.send(chosen.text, isCommand: isCommand)
+                try await type(chosen.text, isCommand: isCommand)
                 sendFailed = false
             } catch {
                 sendFailed = true
@@ -269,7 +274,7 @@ final class AgentInput {
             await waitForWorking(true, timeout: Timing.waitForWorking)
             for m in rest where pending.contains(m.id) {
                 do {
-                    try await pane.send(m.text, isCommand: false)
+                    try await type(m.text, isCommand: false)
                     sendFailed = false
                 } catch {
                     pending.remove(m.id)
@@ -288,6 +293,12 @@ final class AgentInput {
     /// made it feel stuck over a phone link.
     private func sendAllQueuedNow(_ id: PendingMessage.ID) async {
         guard !sendingQueued else { return }
+        // An agent that shows its queue and shows none has taken the message already: an
+        // interrupt now would only stop its work.
+        if agent.readsInputBox, let now = await screenReader.readAgentScreen(), now.input != nil, now.queued.isEmpty {
+            await readScreen()
+            return
+        }
         sendingQueuedID = id
         defer { sendingQueuedID = nil }
         guard await runKeys({ try await $0.press([source.interruptKey, "Enter"], pause: Timing.interruptToEnter) }) else {
@@ -310,15 +321,16 @@ final class AgentInput {
             guard !target.isEmpty else { return }
             let keep = message.map { m in target.filter { $0.id != m.id } } ?? []
             let remove = message.map { [$0.id] } ?? target.map(\.id)
-            let length = Self.recallLength(for: target)
-            var recalled = false
-            guard await runKeys({ recalled = try await $0.recallQueue(length: length) }), recalled else { return }
+            guard await takeBackQueue(target) else {
+                await readScreen()
+                return
+            }
             withAnimation(Motion.quick) {
                 for id in remove { pending.remove(id) }
             }
             for m in keep where pending.contains(m.id) {
                 do {
-                    try await pane.send(m.text, isCommand: false)
+                    try await type(m.text, isCommand: false)
                     sendFailed = false
                 } catch {
                     pending.remove(m.id)
@@ -343,6 +355,60 @@ final class AgentInput {
     }
 
     /// Backspace count to clear a recalled queue, with margin for newlines and pasted tokens.
+    // MARK: - The input box
+
+    private var screenReader: ScreenReader { ScreenReader(host: pane.host, tmux: pane.tmux, agent: agent) }
+
+    /// Types a message or command, then, for an agent whose box the app reads, checks it went:
+    /// an Enter that lands while the agent redraws can be lost, leaving the message in the box
+    /// to go out joined to the next one.
+    private func type(_ text: String, isCommand: Bool) async throws {
+        try await pane.send(text, isCommand: isCommand)
+        guard agent.readsInputBox, !isCommand else { return }
+        try? await Task.sleep(for: Timing.afterEnter)
+        guard let box = await screenReader.readAgentScreen()?.input, Self.boxHolds(box, text) else { return }
+        try await pane.press("Enter")
+    }
+
+    /// Whether the input box still shows the start of `text`, spacing aside, since the box wraps.
+    nonisolated static func boxHolds(_ box: String, _ text: String) -> Bool {
+        func squeezed(_ s: String) -> String { s.split(whereSeparator: \.isWhitespace).joined(separator: " ") }
+        let start = String(squeezed(text).prefix(40))
+        return !start.isEmpty && squeezed(box).hasPrefix(start)
+    }
+
+    /// Takes the agent's queue back into its input box and empties the box. False when nothing
+    /// was taken back, so the caller sends nothing.
+    ///
+    /// For an agent whose box the app reads, Up goes only when the screen shows a queue, since
+    /// with none it brings back the agent's history; and the box is erased by what it shows, read
+    /// again until it's empty. A count from the app's own copies left part of a longer recall
+    /// there, which went out with the next message. Other agents get the counted erase.
+    private func takeBackQueue(_ messages: [PendingMessage]) async -> Bool {
+        guard agent.readsInputBox else {
+            var recalled = false
+            return await runKeys({ recalled = try await $0.recallQueue(length: Self.recallLength(for: messages)) }) && recalled
+        }
+        guard let before = await screenReader.readAgentScreen(), let empty = before.input, !before.queued.isEmpty else {
+            return false
+        }
+        var recalled = false
+        guard await runKeys({ recalled = try await $0.pressRecall() }), recalled else { return false }
+        var erased = false
+        for _ in 0..<5 {
+            try? await Task.sleep(for: erased ? Timing.afterErase : Timing.afterRecall)
+            guard let box = await screenReader.readAgentScreen()?.input else { return false }
+            if box.isEmpty || box == empty {
+                // Empty before any erase: the agent hasn't drawn the queue yet.
+                if erased { return true }
+                continue
+            }
+            guard await runKeys({ try await $0.erase(box.count + 8) }) else { return false }
+            erased = true
+        }
+        return false
+    }
+
     nonisolated static func recallLength(for messages: [PendingMessage]) -> Int {
         messages.map { max($0.text.count, 32) }.reduce(0, +) + messages.count * 4 + 16
     }

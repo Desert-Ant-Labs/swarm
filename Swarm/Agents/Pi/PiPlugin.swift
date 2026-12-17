@@ -8,6 +8,7 @@ struct PiPlugin: AgentPlugin {
     let shortName = "Pi"
     let command = "pi"
     func command(named name: String) -> String { "pi -n \(shellQuoted(name))" }
+    func resumeCommand(conversation id: String) -> String? { "pi --session \(shellQuoted(id))" }
     let mark = AgentMark.symbol("pi")
     var transcripts: (any TranscriptSource)? { PiTranscripts() }
 
