@@ -115,14 +115,30 @@ struct TurnActivity: Equatable, Sendable {
         return line.isEmpty ? nil : .command(line)
     }
 
-    /// The end of a thought, at a word: the newest part is what the agent is about to do.
-    static func tail(of thought: String, limit: Int = 160) -> String? {
-        let flat = thought.split(whereSeparator: \.isWhitespace).joined(separator: " ")
-        guard !flat.isEmpty else { return nil }
-        guard flat.count > limit else { return flat }
-        let cut = flat.suffix(limit)
-        let word = cut.firstIndex(of: " ").map { cut.index(after: $0) } ?? cut.startIndex
-        return "…" + cut[word...]
+    /// The end of a thought: its last paragraph, in whole sentences while they fit in `limit`,
+    /// after "…" when anything before is left out. The newest part is what the agent is about
+    /// to do.
+    static func tail(of thought: String, limit: Int = 600) -> String? {
+        let paragraphs = thought.components(separatedBy: "\n\n")
+            .map { $0.split(whereSeparator: \.isWhitespace).joined(separator: " ") }
+            .filter { !$0.isEmpty }
+        guard let flat = paragraphs.last else { return nil }
+        var sentences: [Substring] = []
+        var start = flat.startIndex
+        for end in flat.matches(of: #/[.!?]["')\]]?\s+/#) {
+            sentences.append(flat[start..<end.range.lowerBound] + flat[end.range].trimmingCharacters(in: .whitespaces))
+            start = end.range.upperBound
+        }
+        if start < flat.endIndex { sentences.append(flat[start...]) }
+        var kept: [Substring] = []
+        var length = 0
+        for sentence in sentences.reversed() {
+            guard kept.isEmpty || length + sentence.count + 1 <= limit else { break }
+            kept.insert(sentence, at: 0)
+            length += sentence.count + 1
+        }
+        let text = kept.joined(separator: " ")
+        return kept.count < sentences.count || paragraphs.count > 1 ? "… " + text : text
     }
 
     /// The step a status line names, as agy's "Reading file…" or "Running command… 19s": two

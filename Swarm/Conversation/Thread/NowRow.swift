@@ -21,12 +21,9 @@ struct NowRow: View {
         }
     }
 
-    /// The meta line's parts: the turn's time when it differs from the row's own, tokens, steps.
+    /// The meta line's parts: tokens and steps. The turn's time is the row's one clock.
     static func facts(_ activity: TurnActivity, now: Date) -> [String] {
         var parts: [String] = []
-        if let start = activity.turnStart, abs((activity.since ?? start).timeIntervalSince(start)) >= 2 {
-            parts.append("Turn \(TurnActivity.elapsed(now.timeIntervalSince(start)))")
-        }
         if let tokens = activity.tokens { parts.append(tokens) }
         if activity.isStep { parts.append("Step \(activity.steps)") } else if activity.steps > 0 {
             parts.append(activity.steps == 1 ? "1 step" : "\(activity.steps) steps")
@@ -38,11 +35,19 @@ struct NowRow: View {
         let activity: TurnActivity
         let now: Date
         let agent: String
-        /// The newest thought shows its end in two lines; a tap shows all of it.
+        /// The newest thought shows its last sentences; a tap shows all of it.
         @State private var showsWholeThought = false
+        /// The least room under the facts for the command and the thought: the command over
+        /// two lines of thought. Longer thoughts make it taller.
+        static var detailHeight: CGFloat { ChatStyle.size(64) }
+        /// The tallest the command and thought have been this turn: the room keeps it, so the
+        /// thread above doesn't move up and down as they change.
+        @State private var tallest: CGFloat = 0
 
         var body: some View {
-            let elapsed = activity.since.map { TurnActivity.elapsed(now.timeIntervalSince($0)) }
+            // One clock: the turn's, which only counts up; the phase's when the turn began
+            // before the thread's loaded tail.
+            let elapsed = (activity.turnStart ?? activity.since).map { TurnActivity.elapsed(now.timeIntervalSince($0)) }
             VStack(alignment: .leading, spacing: ChatStyle.space(5)) {
                 HStack(spacing: ChatStyle.space(Space.s)) {
                     StatusIndicator(state: .working, size: ChatStyle.size(13), running: true)
@@ -61,7 +66,15 @@ struct NowRow: View {
                             .foregroundStyle(.secondary)
                     }
                 }
-                Group {
+                // The facts sit above what changes, and what changes keeps at least one height, so the
+                // row doesn't jump as steps come and go. A tap on the thought opens it whole.
+                Text(NowRow.facts(activity, now: now).joined(separator: "  ·  "))
+                    .font(ChatStyle.font(11.5))
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1, reservesSpace: true)
+                    .padding(.leading, ChatStyle.space(Space.xl))
+                VStack(alignment: .leading, spacing: ChatStyle.space(5)) {
                     if case .command(let line) = activity.detail {
                         Text(line)
                             .mono(ChatStyle.codeSize(12))
@@ -72,27 +85,19 @@ struct NowRow: View {
                             .background(Theme.surface, in: RoundedRectangle.rounded(8))
                     }
                     if let thought = activity.thought {
-                        // Closed, it keeps the thought's end: the newest part says what comes next.
-                        Text(thought.full)
+                        Text(showsWholeThought ? thought.full : thought.tail)
                             .font(ChatStyle.font(13))
                             .foregroundStyle(.secondary)
-                            .lineLimit(showsWholeThought ? nil : 2)
-                            .truncationMode(.head)
+                            .lineLimit(showsWholeThought ? nil : 12)
                             .fixedSize(horizontal: false, vertical: true)
                             .contentShape(Rectangle())
                             .onTapGesture { withAnimation(Motion.quick) { showsWholeThought.toggle() } }
                     }
                 }
                 .padding(.leading, ChatStyle.space(Space.xl))
-                let facts = NowRow.facts(activity, now: now)
-                if !facts.isEmpty {
-                    Text(facts.joined(separator: "  ·  "))
-                        .font(ChatStyle.font(11.5))
-                        .monospacedDigit()
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .padding(.leading, ChatStyle.space(Space.xl))
-                }
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { tallest = max(tallest, $0) }
+                .frame(maxWidth: .infinity, minHeight: max(Self.detailHeight, tallest), alignment: .topLeading)
+                .onChange(of: showsWholeThought) { _, whole in if !whole { tallest = 0 } }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityElement(children: .combine)
@@ -116,12 +121,11 @@ struct NowRow: View {
                     Image(systemName: "clock")
                         .font(ChatStyle.font(12.5))
                         .frame(width: ChatStyle.size(16))
-                    Text("Nothing new for \(TurnActivity.elapsed(quiet))")
+                    Text("Nothing new")
                         .font(ChatStyle.font(14, weight: .medium))
-                        .monospacedDigit()
                         .lineLimit(1)
                     Spacer(minLength: Space.s)
-                    if let start = activity.turnStart {
+                    if let start = activity.turnStart ?? activity.since {
                         Text(TurnActivity.elapsed(now.timeIntervalSince(start)))
                             .font(ChatStyle.font(12.5))
                             .monospacedDigit()
