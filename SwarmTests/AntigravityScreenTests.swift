@@ -628,4 +628,11 @@ warning: unrecognized --mode value "default" (valid: accept-edits, auto, plan)
         #expect(!AgentInput.boxHolds("", "Status?"))
         #expect(!AgentInput.boxHolds("Older text Status?", "Status?"))
     }
+
+    @Test func aSubagentLineWithItsTaskReadsAsNameAndTask() {
+        #expect(AntigravityScreen.parseActiveAgent("● Agent(self: M6 Metal Optimizer) · Gemini 4 Neon  Run tinyPyTorchParity on current release build · 2h18m44s")
+                == "M6 Metal Optimizer: Run tinyPyTorchParity on current release build")
+        #expect(AntigravityScreen.parseActiveAgent("● Agent(self: M6 Metal Optimizer) · Gemini 4 Neon  Generating · 2h18m7s") == "M6 Metal Optimizer")
+        #expect(AntigravityScreen.parseActiveAgent("● Agent(self: GPU Kernel Optimize...") == "GPU Kernel Optimize…")
+    }
 }

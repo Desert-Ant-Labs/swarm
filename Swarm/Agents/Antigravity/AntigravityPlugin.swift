@@ -150,7 +150,9 @@ enum AntigravityScreen {
         return (0x2801...0x28FF).contains(first.value)
     }
 
-    /// A running subagent line in the footer: `● Agent(self: GPU Kernel Optimize...` or `● Agent(Researcher)`.
+    /// A running subagent line in the footer: `● Agent(self: GPU Kernel Optimize...`, `● Agent(Researcher)`,
+    /// or with what it does: `● Agent(self: M6 Metal Optimizer) · Gemini 4 Neon  Run the parity test · 2h18m44s`,
+    /// read as "M6 Metal Optimizer: Run the parity test".
     static func parseActiveAgent(_ line: String) -> String? {
         var text = line.trimmingCharacters(in: .whitespaces)
         for prefix in ["● ", "◯ ", "◉ ", "⏺ "] where text.hasPrefix(prefix) {
@@ -159,12 +161,24 @@ enum AntigravityScreen {
         }
         guard text.hasPrefix("Agent(") else { return nil }
         text = String(text.dropFirst("Agent(".count))
-        if text.hasSuffix(")") { text = String(text.dropLast()) }
+        var task = ""
+        if let close = text.firstIndex(of: ")") {
+            // After the name: " · model  task · elapsed", fields set apart by two spaces.
+            let rest = text[text.index(after: close)...].components(separatedBy: "  ")
+                .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+            if rest.count > 1 {
+                task = rest.dropFirst().joined(separator: " ")
+                    .replacing(#/\s*·\s*(?:\d+h)?(?:\d+m)?\d+s$/#, with: "")
+                    .replacingOccurrences(of: "...", with: "…")
+            }
+            text = String(text[..<close])
+        }
         if let m = text.firstMatch(of: #/^[A-Za-z0-9_-]+:\s+(.+)$/#) {
             text = String(m.output.1)
         }
         text = text.replacingOccurrences(of: "...", with: "…").trimmingCharacters(in: .whitespaces)
-        return text.isEmpty ? nil : text
+        guard !text.isEmpty else { return nil }
+        return task.isEmpty || task == "Generating" ? text : "\(text): \(task)"
     }
 
     /// A rule across the screen from its left edge; the model picker's search field is underlined
