@@ -25,6 +25,47 @@ struct ConversationPendingTests {
         #expect(pending.normalized("See /Users/me/.cache/swarm/image-1.png please") == "see please")
     }
 
+    @Test func aRereadSettlesWhatArrivedWhileNoOneFollowed() {
+        let shown = [
+            ChatBlock(id: "1", content: .user("Check latency", [])),
+            ChatBlock(id: "2", content: .assistant("On it.")),
+        ]
+        let reread = shown + [
+            ChatBlock(id: "3", content: .user("Run the tests too", [])),
+            ChatBlock(id: "4", content: .assistant("Running them.")),
+        ]
+        let missed = Conversation.missedArrivals(in: reread, after: shown, splits: [])
+        #expect(missed == [.message(id: "3", text: "Run the tests too", images: 0)])
+
+        var pending = PendingMessages()
+        pending.add(PendingMessage(text: "Run the tests too", queued: true))
+        for arrival in missed { pending.settle(with: arrival) }
+        #expect(pending.isEmpty)
+    }
+
+    @Test func anImageSentAloneSettlesWhenClaudeLabelsIt() {
+        // Claude records an image sent while it works as "[Image #4]" and the image.
+        let line = #"{"type":"attachment","uuid":"u1","isSidechain":false,"attachment":{"type":"queued_command","prompt":[{"type":"text","text":"[Image #4]"},{"type":"image","source":{"type":"base64","media_type":"image/png","data":"\#(pngBase64)"}}]}}"#
+        let arrivals = transcriptEvents([line], parser: ClaudeTranscripts().makeParser()).compactMap { event -> TranscriptArrival? in
+            guard case .user(let text, let images, let id) = event else { return nil }
+            return .message(id: id, text: text, images: images.count)
+        }
+        #expect(arrivals.count == 1)
+        var pending = PendingMessages { ClaudeTranscripts().textForMatching($0) }
+        pending.add(PendingMessage(text: "/Users/me/.cache/swarm/image-2026-12-19T072712-5eebe5.png", queued: true))
+        for arrival in arrivals { pending.settle(with: arrival) }
+        #expect(pending.isEmpty)
+    }
+
+    @Test func aThreadReadAnewSettlesNothing() {
+        // None of the shown blocks are in it, so an old "yes" can't settle a new one.
+        let shown = [ChatBlock(id: "9", content: .assistant("Ship it?"))]
+        let reread = [ChatBlock(id: "1", content: .user("yes", [])), ChatBlock(id: "2", content: .assistant("Shipped."))]
+        #expect(Conversation.missedArrivals(in: reread, after: shown, splits: []).isEmpty)
+        // Nor does a reread with nothing new.
+        #expect(Conversation.missedArrivals(in: shown, after: shown, splits: []).isEmpty)
+    }
+
     @Test func arrivalSettlesAndTakesThePlace() {
         var pending = PendingMessages()
         let message = PendingMessage(text: "Run the tests")

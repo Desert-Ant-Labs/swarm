@@ -277,6 +277,21 @@ final class Conversation: ScreenShowing {
         set(\.error, status.error)
     }
 
+    /// Your messages a change's thread holds after the last block this conversation showed. The
+    /// update that brought them may have gone to no one: when the app goes inactive or the view
+    /// goes mid-read, following stops, the reader goes on, and the arrival is lost, so its pending
+    /// copy stayed queued for good. Checked on every change, since settling twice does nothing. A
+    /// thread with none of the old blocks was read anew, and gives none, so an old message can't
+    /// settle a new one with the same words.
+    nonisolated static func missedArrivals(in new: [ChatBlock], after old: [ChatBlock], splits: Set<String>) -> [TranscriptArrival] {
+        let known = Set(old.map(\.id)).union(splits)
+        guard let last = new.lastIndex(where: { known.contains($0.id) }) else { return [] }
+        return new[(last + 1)...].compactMap { block in
+            guard case .user(let text, let images) = block.content else { return nil }
+            return .message(id: block.id, text: text, images: images.count)
+        }
+    }
+
     /// Shows a change's news, and its thread unless a later change's is shown: earlier history
     /// comes straight from the reader, ahead of updates still on their way.
     func show(_ change: TranscriptChange) {
@@ -301,7 +316,11 @@ final class Conversation: ScreenShowing {
                 addedSplit = true
             }
         }
-        input.settle(change.news.arrivals)
+        var arrivals = change.news.arrivals
+        if change.kind == .reread || change.kind == .arrival, change.version > shownVersion {
+            arrivals += Self.missedArrivals(in: change.thread.blocks.all, after: blocks, splits: Set(mergedUserSplits.keys))
+        }
+        input.settle(arrivals)
         guard change.version > shownVersion else { return }
         shownVersion = change.version
         let thread = change.thread

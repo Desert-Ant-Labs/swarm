@@ -252,7 +252,7 @@ final class AgentInput {
                 return
             }
             sendingQueuedID = chosen.id
-            defer { sendingQueuedID = nil }
+            defer { endSendingQueued() }
             let rest = queued.filter { $0.id != chosen.id }
             guard await takeBackQueue(queued) else {
                 await readScreen()
@@ -287,6 +287,13 @@ final class AgentInput {
         }
     }
 
+    /// Send Now is done: the queue the screen shows now counts again. Its last read came while
+    /// the sync was held, so a row the agent had already taken stayed until the screen next changed.
+    private func endSendingQueued() {
+        sendingQueuedID = nil
+        syncQueued(shown.queued)
+    }
+
     /// Interrupts the agent so it takes up the single queued message, then Enter in case it put
     /// the message back in its input box.
     /// Both keys go in one command, the pause on the host: two round trips and a wait here
@@ -300,7 +307,7 @@ final class AgentInput {
             return
         }
         sendingQueuedID = id
-        defer { sendingQueuedID = nil }
+        defer { endSendingQueued() }
         guard await runKeys({ try await $0.press([source.interruptKey, "Enter"], pause: Timing.interruptToEnter) }) else {
             return
         }
