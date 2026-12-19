@@ -27,12 +27,6 @@ struct StepsRow: View {
                         .font(ChatStyle.font(.caption2, weight: .semibold))
                         .rotationEffect(.degrees(open ? 90 : 0))
                     Spacer(minLength: 0)
-                    // A lone thought says its time in words already.
-                    if calls.contains(where: { $0.category != .thinking }), let took = Self.took(calls) {
-                        Text(TurnActivity.elapsed(took))
-                            .font(ChatStyle.font(13))
-                            .monospacedDigit()
-                    }
                 }
                 .font(ChatStyle.font(14))
                 .foregroundStyle(.secondary)
@@ -58,11 +52,11 @@ struct StepsRow: View {
         return actions.count == 1 ? actions[0].symbol : "list.bullet"
     }
 
-    /// The row's words: what the steps did, and for a lone thought its first sentence, quieter.
+    /// The row's words: what the steps did, or a lone thought's first sentence.
     static func headline(_ calls: [ToolCall]) -> Text {
-        let said = Text(describe(calls))
-        guard let sentence = thoughtSentence(calls) else { return said }
-        return Text("\(said). \(Text(sentence).italic().foregroundStyle(.secondary))")
+        // A lone thought reads as its first sentence; its icon says it's a thought.
+        guard let sentence = thoughtSentence(calls) else { return Text(describe(calls)) }
+        return Text(sentence).italic()
     }
 
     /// The first sentence of a run that is one thought with words, to show beside it.
@@ -72,14 +66,6 @@ struct StepsRow: View {
         guard !flat.isEmpty else { return nil }
         if let end = flat.firstMatch(of: #/[.!?](\s|$)/#) { return String(flat[..<end.range.lowerBound]) + String(flat[end.range].prefix(1)) }
         return flat
-    }
-
-    /// How long the run took, from its first step's start to its last one's end, when a second or more.
-    nonisolated static func took(_ calls: [ToolCall]) -> TimeInterval? {
-        guard let start = calls.compactMap({ $0.startedAt ?? $0.finishedAt }).min(),
-              let end = calls.compactMap({ $0.finishedAt ?? $0.startedAt }).max() else { return nil }
-        let seconds = end.timeIntervalSince(start)
-        return seconds >= 1 ? seconds : nil
     }
 
     /// The steps of the thread's last row that are settled while the agent works: without the
@@ -97,7 +83,6 @@ struct StepsRow: View {
     nonisolated static func describe(_ calls: [ToolCall]) -> String {
         let actions = calls.filter { $0.category != .thinking }
         if actions.isEmpty {
-            if calls.count == 1, let took = took(calls) { return "Thought for \(TurnActivity.elapsed(took))" }
             return calls.count <= 1 ? "Thought" : "Thought \(calls.count) times"
         }
         if actions.count == 1 { return done(actions[0]) }
@@ -247,11 +232,6 @@ private struct StepDetail: View {
                         .font(ChatStyle.font(.caption).monospacedDigit())
                     }
                     Spacer(minLength: 0)
-                    if let took = StepsRow.took([call]) {
-                        Text(TurnActivity.elapsed(took))
-                            .font(ChatStyle.font(12.5))
-                            .monospacedDigit()
-                    }
                 }
                 .font(ChatStyle.font(.subheadline))
                 .foregroundStyle(call.isError ? Theme.attention : .secondary)
