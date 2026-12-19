@@ -13,10 +13,10 @@ struct TurnActivity: Equatable, Sendable {
         case writing
     }
 
-    /// A thought whole, and its end for a short look.
+    /// A thought whole, and its start for a short look.
     struct Thought: Equatable, Sendable {
         var full: String
-        var tail: String
+        var preview: String
     }
 
     /// What goes under the title: the command a step runs.
@@ -59,8 +59,8 @@ struct TurnActivity: Equatable, Sendable {
         }
         // Counting needs the turn's start; a turn older than the thread's loaded tail has none.
         if start != nil { activity.steps = calls.filter { $0.category != .thinking }.count }
-        if let newest = calls.last(where: { $0.category == .thinking && !$0.detail.isEmpty }), let tail = Self.tail(of: newest.detail) {
-            activity.thought = Thought(full: newest.detail.trimmingCharacters(in: .whitespacesAndNewlines), tail: tail)
+        if let newest = calls.last(where: { $0.category == .thinking && !$0.detail.isEmpty }), let preview = Self.preview(of: newest.detail) {
+            activity.thought = Thought(full: newest.detail.trimmingCharacters(in: .whitespacesAndNewlines), preview: preview)
         }
         guard let last = turn.last else { return activity }
         switch last.content {
@@ -115,30 +115,40 @@ struct TurnActivity: Equatable, Sendable {
         return line.isEmpty ? nil : .command(line)
     }
 
-    /// The end of a thought: its last paragraph, in whole sentences while they fit in `limit`,
-    /// after "…" when anything before is left out. The newest part is what the agent is about
-    /// to do.
-    static func tail(of thought: String, limit: Int = 600) -> String? {
+    /// The start of a thought for a short look: whole paragraphs from the first while they fit
+    /// in `limit`, or a first paragraph too long alone in its opening sentences, with "…" after
+    /// when there is more to open.
+    static func preview(of thought: String, limit: Int = 600) -> String? {
         let paragraphs = thought.components(separatedBy: "\n\n")
             .map { $0.split(whereSeparator: \.isWhitespace).joined(separator: " ") }
             .filter { !$0.isEmpty }
-        guard let flat = paragraphs.last else { return nil }
-        var sentences: [Substring] = []
-        var start = flat.startIndex
-        for end in flat.matches(of: #/[.!?]["')\]]?\s+/#) {
-            sentences.append(flat[start..<end.range.lowerBound] + flat[end.range].trimmingCharacters(in: .whitespaces))
+        guard let first = paragraphs.first else { return nil }
+        let kept = fitting(paragraphs, in: limit, gap: 2)
+        if !kept.isEmpty {
+            let text = kept.joined(separator: "\n\n")
+            return kept.count < paragraphs.count ? text + " …" : text
+        }
+        var sentences: [String] = []
+        var start = first.startIndex
+        for end in first.matches(of: #/[.!?]["')\]]?\s+/#) {
+            sentences.append(first[start..<end.range.lowerBound] + first[end.range].trimmingCharacters(in: .whitespaces))
             start = end.range.upperBound
         }
-        if start < flat.endIndex { sentences.append(flat[start...]) }
-        var kept: [Substring] = []
+        if start < first.endIndex { sentences.append(String(first[start...])) }
+        let opening = fitting(sentences, in: limit, gap: 1)
+        return (opening.isEmpty ? String(first.prefix(limit)) : opening.joined(separator: " ")) + " …"
+    }
+
+    /// The most pieces from the start that fit in `limit` together, each set apart by `gap`.
+    private static func fitting(_ pieces: [String], in limit: Int, gap: Int) -> [String] {
+        var kept: [String] = []
         var length = 0
-        for sentence in sentences.reversed() {
-            guard kept.isEmpty || length + sentence.count + 1 <= limit else { break }
-            kept.insert(sentence, at: 0)
-            length += sentence.count + 1
+        for piece in pieces {
+            guard length + piece.count + (kept.isEmpty ? 0 : gap) <= limit else { break }
+            length += piece.count + (kept.isEmpty ? 0 : gap)
+            kept.append(piece)
         }
-        let text = kept.joined(separator: " ")
-        return kept.count < sentences.count || paragraphs.count > 1 ? "… " + text : text
+        return kept
     }
 
     /// The step a status line names, as agy's "Reading file…" or "Running command… 19s": two

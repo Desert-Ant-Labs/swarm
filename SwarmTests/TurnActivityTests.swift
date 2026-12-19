@@ -92,17 +92,18 @@ struct TurnActivityTests {
         #expect(activity.detail == .command("ls -la results/"))
     }
 
-    @Test func aThoughtShowsItsEnd() {
-        let long = "An earlier paragraph.\n\n" + String(repeating: "The kernel reads the cache in blocks. ", count: 20) + "The flags are missing. So run the suite first."
+    @Test func aThoughtShowsItsStartWithMoreToOpen() throws {
+        let long = "The flags are missing. So run the suite first.\n\n" + String(repeating: "The kernel reads the cache in blocks. ", count: 40)
         let blocks = [user(0), ChatBlock(id: "s", content: .tools([thought(long, at: 9)]), date: t0 + 9)]
         let activity = TurnActivity.make(blocks: blocks, status: nil)
         #expect(activity.phase == .thinking)
-        guard let text = activity.thought?.tail else { Issue.record("no thought"); return }
-        #expect(text.hasPrefix("… The kernel reads"))
-        #expect(text.hasSuffix("The flags are missing. So run the suite first."))
-        #expect(text.count <= 602)
-        #expect(TurnActivity.tail(of: "First idea.\n\nSecond idea. Then a third.") == "… Second idea. Then a third.")
-        #expect(TurnActivity.tail(of: "One sentence only, however long it runs on") == "One sentence only, however long it runs on")
+        #expect(activity.thought?.preview == "The flags are missing. So run the suite first. …")
+        #expect(TurnActivity.preview(of: "First idea.\n\nSecond idea. Then a third.") == "First idea.\n\nSecond idea. Then a third.")
+        let paragraph = String(repeating: "Word word word. ", count: 100)
+        let cut = try #require(TurnActivity.preview(of: paragraph + "\n\nLater."))
+        #expect(cut.hasPrefix("Word word word."))
+        #expect(cut.hasSuffix("word. …"))
+        #expect(cut.count <= 602)
         #expect(activity.since == t0 + 9)
     }
 
