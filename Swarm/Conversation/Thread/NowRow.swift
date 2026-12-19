@@ -21,7 +21,7 @@ struct NowRow: View {
         }
     }
 
-    /// The meta line's parts: tokens and steps. The turn's time is the row's one clock.
+    /// The meta line's parts after the turn's clock, which leads it: tokens and steps.
     static func facts(_ activity: TurnActivity, now: Date) -> [String] {
         var parts: [String] = []
         if let tokens = activity.tokens { parts.append(tokens) }
@@ -58,17 +58,11 @@ struct NowRow: View {
                         .truncationMode(.middle)
                         .contentTransition(.opacity)
                         .animation(Motion.quick, value: activity.title)
-                    Spacer(minLength: Space.s)
-                    if let elapsed {
-                        Text(elapsed)
-                            .font(ChatStyle.font(12.5))
-                            .monospacedDigit()
-                            .foregroundStyle(.secondary)
-                    }
+                    Spacer(minLength: 0)
                 }
                 // The facts sit above what changes, and what changes keeps at least one height, so the
                 // row doesn't jump as steps come and go. A tap on the thought opens it whole.
-                Text(NowRow.facts(activity, now: now).joined(separator: "  ·  "))
+                Text(([elapsed].compactMap { $0 } + NowRow.facts(activity, now: now)).joined(separator: "  ·  "))
                     .font(ChatStyle.font(11.5))
                     .monospacedDigit()
                     .foregroundStyle(.secondary)
@@ -124,12 +118,12 @@ struct NowRow: View {
                     Text("Nothing new")
                         .font(ChatStyle.font(14, weight: .medium))
                         .lineLimit(1)
-                    Spacer(minLength: Space.s)
                     if let start = activity.turnStart ?? activity.since {
                         Text(TurnActivity.elapsed(now.timeIntervalSince(start)))
                             .font(ChatStyle.font(12.5))
                             .monospacedDigit()
                     }
+                    Spacer(minLength: 0)
                 }
                 .foregroundStyle(.secondary)
                 Text("\(agent) was \(activity.phase == .writing ? "writing" : "thinking"). No tokens or output since \(now.addingTimeInterval(-quiet).formatted(date: .omitted, time: .standard)).")
