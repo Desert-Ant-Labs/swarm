@@ -21,6 +21,11 @@ struct NowRow: View {
         }
     }
 
+    /// How far the lines under the title sit in: the icon's column and the gap after it, so
+    /// they start where the title does at every text size.
+    static var indent: CGFloat { iconWidth + ChatStyle.space(Space.s) }
+    static var iconWidth: CGFloat { ChatStyle.size(16) }
+
     /// The meta line's parts after the turn's clock, which leads it: tokens and steps.
     static func facts(_ activity: TurnActivity, now: Date) -> [String] {
         var parts: [String] = []
@@ -51,7 +56,7 @@ struct NowRow: View {
             VStack(alignment: .leading, spacing: ChatStyle.space(5)) {
                 HStack(spacing: ChatStyle.space(Space.s)) {
                     StatusIndicator(state: .working, size: ChatStyle.size(13), running: true)
-                        .frame(width: ChatStyle.size(16))
+                        .frame(width: NowRow.iconWidth)
                     Text(activity.title)
                         .font(ChatStyle.font(14, weight: .medium))
                         .lineLimit(1)
@@ -67,7 +72,7 @@ struct NowRow: View {
                     .monospacedDigit()
                     .foregroundStyle(.secondary)
                     .lineLimit(1, reservesSpace: true)
-                    .padding(.leading, ChatStyle.space(Space.xl))
+                    .padding(.leading, NowRow.indent)
                 VStack(alignment: .leading, spacing: ChatStyle.space(5)) {
                     if case .command(let line) = activity.detail {
                         Text(line)
@@ -88,7 +93,7 @@ struct NowRow: View {
                             .onTapGesture { withAnimation(Motion.quick) { showsWholeThought.toggle() } }
                     }
                 }
-                .padding(.leading, ChatStyle.space(Space.xl))
+                .padding(.leading, NowRow.indent)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { tallest = max(tallest, $0) }
                 .frame(maxWidth: .infinity, minHeight: max(Self.detailHeight, tallest), alignment: .topLeading)
                 .onChange(of: showsWholeThought) { _, whole in if !whole { tallest = 0 } }
@@ -114,7 +119,7 @@ struct NowRow: View {
                 HStack(spacing: ChatStyle.space(Space.s)) {
                     Image(systemName: "clock")
                         .font(ChatStyle.font(12.5))
-                        .frame(width: ChatStyle.size(16))
+                        .frame(width: NowRow.iconWidth)
                     Text("Nothing new")
                         .font(ChatStyle.font(14, weight: .medium))
                         .lineLimit(1)
@@ -130,7 +135,7 @@ struct NowRow: View {
                     .font(ChatStyle.font(13))
                     .foregroundStyle(.tertiary)
                     .fixedSize(horizontal: false, vertical: true)
-                    .padding(.leading, ChatStyle.space(Space.xl))
+                    .padding(.leading, NowRow.indent)
                 HStack(spacing: ChatStyle.space(Space.l)) {
                     Button("Show Terminal", action: showTerminal)
                     Button("Interrupt", action: interrupt)
@@ -139,7 +144,7 @@ struct NowRow: View {
                 .font(ChatStyle.font(12.5, weight: .medium))
                 .foregroundStyle(.secondary)
                 .frame(minHeight: ChatStyle.size(28))
-                .padding(.leading, ChatStyle.space(Space.xl))
+                .padding(.leading, NowRow.indent)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .transition(.opacity)
