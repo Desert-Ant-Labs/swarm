@@ -17,7 +17,7 @@ Everything lives in `Swarm/`.
 | `Conversation/` | the conversation UI: `ConversationView` and `UsageLine`; `ChatBlock` and `ChatBlocks` (items grouped into rows, regrouped from the first changed item); `MessageBody` with `MessageSegment`, `InlineMarkdown`, `FileLinks` and `ImageStrip`; `MarkdownDepth` (long paragraphs cut before MarkdownUI draws them, since it joins a paragraph's pieces into one `Text` that SwiftUI resolves by recursion); the thread (list, footer, overlays, find) in `Thread/`, the composer and its text field in `Composer/`, rows and cards in `Rows/` |
 | `Workspace/` | one session's screen (conversation or terminal), its toolbar, `FilePanels` and `FileInspector`, `NewSessionView` |
 | `Files/` | remote files over SFTP (`RemoteFiles`, `RemoteEntry`, `RemoteDocument`, `FileKind`) and searches and lookups as `RemoteCommand`s, the browser, `PaneChrome`; one pane per file kind in `Panes/`; git status, diffs and worktrees in `Git/`, read-only |
-| `Terminal/` | `TerminalSession` (SwiftTerm over SSH) and its host view |
+| `Terminal/` | `TerminalSession` (SwiftTerm over SSH) and its host view; a terminal shown again resizes by a row and back, since tmux sizes a session for the device that resized or typed last |
 | `Screen/` | a host's screen over VNC (`ScreenSession`, `ScreenRegistry`, the canvas), and `ClipboardSync`, which shares the clipboard both ways over SSH with `swarm clipboard` while the screen is live |
 | `Settings/` | hosts, the SSH key, appearance |
 | `Status/` | alerts, push registration and notification settings, the Live Activity, background refresh |

@@ -133,6 +133,7 @@ final class TerminalSession: NSObject {
     // MARK: - Resizing
 
     @ObservationIgnored private var redrawTask: Task<Void, Never>?
+    @ObservationIgnored private var claimTask: Task<Void, Never>?
 
     /// Once a resize settles, clears SwiftTerm's reflowed copy and resizes tmux one row smaller and back
     /// so it repaints fully. Only plain resizes: `refresh-client` can send tmux into a repaint loop that freezes the server.
@@ -158,6 +159,22 @@ final class TerminalSession: NSObject {
         }
     }
 
+    /// Makes this device the one tmux sizes the window for. The host sizes a session for the
+    /// device that typed or resized last, so another device showing it at its own size left
+    /// this one with the window drawn small in a field of dots. A resize one row smaller and
+    /// back counts as resizing, and tmux redraws the window at this size.
+    func claimSize() {
+        guard !isShell, case .live = state, claimTask == nil else { return }
+        let (c, r) = size
+        guard Self.sane(c, r), Self.sane(c, r - 1) else { return }
+        claimTask = Task { [weak self] in
+            self?.outbound?.yield(.resize(c, r - 1))
+            try? await Task.sleep(for: .milliseconds(150))
+            self?.outbound?.yield(.resize(c, r))
+            self?.claimTask = nil
+        }
+    }
+
     /// Filters out mid-layout sizes, like 0 rows, that tmux must never get.
     nonisolated static func sane(_ cols: Int, _ rows: Int) -> Bool { cols >= 10 && rows >= 4 }
 
@@ -173,7 +190,7 @@ final class TerminalSession: NSObject {
             return
         }
         if stale, task != nil { reconnect(); return }
-        guard task == nil else { return }
+        guard task == nil else { claimSize(); return }
         if !sized {
             guard waitingForSize == nil else { return }
             waitingForSize = Task { [weak self] in
@@ -501,6 +518,7 @@ final class TerminalRegistry {
                 if away > 20, case .live = t.state { t.stale = true }
                 t.refreshIfStale()
                 t.resumeIfNeeded()
+                t.claimSize()
             } else {
                 t.markSuspendedIfOffscreen()
             }
