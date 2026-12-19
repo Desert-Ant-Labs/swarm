@@ -111,9 +111,10 @@ struct WorkspaceView: View {
         #endif
         .scrollEdgeEffectStyle(.soft, for: [.top, .bottom])
         #if os(iOS)
+        // Not on the Duo's rail: styled there, the bar lost the sidebar button in terminal mode.
         .toolbarBackground(terminalBackground, for: .navigationBar)
-        .toolbarBackgroundVisibility(mode == .terminal ? .visible : .hidden, for: .navigationBar)
-        .toolbarColorScheme(mode == .terminal ? terminalAppearance.colorScheme : nil, for: .navigationBar)
+        .toolbarBackgroundVisibility(mode == .terminal && !onRail ? .visible : .hidden, for: .navigationBar)
+        .toolbarColorScheme(mode == .terminal && !onRail ? terminalAppearance.colorScheme : nil, for: .navigationBar)
         #endif
         .toolbar {
             // On the Duo with files or pins open, the panel stands at the rail and carries these.
