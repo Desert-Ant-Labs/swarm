@@ -60,15 +60,23 @@ struct ChatBlock: Identifiable, Equatable, Sendable {
     /// The conversation's items grouped, a run of tool calls becoming one block.
     static func group(_ items: [ChatItem]) -> [ChatBlock] { group(items[...]).map(\.block) }
 
+    /// When an item ended: a step when its result came, anything else when it was recorded.
+    static func end(of item: ChatItem) -> Date? {
+        if case .tool(let call) = item.kind { return call.finishedAt ?? call.startedAt ?? item.date }
+        return item.date
+    }
+
     /// Items grouped from where a block starts, each block with the index of its first item.
     /// Starting at a block's first item gives the same blocks as grouping from the top, which
     /// lets the conversation regroup only its end as items arrive.
-    static func group(_ items: ArraySlice<ChatItem>) -> [(block: ChatBlock, start: Int)] {
+    static func group(_ items: ArraySlice<ChatItem>, after before: Date? = nil) -> [(block: ChatBlock, start: Int)] {
         var out: [(block: ChatBlock, start: Int)] = []
         var run: [ToolCall] = []
         var runID = ""
         var runDate: Date?
         var runStart = 0
+        // When the last item before this one was recorded, or its step ended: where a thought began.
+        var previous = before
         func flush() {
             if !run.isEmpty { out.append((ChatBlock(id: runID, content: .tools(run), date: runDate), runStart)) }
             run = []
@@ -88,13 +96,17 @@ struct ChatBlock: Identifiable, Equatable, Sendable {
             case .assistant(let t): add(.assistant(t))
             case .thinking(let t):
                 if run.isEmpty { runID = item.id; runDate = date; runStart = index }
-                run.append(ToolCall(id: item.id, name: "thinking", category: .thinking,
-                                    summary: ToolCall.thoughtPreview(t), detail: t, detailIsProse: true))
+                var thought = ToolCall(id: item.id, name: "thinking", category: .thinking,
+                                       summary: ToolCall.thoughtPreview(t), detail: t, detailIsProse: true)
+                thought.startedAt = previous ?? date
+                thought.finishedAt = date
+                run.append(thought)
             case .event(let t): add(.event(t))
             case .summary(let t): add(.summary(t))
             case .skill(let name, let t): add(.skill(name, t))
             case .report(let t, let from): add(.report(t, from: from))
             }
+            previous = end(of: item) ?? previous
         }
         flush()
         return out
@@ -118,7 +130,8 @@ struct ChatBlocks: Equatable, Sendable {
     mutating func regroup(_ items: [ChatItem], from changed: Int) -> ArraySlice<ChatBlock> {
         let k = starts.lastIndex { $0 <= changed }
         let start = k.map { starts[$0] } ?? 0
-        let grouped = ChatBlock.group(items[min(start, items.count)...])
+        let from = min(start, items.count)
+        let grouped = ChatBlock.group(items[from...], after: from > 0 ? items[..<from].lazy.compactMap(ChatBlock.end).last : nil)
         all.replaceSubrange((k ?? 0)..., with: grouped.map(\.block))
         starts.replaceSubrange((k ?? 0)..., with: grouped.map(\.start))
         version += 1

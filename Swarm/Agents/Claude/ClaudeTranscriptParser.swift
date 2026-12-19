@@ -94,6 +94,11 @@ final class ClaudeTranscriptParser: TranscriptParser {
                 if let t = (block["text"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !t.isEmpty {
                     c.assistant(t, id: id)
                 }
+            case "thinking":
+                // Claude records some thoughts as a summary, most as a signature alone.
+                if let t = (block["thinking"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !t.isEmpty {
+                    c.thinking(t, id: id)
+                }
             case "tool_use":
                 let call = Self.toolCall(block)
                 let input = block["input"] as? [String: Any] ?? [:]

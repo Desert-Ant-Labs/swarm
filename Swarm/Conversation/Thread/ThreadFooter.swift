@@ -35,14 +35,22 @@ struct ThreadFooter: View {
         } else {
             WaitingSlot(conversation: conversation)
         }
-        // Always laid out, shown or not: coming and going, it moved the whole thread a line,
-        // and faded out over the reply that took its place. It leaves at once for that reason.
+        // The badge is always laid out, shown or not: coming and going, it moved the whole thread
+        // a line, and faded out over the reply that took its place. It leaves at once for that
+        // reason. While the agent works, the row of what it does now takes its place.
         let active = state == .working || state == .needsYou
-        StatusBadge(state: state == .needsYou ? .needsYou : .working, detail: conversation.status, running: active)
-            .opacity(active ? 1 : 0)
-            .animation(active ? Motion.quick : nil, value: active)
-            .padding(.top, ChatStyle.space(Space.xxs))
-            .accessibilityHidden(!active)
+        Group {
+            if state == .working {
+                NowRow(conversation: conversation)
+                    .padding(.top, ChatStyle.space(Space.xs))
+            } else {
+                StatusBadge(state: .needsYou, running: active)
+                    .opacity(active ? 1 : 0)
+                    .animation(active ? Motion.quick : nil, value: active)
+                    .padding(.top, ChatStyle.space(Space.xxs))
+                    .accessibilityHidden(!active)
+            }
+        }
             .background {
                 if conversation.pending.contains(where: \.queued) {
                     Button("Send Now") { Task { await conversation.sendQueuedNow() } }

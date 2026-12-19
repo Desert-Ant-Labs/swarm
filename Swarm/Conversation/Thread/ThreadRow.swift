@@ -12,12 +12,15 @@ struct ThreadRow: View, Equatable {
     let sent: Set<String>
     let isPinned: Bool
     var isSelecting = false
+    /// The thread's last row while the agent works: its running step and newest thought show in
+    /// the row of what the agent does now, so not here as well.
+    var live = false
     var onSelect: (() -> Void)? = nil
     var onSelectText: ((String) -> Void)? = nil
 
     nonisolated static func == (a: ThreadRow, b: ThreadRow) -> Bool {
         a.block == b.block && a.conversation === b.conversation && a.isPinned == b.isPinned
-            && a.isSelecting == b.isSelecting
+            && a.isSelecting == b.isSelecting && a.live == b.live
             && (a.needsSent(a.block) ? a.sent == b.sent : true)
     }
 
@@ -57,8 +60,10 @@ struct ThreadRow: View, Equatable {
                                       images: block.assistantImages, conversation: conversation)
                     }
                 }
-        case .tools(let calls):
+        case .tools(let all):
+            let calls = live ? StepsRow.settled(all) : all
             let images = ThreadMedia.tools(calls, sent: sent)
+            if !calls.isEmpty {
             VStack(alignment: .leading, spacing: ChatStyle.space(Space.s)) {
                 StepsRow(calls: calls)
                 if !images.isEmpty {
@@ -74,6 +79,7 @@ struct ThreadRow: View, Equatable {
                                    padding: ChatStyle.space(Space.m), shrinkToFit: true) {
                     StepsRow(calls: calls)
                 }
+            }
             }
         case .answers(let call):
             AnswersRow(questions: call.questions)

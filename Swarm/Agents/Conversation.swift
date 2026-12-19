@@ -50,6 +50,10 @@ final class Conversation: ScreenShowing {
     private(set) var working = false
     /// What the agent's screen says it is doing right now ("Reading file…").
     private(set) var status: String?
+    /// When the agent last showed it was moving: a new item in its thread, tokens or other
+    /// news on its status line, or starting to work. Not the seconds its spinner counts.
+    private(set) var movedAt = Date.now
+    @ObservationIgnored private var shownProgress = ""
     private(set) var prompt: AgentPrompt?
     private(set) var signIn: AgentSignIn?
     private(set) var notice: String?
@@ -327,6 +331,7 @@ final class Conversation: ScreenShowing {
         if thread.blocks.version != blocksVersion || addedSplit {
             items = thread.items
             blocks = Self.expandingSplits(thread.blocks.all, splits: mergedUserSplits)
+            movedAt = .now
             blocksVersion = thread.blocks.version
             sentImagePaths = thread.sentImagePaths
         }
@@ -397,6 +402,11 @@ final class Conversation: ScreenShowing {
     private func show(_ read: ScreenState) {
         let state = read.shown(over: screen)
         let signedIn = signIn != nil && state.signIn == nil
+        let progress = TurnActivity.progress(in: state.working ? state.status : nil)
+        if state.working != working || progress != shownProgress {
+            shownProgress = progress
+            movedAt = .now
+        }
         set(\.working, state.working)
         set(\.status, state.working ? state.status : nil)
         set(\.prompt, state.prompt)

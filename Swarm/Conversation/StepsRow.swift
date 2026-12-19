@@ -15,8 +15,9 @@ struct StepsRow: View {
                     Image(systemName: Self.headerSymbol(for: calls))
                         .font(ChatStyle.font(12.5, weight: .regular))
                         .frame(width: ChatStyle.size(Size.stepIcon))
-                    Text(Self.describe(calls))
-                        .lineLimit(1)
+                    Self.headline(calls)
+                        .lineLimit(Self.thoughtSentence(calls) == nil ? 1 : 2)
+                        .fixedSize(horizontal: false, vertical: true)
                     if calls.contains(where: \.isError) {
                         Image(systemName: "exclamationmark.circle")
                             .foregroundStyle(Theme.attention)
@@ -26,13 +27,18 @@ struct StepsRow: View {
                         .font(ChatStyle.font(.caption2, weight: .semibold))
                         .rotationEffect(.degrees(open ? 90 : 0))
                     Spacer(minLength: 0)
+                    // A lone thought says its time in words already.
+                    if calls.contains(where: { $0.category != .thinking }), let took = Self.took(calls) {
+                        Text(TurnActivity.elapsed(took))
+                            .font(ChatStyle.font(13))
+                            .monospacedDigit()
+                    }
                 }
                 .font(ChatStyle.font(14))
                 .foregroundStyle(.secondary)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-
             if open {
                 VStack(alignment: .leading, spacing: ChatStyle.space(Space.s)) {
                     // One step's row above already names it, so its output shows without a second header.
@@ -52,14 +58,49 @@ struct StepsRow: View {
         return actions.count == 1 ? actions[0].symbol : "list.bullet"
     }
 
-    /// One step reads as its own summary; several as counts by kind, in first-seen order.
-    /// Thoughts fold in quietly alongside tool calls and show as "Thought" only when alone.
+    /// The row's words: what the steps did, and for a lone thought its first sentence, quieter.
+    static func headline(_ calls: [ToolCall]) -> Text {
+        let said = Text(describe(calls))
+        guard let sentence = thoughtSentence(calls) else { return said }
+        return Text("\(said). \(Text(sentence).italic().foregroundStyle(.secondary))")
+    }
+
+    /// The first sentence of a run that is one thought with words, to show beside it.
+    nonisolated static func thoughtSentence(_ calls: [ToolCall]) -> String? {
+        guard calls.count == 1, let thought = calls.first, thought.category == .thinking else { return nil }
+        let flat = thought.detail.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        guard !flat.isEmpty else { return nil }
+        if let end = flat.firstMatch(of: #/[.!?](\s|$)/#) { return String(flat[..<end.range.lowerBound]) + String(flat[end.range].prefix(1)) }
+        return flat
+    }
+
+    /// How long the run took, from its first step's start to its last one's end, when a second or more.
+    nonisolated static func took(_ calls: [ToolCall]) -> TimeInterval? {
+        guard let start = calls.compactMap({ $0.startedAt ?? $0.finishedAt }).min(),
+              let end = calls.compactMap({ $0.finishedAt ?? $0.startedAt }).max() else { return nil }
+        let seconds = end.timeIntervalSince(start)
+        return seconds >= 1 ? seconds : nil
+    }
+
+    /// The steps of the thread's last row that are settled while the agent works: without the
+    /// running step or the newest thought, which the row of what it does now shows instead.
+    nonisolated static func settled(_ calls: [ToolCall]) -> [ToolCall] {
+        var calls = calls[...]
+        if let last = calls.last, last.category != .thinking, last.result == nil { calls = calls.dropLast() }
+        while calls.last?.category == .thinking { calls = calls.dropLast() }
+        return Array(calls)
+    }
+
+    /// One step reads as what it did; several as what each kind did, naming up to two files
+    /// or one command, in first-seen order. Thoughts fold in quietly alongside tool calls and
+    /// show as "Thought" only when alone.
     nonisolated static func describe(_ calls: [ToolCall]) -> String {
         let actions = calls.filter { $0.category != .thinking }
         if actions.isEmpty {
+            if calls.count == 1, let took = took(calls) { return "Thought for \(TurnActivity.elapsed(took))" }
             return calls.count <= 1 ? "Thought" : "Thought \(calls.count) times"
         }
-        if actions.count == 1 { return actions[0].summary }
+        if actions.count == 1 { return done(actions[0]) }
         var order: [ToolCall.Category] = []
         var counts: [ToolCall.Category: Int] = [:]
         var files: [ToolCall.Category: Set<String>] = [:]
@@ -70,12 +111,35 @@ struct StepsRow: View {
             if c == .read || c == .edit, !call.detail.isEmpty { files[c, default: []].insert(call.detail) }
         }
         let parts = order.map { c -> String in
+            let ofKind = actions.filter { $0.category == c }
+            if let names = files[c].map({ $0.map { ($0 as NSString).lastPathComponent }.sorted() }), (1...2).contains(names.count),
+               Set(names).count == names.count {
+                return "\(c == .read ? "read" : "edited") \(names.joined(separator: " and "))"
+            }
+            if ofKind.count == 1, c == .command || c == .agent || c == .search || c == .web {
+                let words = done(ofKind[0])
+                return words.prefix(1).lowercased() + words.dropFirst()
+            }
             let n = files[c].map { max($0.count, 1) } ?? counts[c] ?? 1
             return phrase(c, n)
         }
         guard let first = parts.first else { return "" }
         let joined = ([first.prefix(1).uppercased() + first.dropFirst()] + parts.dropFirst()).joined(separator: ", ")
         return joined
+    }
+
+    /// A finished step in words: "Ran the tests" for "Run the tests". A step named by its
+    /// command line reads as running a command, the line itself being in its detail.
+    nonisolated static func done(_ call: ToolCall) -> String {
+        let summary = call.summary.trimmingCharacters(in: .whitespaces)
+        // A step that never ended, cut off by an interrupt, keeps its name as it was given.
+        if call.result == nil, call.category != .thinking { return summary.isEmpty ? "Run a command" : summary }
+        if let words = StepWords.done(summary) { return words }
+        if call.category == .command {
+            let line = call.detail.split(separator: "\n").first.map { $0.trimmingCharacters(in: .whitespaces) } ?? ""
+            if summary.isEmpty || summary == line { return "Ran a command" }
+        }
+        return summary
     }
 
     nonisolated private static func phrase(_ c: ToolCall.Category, _ n: Int) -> String {
@@ -134,10 +198,37 @@ private struct StepDetail: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: ChatStyle.space(Space.s)) {
-            if !headless { header }
-            if open { output }
+            if call.category == .thinking, !headless {
+                // In an opened run a thought reads in full, with no header of its own to open.
+                HStack(alignment: .firstTextBaseline, spacing: ChatStyle.space(Space.s)) {
+                    Image(systemName: call.symbol)
+                        .font(ChatStyle.font(.subheadline))
+                        .foregroundStyle(.secondary)
+                        .frame(width: ChatStyle.size(Size.stepIcon))
+                    StepProse(text: call.detail.isEmpty ? "Thought" : call.detail)
+                }
+            } else if !headless { header }
+            if call.category == .thinking, !headless {
+                EmptyView()
+            } else if open {
+                output
+            } else if let line = preview {
+                Text(line)
+                    .mono(ChatStyle.codeSize(11.5))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .padding(.leading, ChatStyle.size(Size.stepIcon) + ChatStyle.space(Space.s))
+                    .padding(.top, -ChatStyle.space(Space.xs))
+            }
         }
         .menu { call.copyItems }
+    }
+
+    /// A command's last line of output, so a closed step still says how it ended.
+    private var preview: String? {
+        guard call.category == .command, call.edits.isEmpty, let result = call.result else { return nil }
+        return result.split(separator: "\n").last { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+            .map { String($0.trimmingCharacters(in: .whitespaces).prefix(200)) }
     }
 
     private var header: some View {
@@ -146,7 +237,7 @@ private struct StepDetail: View {
             } label: {
                 HStack(alignment: .firstTextBaseline, spacing: ChatStyle.space(Space.s)) {
                     Image(systemName: call.symbol).frame(width: ChatStyle.size(Size.stepIcon))
-                    Text(call.summary).lineLimit(open ? nil : 1)
+                    Text(call.category == .thinking ? call.summary : StepsRow.done(call)).lineLimit(open ? nil : 1)
                     if !call.edits.isEmpty {
                         let n = DiffView.counts(call.edits)
                         HStack(spacing: ChatStyle.space(Space.xs)) {
@@ -156,6 +247,11 @@ private struct StepDetail: View {
                         .font(ChatStyle.font(.caption).monospacedDigit())
                     }
                     Spacer(minLength: 0)
+                    if let took = StepsRow.took([call]) {
+                        Text(TurnActivity.elapsed(took))
+                            .font(ChatStyle.font(12.5))
+                            .monospacedDigit()
+                    }
                 }
                 .font(ChatStyle.font(.subheadline))
                 .foregroundStyle(call.isError ? Theme.attention : .secondary)

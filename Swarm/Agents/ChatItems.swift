@@ -44,6 +44,10 @@ struct ToolCall: Equatable, Sendable {
     var images: [Data] = []
     /// The questions of a question tool, with the answers once its result arrives.
     var questions: [Question] = []
+    /// When the agent recorded the call, and its result: how long the step took. For a
+    /// thought, when the thinking began and when it was written down.
+    var startedAt: Date?
+    var finishedAt: Date?
 
     struct Change: Equatable, Sendable {
         var old: String

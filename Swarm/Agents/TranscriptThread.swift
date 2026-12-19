@@ -37,6 +37,7 @@ struct TranscriptThread: Sendable {
         var text: String?
         var isError = false
         var images: [Data] = []
+        var at: Date?
     }
     /// When the line being read was recorded: the items it makes take this time.
     private var lineDate: Date?
@@ -174,8 +175,9 @@ struct TranscriptThread: Sendable {
     /// A call, with its result when that was read first.
     private mutating func tool(_ call: ToolCall, id: String) {
         var call = call
+        call.startedAt = call.startedAt ?? lineDate
         if let early = unmatchedResults.removeValue(forKey: call.id) {
-            if let text = early.text { attach(text, isError: early.isError, to: &call) }
+            if let text = early.text { attach(text, isError: early.isError, at: early.at, to: &call) }
             if !early.images.isEmpty { call.images = Array(early.images.prefix(Limits.imagesPerStep)) }
         }
         toolIndex[call.id] = items.count
@@ -188,9 +190,10 @@ struct TranscriptThread: Sendable {
         guard let index = toolIndex[toolID], index < items.count, case .tool(var call) = items[index].kind else {
             unmatchedResults[toolID, default: UnmatchedResult()].text = text
             unmatchedResults[toolID]?.isError = isError
+            unmatchedResults[toolID]?.at = lineDate
             return nil
         }
-        attach(text, isError: isError, to: &call)
+        attach(text, isError: isError, at: lineDate, to: &call)
         replace(index, with: .tool(call))
         return call
     }
@@ -205,10 +208,11 @@ struct TranscriptThread: Sendable {
         replace(index, with: .tool(call))
     }
 
-    private func attach(_ result: String, isError: Bool, to call: inout ToolCall) {
+    private func attach(_ result: String, isError: Bool, at: Date?, to call: inout ToolCall) {
         let kept = String(result.prefix(Limits.toolResultCharacters))
         call.result = kept
         call.isError = isError
+        call.finishedAt = at
         if !call.questions.isEmpty { call.questions = source.answers(inResult: kept, to: call.questions) }
     }
 

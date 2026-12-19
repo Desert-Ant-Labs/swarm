@@ -31,6 +31,7 @@ struct ThreadList: View {
         let found = find.matchSet
         let unreadID = UnreadJumpOverlay.unread(in: conversation, model: model)?.id
         let pinned = model.pins.pinnedMessages
+        let liveID = Self.state(of: conversation) == .working ? blocks.last?.id : nil
         ScrollView {
             VStack(alignment: .leading, spacing: ChatStyle.space(Space.xl)) {
                 if scroll.hasEarlier(conversation) {
@@ -44,7 +45,12 @@ struct ThreadList: View {
                         .padding(.bottom, ChatStyle.space(Space.s))
                 }
                 let selecting = selection.isActive
-                let shown = Array(scroll.shown(blocks))
+                // A last row of only the running step or newest thought leaves no gap: the row of
+                // what the agent does now shows those.
+                let shown = Array(scroll.shown(blocks)).filter { block in
+                    guard block.id == liveID, case .tools(let calls) = block.content else { return true }
+                    return !StepsRow.settled(calls).isEmpty
+                }
                 VStack(alignment: .leading, spacing: ChatStyle.space(Space.xl)) {
                     ForEach(shown) { block in
                         if block.id == unreadID {
@@ -69,6 +75,7 @@ struct ThreadList: View {
                             }
                             ThreadRow(block: block, conversation: conversation, sent: sent,
                                       isPinned: pinned.contains(block.id), isSelecting: selecting,
+                                      live: block.id == liveID,
                                       onSelect: {
                                           Keyboard.dismiss()
                                           withAnimation(Motion.quick) { selection.begin(with: block.id) }
