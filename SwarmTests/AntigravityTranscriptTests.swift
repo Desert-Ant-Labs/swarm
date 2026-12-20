@@ -258,4 +258,29 @@ struct AntigravityTranscriptTests {
         #expect(parsed[0].id == agentID && parsed[0].update.kind == .agent && parsed[0].update.status == .running && parsed[0].update.title == "Kernel Optimizer")
         #expect(parsed[1].id == "conv/task-99" && parsed[1].update.kind == .shell && parsed[1].update.status == .completed)
     }
+
+    /// A timer set to fire on any news, as agy 1.5.40 writes it: cancelled without a word when
+    /// news comes first, so it ends once its time has passed.
+    @Test func aTimerPastItsTimeHasEnded() {
+        let schedule = #"{"step_index":40,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-19T13:54:48Z","tool_calls":[{"name":"schedule","args":{"DurationSeconds":90,"Prompt":"Check the build.","TimerCondition":"any"}}]}"#
+        let running = #"{"step_index":41,"source":"MODEL","type":"GENERIC","status":"RUNNING","created_at":"2026-12-19T13:54:48Z","content":"Created At: 2026-12-19T14:54:48+01:00\nTool is running as a background task with task id: conv/task-41\nTask Description: Timer: 1m 30s, Prompt: Check the build."}"#
+        let early = #"{"step_index":42,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":"2026-12-19T13:55:00Z","content":"<USER_REQUEST>\nAnd the tests?\n</USER_REQUEST>"}"#
+        let later = #"{"step_index":43,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":"2026-12-19T13:57:00Z","content":"<USER_REQUEST>\nStatus?\n</USER_REQUEST>"}"#
+        let statuses = { (lines: [String]) in
+            transcriptEvents(lines, parser: AntigravityTranscriptParser()).compactMap { event -> BackgroundTask.Status? in
+                if case .backgroundTask("conv/task-41", let u) = event { u.status } else { nil }
+            }
+        }
+        #expect(statuses([schedule, running, early]) == [.running])
+        #expect(statuses([schedule, running, early, later]) == [.running, .completed])
+        #expect(AntigravityTranscriptParser.timerLength(in: "Task Description: Timer: 2m 30s, Prompt: x") == 150)
+    }
+
+    @Test func theStatusBarCountsSubagentsAndTasks() {
+        let s = AntigravityScreen.settings(statusLine: "esc to cancel     auto · Gemini Neon · high · 1 subagent(s) · 2 task(s) · /tasks")
+        #expect(s.model == "Gemini Neon")
+        #expect(s.effort == "High")
+        #expect(s.backgroundCount == 3)
+        #expect(AntigravityScreen.settings(statusLine: "esc to cancel     auto · Gemini Neon · high · 1 subagent · /agents").backgroundCount == 1)
+    }
 }

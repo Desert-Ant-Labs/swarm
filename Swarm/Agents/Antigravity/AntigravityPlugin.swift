@@ -330,7 +330,7 @@ enum AntigravityScreen {
     }
 
     /// The status line's right end: "auto · Gemini 4 Neon · high", the mode left out in the default
-    /// mode, and optional trailing "· 1 task(s) · /tasks" when background tasks run.
+    /// mode, and optional trailing "· 1 subagent(s) · 2 task(s) · /tasks" when work runs beside it.
     static func settings(statusLine: String) -> (mode: AgentMode?, model: String?, effort: String?, backgroundCount: Int) {
         let parts = statusLine.components(separatedBy: "  ").map { $0.trimmingCharacters(in: .whitespaces) }
             .filter { !$0.isEmpty }
@@ -340,8 +340,9 @@ enum AntigravityScreen {
         while let last = fields.last {
             if last.hasPrefix("/") {
                 fields.removeLast()
-            } else if let m = last.firstMatch(of: #/^(\d+)\s+task(?:\(s\)|s)?\b/#) {
-                background = Int(m.output.1) ?? 0
+            } else if let m = last.firstMatch(of: #/^(\d+)\s+(?:task|subagent)(?:\(s\)|s)?\b/#) {
+                // "2 task(s)" and "1 subagent(s)" both run beside the conversation.
+                background += Int(m.output.1) ?? 0
                 fields.removeLast()
             } else {
                 break

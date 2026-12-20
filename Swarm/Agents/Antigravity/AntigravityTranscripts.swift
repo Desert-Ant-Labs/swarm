@@ -348,10 +348,20 @@ final class AntigravityTranscriptParser: TranscriptParser {
     private var subagents: [String: String] = [:]
     /// Last emitted status per subagent id, so repeated `manage_subagents list` polls don't emit duplicates.
     private var subagentStates: [String: BackgroundTask.Status] = [:]
+    /// Timers running, by task id, with when each is due. One set to fire on any news is cancelled
+    /// without a word when news comes first, so a timer past its time has ended either way.
+    private var timers: [String: Date] = [:]
 
     func ingest(_ line: Data, into c: TranscriptBuilder) {
         guard let d = try? JSONSerialization.jsonObject(with: line) as? [String: Any] else { return }
-        c.lineDate((d["created_at"] as? String).flatMap(HostScan.isoDate))
+        let lineDate = (d["created_at"] as? String).flatMap(HostScan.isoDate)
+        c.lineDate(lineDate)
+        if let lineDate {
+            for (task, due) in timers where due < lineDate {
+                timers[task] = nil
+                c.backgroundTask(task, .init(status: .completed, at: due))
+            }
+        }
         let step = (d["step_index"] as? NSNumber)?.intValue ?? 0
         let id = "s\(step)"
         let content = d["content"] as? String ?? ""
@@ -429,6 +439,9 @@ final class AntigravityTranscriptParser: TranscriptParser {
                 let kind: BackgroundTask.Kind = call.name == "schedule" ? .monitor : .shell
                 c.backgroundTask(task, .init(kind: kind, title: call.summary, status: .running,
                                              outputFile: Self.taskLog(in: content), at: at))
+                if kind == .monitor, let at, let wait = Self.timerLength(in: content) {
+                    timers[task] = at.addingTimeInterval(wait + 5)
+                }
                 c.toolResult(of: callID, text: "Running in the background", isError: false)
                 return
             }
@@ -447,6 +460,7 @@ final class AntigravityTranscriptParser: TranscriptParser {
             // A background task's news: still-running notice, finished, canceled, or fired timer.
             if let m = content.firstMatch(of: #/sender=(\S+/task-\d+)/#) {
                 let taskID = String(m.output.1)
+                timers[taskID] = nil
                 let stillRunning = content.contains("still running")
                 let finished = content.contains("finished with result")
                 let canceled = content.contains("was canceled") || content.contains("was cancelled")
@@ -540,6 +554,17 @@ final class AntigravityTranscriptParser: TranscriptParser {
                 c.backgroundTask(taskID, .init(kind: kind, title: title, status: .running, outputFile: logPath, at: startAt))
             }
         }
+    }
+
+    /// How long a timer waits, from its task's "Timer: 2m 30s"; nil for a recurring schedule.
+    static func timerLength(in content: String) -> TimeInterval? {
+        guard let m = content.firstMatch(of: #/Timer:\s*((?:\d+[hms]\s*)+)/#) else { return nil }
+        var total: TimeInterval = 0
+        for part in m.output.1.matches(of: #/(\d+)([hms])/#) {
+            let n = TimeInterval(Int(part.output.1) ?? 0)
+            total += part.output.2 == "h" ? n * 3600 : part.output.2 == "m" ? n * 60 : n
+        }
+        return total > 0 ? total : nil
     }
 
     private static func fileURLPath(_ uri: String) -> String? {
