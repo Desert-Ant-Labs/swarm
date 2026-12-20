@@ -108,12 +108,7 @@ struct SessionRowsSection: View {
             .padding(.bottom, card == .bottom ? Space.xs : 0)
             .fixedInk(colorScheme)
             .sidebarRow(id: shell.id, selects: selects, compact: compact) {
-                ZStack {
-                    if let card { GroupCardSlice(piece: card) }
-                    RowHighlight(selected: selected, flat: card != nil)
-                        .padding(.horizontal, card == nil ? 0 : Space.s)
-                        .padding(.bottom, card == .bottom ? Space.xs : 0)
-                }
+                RowBackground(card: card, selected: selected)
             }
             .itemProvider { SessionDrag.provider(shell.id) }
             .swipeActions(edge: .trailing) {
@@ -148,12 +143,7 @@ struct SessionRowsSection: View {
             .opacity(row.hidden ? 0.45 : row.stale ? 0.6 : 1)
             .animation(Motion.gentle, value: row.stale)
             .sidebarRow(id: s.id, selects: selects, compact: compact) {
-                ZStack {
-                    if let card { GroupCardSlice(piece: card) }
-                    RowHighlight(selected: selected, flat: card != nil)
-                        .padding(.horizontal, card == nil ? 0 : Space.s)
-                        .padding(.bottom, card == .bottom ? Space.xs : 0)
-                }
+                RowBackground(card: card, selected: selected)
             }
             .itemProvider { SessionDrag.provider(s.id) }
             .swipeActions(edge: .trailing) {
@@ -173,6 +163,28 @@ struct SessionRowsSection: View {
                     .frame(width: 280, alignment: .leading)
                     .background(selected ? Theme.sidebarSelected : Theme.elevated)
             }
+    }
+}
+
+/// A row's background: on a group's card, its slice of the card, with the highlight inset from
+/// the card's edge by the same gap on every side and its corners following the card's.
+private struct RowBackground: View {
+    let card: GroupCardSlice.Piece?
+    let selected: Bool
+
+    var body: some View {
+        if let card {
+            ZStack {
+                GroupCardSlice(piece: card)
+                RowHighlight(selected: selected, flat: true, radius: GroupCardSlice.radius - GroupCardSlice.rowGap)
+                    // RowHighlight insets itself by Space.xs at the sides and Space.xxs at the top
+                    // and bottom; the card sits Space.xs in from the row.
+                    .padding(.horizontal, GroupCardSlice.rowGap)
+                    .padding(.bottom, card == .bottom ? Space.xs + GroupCardSlice.rowGap - Space.xxs : 0)
+            }
+        } else {
+            RowHighlight(selected: selected)
+        }
     }
 }
 

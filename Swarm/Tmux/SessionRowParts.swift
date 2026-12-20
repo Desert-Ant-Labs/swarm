@@ -47,13 +47,15 @@ struct RowHighlight: View {
     var selected: Bool
     /// On a group's card: no shadow, so the shadow doesn't darken the card around the row.
     var flat = false
+    /// Smaller inside a group's card, so its corners follow the card's.
+    var radius = Radius.m
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        RoundedRectangle.rounded(Radius.m)
+        RoundedRectangle.rounded(radius)
             .fill(selected ? Theme.sidebarSelected : Theme.sidebar.opacity(0))
             .overlay {
-                RoundedRectangle.rounded(Radius.m)
+                RoundedRectangle.rounded(radius)
                     .strokeBorder(Theme.hairline.opacity(selected ? 1 : 0), lineWidth: 0.5)
             }
             .shadow(color: .black.opacity(selected && scheme == .light && !flat ? 0.05 : 0), radius: 8, y: 2)

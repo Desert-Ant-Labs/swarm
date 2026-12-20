@@ -104,8 +104,13 @@ struct GroupCardSlice: View {
     /// A session dragged over the group's header: the edge takes the accent.
     var highlighted = false
 
+    /// The card's corner radius.
+    static let radius = Radius.m + 2
+    /// Between the card's edge and a selected row's highlight on it, on every side.
+    static let rowGap = Space.xs
+
     var body: some View {
-        let r = Radius.m + 2
+        let r = Self.radius
         let top = piece == .top || piece == .whole ? r : 0
         let bottom = piece == .bottom || piece == .whole ? r : 0
         let shape = UnevenRoundedRectangle(
