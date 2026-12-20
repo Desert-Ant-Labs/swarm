@@ -47,6 +47,12 @@ struct AntigravityTranscripts: TranscriptSource {
             exit 0
           fi
         fi
+        # The conversation the process started with, which the scan found in its log: the
+        # session's own, shown even while Agent View has another open in the terminal.
+        if [ -n "$pid" ] && [ -f "$HOME/.cache/swarm/scan/agy-home-$pid" ]; then
+          read -r h < "$HOME/.cache/swarm/scan/agy-home-$pid"
+          case $h in ''|*[!A-Za-z0-9-]*) ;; *) [ -f "\(Self.transcript("$h"))" ] && id=$h ;; esac
+        fi
         if [ -z "$id" ] && [ ! -d "$ag/presence" ]; then
           cwd=\(shellQuoted(session.path))
           id=$(\(Self.idScript))
@@ -65,6 +71,32 @@ struct AntigravityTranscripts: TranscriptSource {
         echo
         echo "$f"
         """
+    }
+
+    /// Agent View's list (alt+[), searched by title and opened, then the chat alone (alt+]),
+    /// checking the screen between steps: Escape outside the list would cancel the turn, the
+    /// search typed outside it would go to the input box, and Enter on a row that only
+    /// mentions the title would open that conversation instead.
+    func openConversationScript(titled title: String, in tmux: TmuxCommand) -> String? {
+        let search = String(title.replacingOccurrences(of: "\n", with: " ").prefix(60))
+            .trimmingCharacters(in: .whitespaces)
+        guard !search.isEmpty else { return nil }
+        let screen = "s=$(\(tmux.capturePane()))"
+        return [
+            "export \(homebrewPATH)",
+            "q=\(shellQuoted(search))",
+            // A row can be cut short to "Execute Kernels Inkling Br…".
+            "r=\(shellQuoted(String(search.prefix(20))))",
+            tmux.sendKeys(["M-["]), "sleep 0.5", screen,
+            // The list, with the focus on it: its key hints offer the chat.
+            #"case $s in *"◆ Agent View"*"alt+] chat"*) ;; *) exit 3 ;; esac"#,
+            #"case $s in *"Search:"*) "# + tmux.sendKeys(["Escape"]) + "; sleep 0.4 ;; esac",
+            tmux.sendKeys(["/"]), "sleep 0.4", tmux.sendLiteral(search), "sleep 0.7", screen,
+            // The search also matches what was said, so the row under the cursor must be the one.
+            #"if ! { case $s in *"Search: $q"*) true ;; *) false ;; esac && printf '%s\n' "$s" | grep '^›' | grep -qF -- "$r"; }; then "#
+                + tmux.sendKeys(["Escape", "M-]", "M-]"], pause: 0.4) + "; exit 4; fi",
+            tmux.sendKeys(["Enter"]), "sleep 0.8", tmux.sendKeys(["M-]"]),
+        ].joined(separator: "\n")
     }
 
     func makeParser() -> any TranscriptParser { AntigravityTranscriptParser() }

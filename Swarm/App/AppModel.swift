@@ -1,5 +1,6 @@
 import SwiftUI
 import Observation
+import os
 
 @MainActor
 @Observable
@@ -65,7 +66,10 @@ final class AppModel {
 
     /// A window's session changed: other devices follow it, and the phone pushes for the rest.
     func selectionChanged(in window: WindowState) {
-        if let id = window.selectedID { opened(id) }
+        if let id = window.selectedID {
+            opened(id)
+            returnHome(id)
+        }
         #if os(iOS)
         if window === keyWindow { reportFocus() }
         #endif
@@ -221,6 +225,30 @@ final class AppModel {
             conversations[id] = nil
         }
         conversationOrder.removeAll { old.contains($0) }
+    }
+
+    /// When each session's terminal was last switched back to its own conversation.
+    @ObservationIgnored private var homeReturns: [String: Date] = [:]
+
+    /// Has an agy session's terminal open the conversation the session started with again,
+    /// when Agent View opened another there since: the session is its conversation. Not while
+    /// the agent asks something, and at most every half minute.
+    func returnHome(_ id: String) {
+        guard let session = session(id: id), let run = session.run, run.awayFromHome,
+              let title = run.homeTitle, session.screen.prompt == nil, session.screen.signIn == nil,
+              Date.now.timeIntervalSince(homeReturns[id] ?? .distantPast) > 30,
+              let host = hosts.host(named: session.host),
+              let script = session.agent?.transcripts?.openConversationScript(titled: title, in: TmuxCommand(session))
+        else { return }
+        homeReturns[id] = .now
+        Task {
+            do {
+                try await ConnectionPool.shared.run(RemoteCommand<Void>(.script(script), timeout: RemoteTimeout.standard, retry: .unsent), on: host)
+                await existingConversation(for: session)?.terminalSwitched()
+            } catch {
+                Logger.conversation.notice("\(id, privacy: .public): back to its own conversation failed: \(error.localizedDescription, privacy: .public)")
+            }
+        }
     }
 
     enum WorkspaceMode { case conversation, terminal }

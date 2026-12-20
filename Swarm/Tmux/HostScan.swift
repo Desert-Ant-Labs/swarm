@@ -309,7 +309,9 @@ enum HostScan {
                 agents.append((AgentRun(kind: kind, pid: pid, conversation: f[5], status: f[4], pane: pane,
                                         name: f[7].isEmpty ? nil : f[7], title: decodeTitle(f[8]),
                                         lastMessage: isoDate(f[9]),
-                                        lastReply: f.count > 10 && !f[10].isEmpty ? decodeReply(f[10]) : nil),
+                                        lastReply: f.count > 10 && !f[10].isEmpty ? decodeReply(f[10]) : nil,
+                                        home: f.count > 12 && !f[12].isEmpty ? f[12] : nil,
+                                        homeTitle: f.count > 13 ? decodeTitle(f[13]) : nil),
                                Int(f[3]) ?? 0, regSession))
             default:
                 guard f.count >= 10, !f[1].isEmpty else { continue }

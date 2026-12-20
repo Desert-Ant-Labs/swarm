@@ -68,6 +68,43 @@ struct HostScanTests {
         #expect(web?.hasConversation == true)
     }
 
+    /// agy after Agent View opened another conversation in its terminal: the scan names the one
+    /// the process started with, from its log, and that one's title.
+    @Test func agyKnowsTheConversationItStartedWith() {
+        func session(open: String, home: String, title: String) -> TmuxSession? {
+            let out = [Self.sessionLine(name: "kernels-inkling", command: "agy"),
+                       Self.paneLine(pane: "%59", session: "kernels-inkling", pid: 900),
+                       ["@A", "antigravity", "901", "900", "idle", open, "kernels-inkling:@59.%59", "", "", "", "", "",
+                        home, title.isEmpty ? "" : Self.b64("\"\(title)\"")].joined(separator: Self.s)]
+                .joined(separator: "\n")
+            return HostScan.parse(out, host: "mini").first
+        }
+        let away = session(open: "ba71d583", home: "07c9427f", title: "Execute Kernels Inkling Briefing")
+        #expect(away?.run?.home == "07c9427f")
+        #expect(away?.run?.homeTitle == "Execute Kernels Inkling Briefing")
+        #expect(away?.run?.awayFromHome == true)
+        #expect(session(open: "07c9427f", home: "07c9427f", title: "")?.run?.awayFromHome == false)
+        // An older scan, or a process whose log has no conversation yet, names none.
+        #expect(session(open: "07c9427f", home: "", title: "")?.run?.awayFromHome == false)
+    }
+
+    /// Switching agy back checks the screen before each key: Escape outside Agent View's list
+    /// would cancel the turn, and Enter on a row that only mentions the title opens another.
+    @Test func agySwitchesBackOnlyFromItsListAndToTheRightRow() throws {
+        let session = TmuxSession(host: "mini", socket: nil, name: "kernels-inkling", windows: 1, attached: false,
+                                  activity: .now, created: .now, command: "agy", path: "/tmp", tail: [])
+        let script = try #require(AntigravityTranscripts().openConversationScript(titled: "Execute Kernels Inkling Briefing",
+                                                                                   in: TmuxCommand(session)))
+        let lines = script.components(separatedBy: "\n")
+        let list = try #require(lines.firstIndex { $0.contains(#"*"◆ Agent View"*"alt+] chat"*) ;; *) exit 3"#) })
+        let escape = try #require(lines.firstIndex { $0.contains("Search:") && $0.contains("Escape") })
+        let row = try #require(lines.firstIndex { $0.contains("grep '^›'") })
+        let enter = try #require(lines.firstIndex { $0.contains("'Enter'") })
+        #expect(list < escape && escape < row && row < enter)
+        #expect(script.contains("r='Execute Kernels Inkl'"))
+        #expect(AntigravityTranscripts().openConversationScript(titled: "  ", in: TmuxCommand(session)) == nil)
+    }
+
     /// Pi on the desert-ant provider, as Pi's scan prints it with the provider last, is a Desert
     /// Ant session, even while the pane's process reads as Pi; on another provider it stays Pi.
     @Test func piOnDesertAntIsADesertAntSession() {

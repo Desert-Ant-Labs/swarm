@@ -56,10 +56,15 @@ protocol TranscriptSource: Sendable {
     func backgroundTasks(in path: String, on host: Host) async -> [(id: String, update: BackgroundTask.Update)]
     func account(on host: Host) async -> AgentAccount?
     func commands(project: String, on host: Host) async -> [SlashCommand]
+    /// A script that has the terminal open another of the agent's conversations by its title,
+    /// exiting non-zero without sending anything risky when the screen isn't as expected; nil
+    /// when the agent can't switch conversations.
+    func openConversationScript(titled title: String, in tmux: TmuxCommand) -> String?
 }
 
 extension TranscriptSource {
     func newerScript(than path: String, since: Date) -> String? { nil }
+    func openConversationScript(titled title: String, in tmux: TmuxCommand) -> String? { nil }
     /// A slash command: `/name`, maybe with arguments. A message that starts with a path, such as
     /// a photo's, isn't one: its first word has more slashes.
     func isCommand(_ text: String) -> Bool {

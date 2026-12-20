@@ -124,4 +124,11 @@ struct AgentRun: Codable, Hashable, Sendable {
     var lastMessage: Date?
     /// The first line of the agent's last reply, from its transcript.
     var lastReply: String? = nil
+    /// For an agent whose terminal can open its other conversations (agy's Agent View): the
+    /// conversation the run started with, and its title when another is open now.
+    var home: String? = nil
+    var homeTitle: String? = nil
+
+    /// Whether the terminal shows another conversation than the one the run started with.
+    var awayFromHome: Bool { home.map { !$0.isEmpty && $0 != conversation } ?? false }
 }

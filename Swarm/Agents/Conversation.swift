@@ -390,6 +390,11 @@ final class Conversation: ScreenShowing {
                     model: screenModel, effort: screenEffort)
     }
 
+    /// The terminal opened another conversation: find the transcript again now.
+    func terminalSwitched() async {
+        await reader.commandSent()
+    }
+
     func readScreen() async {
         guard let state = await screenReader.read() else { return }
         show(state)

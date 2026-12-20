@@ -62,7 +62,27 @@ struct AntigravityPlugin: AgentPlugin {
               fi
             fi
           fi
-          printf '@A~|~antigravity~|~%s~|~%s~|~%s~|~%s~|~%s~|~~|~%s~|~%s~|~%s\n' "$pid" "$ppid" "$st" "$id" "$tm" "$title" "$last" "$reply"
+          # The conversation the process started with, from the first stream in its log, which
+          # names the process: the session's own, whichever one Agent View has opened since.
+          hf="$cs/agy-home-$pid"; home=""
+          [ -f "$hf" ] && read -r home < "$hf"
+          if [ -z "$home" ]; then
+            for lf in $(ls -t "$ag"/log/cli-*.log 2>/dev/null | head -n 40); do
+              if head -n 5 "$lf" | grep -q "process with pid $pid\$"; then
+                home=$(grep -m 1 -o 'Starting conversation update stream for [0-9a-f-]*' "$lf" | awk '{ print $NF }')
+                break
+              fi
+            done
+            case $home in ''|*[!A-Za-z0-9-]*) home="" ;; *) (umask 077; printf '%s\n' "$home" > "$hf") ;; esac
+          fi
+          htitle=""
+          if [ -n "$home" ] && [ "$home" != "$id" ] && command -v sqlite3 >/dev/null 2>&1 && [ -f "$ag/conversation_summaries.db" ]; then
+            q="select title from conversation_summaries where conversation_id = '$home'"
+            htitle=$(sqlite3 -readonly -json "$ag/conversation_summaries.db" "$q" 2>/dev/null \
+              || sqlite3 -json "file:$ag/conversation_summaries.db?immutable=1" "$q" 2>/dev/null)
+            htitle=$(printf '%s' "$htitle" | grep -oE '"title":"([^"\\]|\\.)*"' | head -n 1 | sed 's/^"title"://' | base64 | tr -d '\n')
+          fi
+          printf '@A~|~antigravity~|~%s~|~%s~|~%s~|~%s~|~%s~|~~|~%s~|~%s~|~%s~|~~|~%s~|~%s\n' "$pid" "$ppid" "$st" "$id" "$tm" "$title" "$last" "$reply" "$home" "$htitle"
         done
         """#
     }
