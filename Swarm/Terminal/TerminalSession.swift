@@ -78,6 +78,25 @@ final class TerminalSession: NSObject {
     @ObservationIgnored var keyboardWasUp = false
     #endif
 
+    /// The creation time of the tmux session this terminal attached to, nil until a scan lists it
+    /// for a terminal that started the session: a new session by the same name needs a new one.
+    @ObservationIgnored var created: Date?
+
+    /// Whether this terminal is attached to `session`, and not to an earlier session by its name.
+    func attaches(to session: TmuxSession) -> Bool {
+        guard let created else {
+            // Started by New Session before a scan listed it. An attach that ended may have
+            // caught the session it replaced on its way out.
+            if state == .ended(nil) { return false }
+            created = session.created
+            return true
+        }
+        return abs(created.timeIntervalSince(session.created)) < Self.sameSessionTolerance
+    }
+
+    /// How far apart two creation times can be and still be the same tmux session.
+    static let sameSessionTolerance: TimeInterval = 2
+
     init(id: String, host: Host, sessionName: String, command: String, reconnectCommand: String? = nil, isShell: Bool = false, fontSize: CGFloat) {
         self.id = id
         self.host = host
@@ -451,12 +470,16 @@ final class TerminalRegistry {
         didSet { for t in terminals.values { t.setKeyBarVisible(showKeyBar) } }
     }
 
+    /// The session's terminal, opening a new one when the open one attached to an earlier
+    /// session by the same name, which was closed since.
     func terminal(for session: TmuxSession, host: Host, fontSize: CGFloat) -> TerminalSession {
-        if let t = terminals[session.id] {
+        if let t = terminals[session.id], t.attaches(to: session) {
             touch(session.id)
             return t
         }
-        return open(id: session.id, host: host, name: session.name, command: TmuxCommand(session).attach, fontSize: fontSize)
+        let t = open(id: session.id, host: host, name: session.name, command: TmuxCommand(session).attach, fontSize: fontSize)
+        t.created = session.created
+        return t
     }
 
     /// Attaches to the named session, or creates it and types `run` into its shell so the

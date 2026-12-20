@@ -347,8 +347,7 @@ final class AppModel {
 
     /// The live terminal for an id, opening one if needed.
     func terminal(for id: String) -> TerminalSession? {
-        if let open = terminals.existing(id) { return open }
-        guard let tmuxSession = session(id: id), let host = hosts.host(named: tmuxSession.host) else { return nil }
+        guard let tmuxSession = session(id: id), let host = hosts.host(named: tmuxSession.host) else { return terminals.existing(id) }
         return terminals.terminal(for: tmuxSession, host: host, fontSize: prefs.fontSize)
     }
 
