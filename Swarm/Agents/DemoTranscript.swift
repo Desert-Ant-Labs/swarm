@@ -74,7 +74,10 @@ extension Conversation {
             if line.wait > 0 { try? await Task.sleep(for: .seconds(line.wait)) }
             var record = line.record
             record["timestamp"] = Date.now.formatted(.iso8601)
-            if i == 2 { assume { $0.status = "Hatching… · ↓ 1.8k tokens" } }
+            if i == 2 {
+                assume { $0.status = "Hatching… · ↓ 1.8k tokens" }
+                if let queued = DebugFlag.demoQueue.value { showPending(queued) }
+            }
             if let data = try? JSONSerialization.data(withJSONObject: record) { demoRead(data, animated: true) }
         }
         assume { $0.working = false; $0.status = nil }

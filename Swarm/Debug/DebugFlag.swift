@@ -22,6 +22,8 @@ enum DebugFlag: String, CaseIterable {
     case settings = "SWARM_SETTINGS"
     /// Plays out sending this message in the demo conversation, as a live session would.
     case demoSend = "SWARM_DEMO_SEND"
+    /// With demo send: queues this message while the reply's step runs.
+    case demoQueue = "SWARM_DEMO_QUEUE"
     /// With demo: messages arrive in the open session after a few seconds, none of them sent from here.
     case demoArrive = "SWARM_DEMO_ARRIVE"
     /// Opens the open session's info sheet.
