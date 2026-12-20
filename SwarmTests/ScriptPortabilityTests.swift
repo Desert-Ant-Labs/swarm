@@ -60,7 +60,9 @@ struct ScriptPortabilityTests {
     /// GNU stat takes -c, BSD stat -f; GNU stat -f means something else and exits 1 with output.
     /// So -c goes first, BSD's form after it.
     @Test func statTriesGNUFirstThenBSD() {
-        for (name, text) in Self.shellScripts where text.contains("stat -") {
+        // stat itself, not netstat.
+        let stat = try! Regex(#"(^|[^A-Za-z])stat -"#).anchorsMatchLineEndings()
+        for (name, text) in Self.shellScripts where text.contains(stat) {
             #expect(text.contains("stat -c") && text.contains("stat -f"), "\(name)")
             if let c = text.range(of: "stat -c"), let f = text.range(of: "stat -f") {
                 #expect(c.lowerBound < f.lowerBound, "\(name): stat -f before stat -c")

@@ -184,19 +184,39 @@ ours() { p=$(cat "$dir/server.pid" 2>/dev/null) && [ -n "$p" ] && servers | grep
 stop() { ours && kill "$(cat "$dir/server.pid")" 2>/dev/null; rm -f "$dir/server.pid"; }
 # A model server answers its health check with its model's edition.
 answers() { curl -sf --max-time 5 "$1/health" 2>/dev/null | grep -q '"edition"'; }
-# The TCP ports pid $1 listens on: its sockets in /proc on Linux, where lsof is often missing;
-# lsof on macOS.
-ports_of() {
-  if [ -d "/proc/$1/fd" ]; then for fd in /proc/"$1"/fd/*; do readlink "$fd" 2>/dev/null; done | sed -n 's/^socket:\[\([0-9]*\)\]$/\1/p' | while read -r i; do awk -v i="$i" '$4 == "0A" && $10 == i { n = split($2, a, ":"); print a[n] }' /proc/net/tcp /proc/net/tcp6 2>/dev/null; done | while read -r h; do printf '%d\n' "0x$h"; done; else lsof -nP -a -p "$1" -iTCP -sTCP:LISTEN 2>/dev/null | awk 'NR > 1 { sub(/.*:/, "", $9); print $9 }'; fi
+# Where pid $1 listens, as host:port, from its sockets in /proc on Linux. Any address, such as
+# `da serve --tailscale` on the tailnet's only, is reached on its own; all addresses are reached
+# through 127.0.0.1. macOS has no /proc, and its tools for this fail where Swarm runs: lsof
+# stats every mount first and waits minutes on a network one that's gone, and netstat prints
+# nothing inside tmux.
+listens_of() {
+  [ -d "/proc/$1/fd" ] || return 0
+  for fd in /proc/"$1"/fd/*; do readlink "$fd" 2>/dev/null; done | sed -n 's/^socket:\[\([0-9]*\)\]$/\1/p' | while read -r i; do
+    awk -v i="$i" '$4 == "0A" && $10 == i { split($2, a, ":"); print a[1], a[2] }' /proc/net/tcp /proc/net/tcp6 2>/dev/null
+  done | while read -r ip hp; do
+    host=127.0.0.1
+    # An IPv4 address, little-endian hex; IPv6 ones are reached through 127.0.0.1.
+    if [ "${#ip}" -eq 8 ] && [ "$ip" != 00000000 ]; then
+      host=$(printf '%d.%d.%d.%d' "0x$(echo "$ip" | cut -c7-8)" "0x$(echo "$ip" | cut -c5-6)" "0x$(echo "$ip" | cut -c3-4)" "0x$(echo "$ip" | cut -c1-2)")
+    fi
+    printf '%s:%d\n' "$host" "0x$hp"
+  done
 }
+
+# The machine's IPv4 addresses, for a server bound to one of them rather than to 127.0.0.1.
+local_ips() {
+  { ifconfig 2>/dev/null || ip -4 addr 2>/dev/null; } | awk '$1 == "inet" { sub(/\/.*/, "", $2); print $2 }'
+}
+
 # Where the `da serve` with pid $1 answers: its --host and --port, else the address it gave
-# Pi, else a port it listens on.
+# Pi, else an address it listens on, else its port on one of the machine's addresses.
 address() {
   a=$(args_of "$1")
   port=$(printf '%s\n' "$a" | sed -n 's/.*--port[= ]*\([0-9][0-9]*\).*/\1/p')
   host=$(printf '%s\n' "$a" | sed -n 's/.*--host[= ]*\([^ ]*\).*/\1/p')
   case $host in ""|0.0.0.0|::) host=127.0.0.1 ;; esac
-  for url in "http://$host:${port:-8080}" "$(pi_config base)" $(ports_of "$1" | sed 's|^|http://127.0.0.1:|'); do
+  for url in "http://$host:${port:-8080}" "$(pi_config base)" $(listens_of "$1" | sed 's|^|http://|') \
+             $(local_ips | sed "s|.*|http://&:${port:-8080}|"); do
     [ -n "$url" ] && answers "$url" && { echo "$url"; return 0; }
   done
   return 1
