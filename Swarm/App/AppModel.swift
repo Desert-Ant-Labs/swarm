@@ -358,6 +358,16 @@ final class AppModel {
                       host: Host) {
         let clean = SessionStore.sanitize(name)
         guard !clean.isEmpty else { return }
+        // A session by this name still being closed: start the new one once it's gone, or
+        // this one would attach to it and end with it.
+        if let closing = closing[TmuxSession.id(host: host.name, socket: nil, name: clean)] {
+            Task {
+                await closing.value
+                startSession(name: clean, directory: directory, agent: agent, model: model, createFolder: createFolder,
+                             installIfMissing: installIfMissing, from: origin, host: host)
+            }
+            return
+        }
         let existing = sessions.sessions.contains { $0.host == host.name && $0.socket == nil && $0.name == clean }
         if !existing { discardState(for: TmuxSession.id(host: host.name, socket: nil, name: clean)) }
         let run = agent?.launchCommand(named: clean, model: model, installIfMissing: !existing && installIfMissing)
@@ -445,8 +455,17 @@ final class AppModel {
         terminals.close(s.id)
         discardState(for: s.id)
         for window in windows where window.selectedID == s.id { window.selectedID = nil }
-        Task { try? await sessions.kill(s) }
+        let id = s.id
+        let task = Task { _ = try? await sessions.kill(s) }
+        closing[id] = task
+        Task {
+            await task.value
+            if closing[id] == task { closing[id] = nil }
+        }
     }
+
+    /// Sessions being closed on their machines, by id.
+    @ObservationIgnored private var closing: [String: Task<Void, Never>] = [:]
 
     /// Drops everything kept for a session, so a new one by the same name starts clean.
     func discardState(for id: String) {
