@@ -9,6 +9,8 @@ struct ScreenState: Equatable, Sendable {
     var signIn: AgentSignIn?
     /// A warning or error printed only to the agent's terminal, such as a quota or rate limit.
     var notice: String?
+    /// Another of the agent's conversations waiting on you, off screen.
+    var waiting: String?
     /// The agent's suggested next message, shown dim in its empty input box.
     var suggestion: String?
     /// The last lines without blanks and borders, shown when the agent waits on something the
@@ -91,7 +93,7 @@ struct ScreenReader: Sendable {
         let status = screen.status?.trimmingCharacters(in: .whitespaces)
         return ScreenState(
             working: screen.working, status: status?.isEmpty == false ? status : nil,
-            prompt: screen.prompt, signIn: screen.signIn, notice: screen.notice,
+            prompt: screen.prompt, signIn: screen.signIn, notice: screen.notice, waiting: screen.waiting,
             suggestion: agent.suggestion(styled: styled), tail: Array(tail),
             activeAgents: screen.activeAgents, backgroundCount: screen.backgroundCount,
             footer: screen.footer, queued: screen.queued, mode: screen.mode, model: screen.model, effort: screen.effort)

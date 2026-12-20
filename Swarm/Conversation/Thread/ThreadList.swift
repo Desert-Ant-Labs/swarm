@@ -369,7 +369,8 @@ private struct FindHighlight: View {
 extension ThreadList {
     /// The agent's state as the conversation shows it, from what it sees on the agent's screen.
     static func state(of conversation: Conversation) -> AgentState {
-        conversation.agent.state(status: nil, screen: AgentScreen(working: conversation.working, prompt: conversation.prompt))
+        conversation.agent.state(status: nil, screen: AgentScreen(working: conversation.working, prompt: conversation.prompt,
+                                                                   waiting: conversation.waiting))
     }
 
     /// Images you sent, by path: an agent reading one doesn't show it a second time.

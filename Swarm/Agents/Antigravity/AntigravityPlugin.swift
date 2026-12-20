@@ -91,7 +91,15 @@ struct AntigravityPlugin: AgentPlugin {
 /// ("⣻  Reading file..."); a question or approval replaces the input box with a menu over a
 /// "↑/↓ Navigate" hint.
 enum AntigravityScreen {
-    static func read(_ lines: [String]) -> AgentScreen {
+    static func read(_ all: [String]) -> AgentScreen {
+        // Agent View splits the screen: its conversations on the left, the open one on the right,
+        // which may hold an Agent View of its own for its subagents.
+        var lines = all
+        var lists: [[String]] = []
+        while let split = splitView(lines) {
+            lists.append(split.left)
+            lines = split.right
+        }
         var screen = AgentScreen()
         let above = content(lines)
         screen.prompt = prompt(in: lines)
@@ -138,10 +146,48 @@ enum AntigravityScreen {
             }
         }
         screen.signIn = signIn(in: lines)
+        if screen.prompt == nil { screen.waiting = lists.lazy.compactMap(waiting(inList:)).first }
         if !screen.working && screen.prompt == nil && screen.signIn == nil {
             screen.notice = notice(in: above)
         }
         return screen
+    }
+
+    /// Agent View's two halves, when its divider runs down most of the screen at one column:
+    /// the list of conversations, and the open one as agy shows it on its own.
+    static func splitView(_ lines: [String]) -> (left: [String], right: [String])? {
+        let columns = lines.compactMap { line in line.firstIndex(of: "│").map { line.distance(from: line.startIndex, to: $0) } }
+        let counts = Dictionary(columns.map { ($0, 1) }, uniquingKeysWith: +)
+        guard let (column, count) = counts.max(by: { $0.value < $1.value }), column >= 20,
+              count * 2 >= lines.filter({ !$0.trimmingCharacters(in: .whitespaces).isEmpty }).count else { return nil }
+        var left: [String] = [], right: [String] = []
+        for line in lines {
+            let chars = Array(line)
+            guard chars.count > column else { left.append(line); right.append(""); continue }
+            left.append(String(chars[..<column]))
+            var rest = chars[(column + 1)...]
+            if rest.first == " " { rest = rest.dropFirst() }
+            right.append(String(rest))
+        }
+        // A table on screen can line up too; only Agent View's list has its groups.
+        guard left.contains(where: { $0.contains("Agent View") || $0.contains("Subagents") || $0.contains("▾ ") }) else { return nil }
+        return (left, right)
+    }
+
+    /// The first conversation under Agent View's "Needs you" heading, with what it waits for:
+    /// "◆ Execute Kernels In…  Approve: Editing update_doc…  1h" reads "Execute Kernels In…:
+    /// Approve: Editing update_doc…".
+    static func waiting(inList lines: [String]) -> String? {
+        let trimmed = lines.map { $0.trimmingCharacters(in: .whitespaces) }
+        guard let heading = trimmed.firstIndex(where: { $0.wholeMatch(of: #/▾?\s*Needs you(?:\s+\d+)?/#) != nil }),
+              let item = trimmed[(heading + 1)...].first(where: { !$0.isEmpty }) else { return nil }
+        var text = item
+        if let marker = text.firstMatch(of: #/^(?:[›◆○●◉]\s*)+/#) { text.removeSubrange(marker.range) }
+        let fields = text.components(separatedBy: "  ").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        guard let name = fields.first, !name.hasPrefix("▾") else { return nil }
+        // The last field is how long ago, "1h" or "now".
+        let reason = fields.dropFirst().filter { $0.wholeMatch(of: #/now|\d+[smhdw]/#) == nil }.first
+        return reason.map { "\(name): \($0)" } ?? name
     }
 
     /// A step's spinner: a braille character, then the step.

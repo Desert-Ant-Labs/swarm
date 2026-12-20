@@ -57,6 +57,8 @@ final class Conversation: ScreenShowing {
     private(set) var prompt: AgentPrompt?
     private(set) var signIn: AgentSignIn?
     private(set) var notice: String?
+    /// Another of the agent's conversations waiting on you, off screen, as agy's Agent View lists it.
+    private(set) var waiting: String?
     private(set) var suggestion: String?
     private(set) var screenTail: [String] = []
     private(set) var activeAgents: [String] = []
@@ -382,7 +384,7 @@ final class Conversation: ScreenShowing {
     private var screenReader: ScreenReader { ScreenReader(host: host, tmux: TmuxCommand(session, pane: pane), agent: agent) }
 
     var screen: ScreenState {
-        ScreenState(working: working, status: status, prompt: prompt, signIn: signIn, notice: notice,
+        ScreenState(working: working, status: status, prompt: prompt, signIn: signIn, notice: notice, waiting: waiting,
                     suggestion: suggestion, tail: screenTail,
                     activeAgents: activeAgents, backgroundCount: backgroundCount, footer: footer, queued: screenQueued, mode: mode,
                     model: screenModel, effort: screenEffort)
@@ -412,6 +414,7 @@ final class Conversation: ScreenShowing {
         set(\.prompt, state.prompt)
         set(\.signIn, state.signIn)
         set(\.notice, !state.working && state.prompt == nil && state.signIn == nil ? state.notice : nil)
+        set(\.waiting, state.prompt == nil ? state.waiting : nil)
         // A sign-in that ended may have changed the account, and with it the plan.
         if signedIn { extras.signInEnded(conversationID: conversationID) }
         set(\.suggestion, state.suggestion)

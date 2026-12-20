@@ -11,6 +11,9 @@ struct AgentScreen: Hashable, Codable, Sendable {
     var signIn: AgentSignIn?
     /// A warning or error printed only to the agent's terminal, such as a quota or rate limit.
     var notice: String?
+    /// Another of the agent's conversations waiting on you, off screen: "Execute Kernels In…:
+    /// Approve: Editing update_doc…", from the list agy's Agent View keeps beside the open one.
+    var waiting: String?
     /// Subagents running now, as the agent's footer lists them ("Reading the runtime · 4m 25s").
     var activeAgents: [String] = []
     /// How many tasks run in the background, by the agent's own count.

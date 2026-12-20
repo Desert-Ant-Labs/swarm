@@ -157,7 +157,7 @@ extension AgentPlugin {
     }
 
     func state(status: String?, screen: AgentScreen) -> AgentState {
-        if screen.prompt != nil || screen.signIn != nil { return .needsYou }
+        if screen.prompt != nil || screen.signIn != nil || screen.waiting != nil { return .needsYou }
         if screen.working { return .working }
         return .idle
     }

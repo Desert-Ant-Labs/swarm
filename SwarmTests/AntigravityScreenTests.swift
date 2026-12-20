@@ -635,4 +635,70 @@ warning: unrecognized --mode value "default" (valid: accept-edits, auto, plan)
         #expect(AntigravityScreen.parseActiveAgent("● Agent(self: M6 Metal Optimizer) · Gemini 4 Neon  Generating · 2h18m7s") == "M6 Metal Optimizer")
         #expect(AntigravityScreen.parseActiveAgent("● Agent(self: GPU Kernel Optimize...") == "GPU Kernel Optimize…")
     }
+
+    /// A line of Agent View: the list's side padded to the divider's column, as agy draws it.
+    private func row(_ left: String, _ right: String, width: Int = 62) -> String {
+        left.padding(toLength: width, withPad: " ", startingAt: 0) + "│ " + right
+    }
+
+    /// Agent View, from agy 1.5.40: the list on the left, the open conversation on the right,
+    /// and another conversation waiting for an approval.
+    @Test func agentViewReadsTheOpenConversationAndOneWaitingElsewhere() {
+        let lines = [
+            row(" ◆ Agent View                     ⚑ 1 needs you", " ◆ Editing AI Pitch Draft"),
+            row("  ▾ Needs you  1", "─────────────────────────────────────"),
+            row("  ◆ Execute Kernels In…  Approve: Editing update_doc…  1h", "Just pulled them."),
+            row("", ""),
+            row("  ▾ Working  1", "⣯  Reading file..."),
+            row("› ● Editing AI Pitch Draft                     now", "─────────────────────────────────────"),
+            row("", ">"),
+            row("", "─────────────────────────────────────"),
+            row(" ? all keys · alt+[ list", "esc to cancel   auto · Gemini Neon · high"),
+        ]
+        let screen = AntigravityScreen.read(lines)
+        #expect(screen.working)
+        #expect(screen.status == "Reading file…")
+        #expect(screen.waiting == "Execute Kernels In…: Approve: Editing update_doc…")
+        #expect(AntigravityPlugin().state(status: nil, screen: screen) == .needsYou)
+    }
+
+    /// A subagent's own Agent View inside the open conversation: its list waits on you.
+    @Test func aNestedAgentViewIsReadToo() {
+        let inner = { (l: String, r: String) in self.row(l, r, width: 30) }
+        let lines = [
+            row(" ◆ Agent View", inner(" ◆ Subagents", " ◆ Rival Quant Evaluator")),
+            row("  ▾ Working  1", inner("  ▾ Needs you  1", "─────────────────────")),
+            row("› ○ Execute Kernels Inkling", inner("  ◆ Rival Quant  Approve: Bash  2m", "")),
+            row("", inner("", "⣯  Thinking...")),
+            row("", inner("", "─────────────────────")),
+            row("", inner("", ">")),
+            row("", inner("", "─────────────────────")),
+            row(" ? all keys", inner("", "esc to cancel   auto · Gemini Neon · high")),
+        ]
+        let screen = AntigravityScreen.read(lines)
+        #expect(screen.working)
+        #expect(screen.waiting == "Rival Quant: Approve: Bash")
+    }
+
+    @Test func agentViewWithNothingWaitingNeedsNothing() {
+        let lines = [
+            row(" ◆ Agent View", " ◆ Execute Kernels Inkling Briefing"),
+            row("  ▾ Working  1", "─────────────────────────────────────"),
+            row("› ○ Execute Kernels Inkling Briefing           now", ""),
+            row("", "⣯  Thinking..."),
+            row("  ▾ Unread  2", "─────────────────────────────────────"),
+            row("  ● Editing AI Pitch Draft                      1m", ">"),
+            row("", "─────────────────────────────────────"),
+            row(" ? all keys · alt+[ list", "esc to cancel   auto · Gemini Neon · high"),
+        ]
+        let screen = AntigravityScreen.read(lines)
+        #expect(screen.working)
+        #expect(screen.waiting == nil)
+        #expect(AntigravityPlugin().state(status: nil, screen: screen) == .working)
+    }
+
+    @Test func aTableIsNotAnAgentView() {
+        let table = (0..<8).map { "  model \($0)                  │ 42.1 tok/s │ 3.2 GB" }
+        #expect(AntigravityScreen.splitView(table + [">", "esc to cancel"]) == nil)
+    }
 }
