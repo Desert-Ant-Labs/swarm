@@ -680,6 +680,34 @@ warning: unrecognized --mode value "default" (valid: accept-edits, auto, plan)
         #expect(screen.waiting == "Rival Quant: Approve: Bash")
     }
 
+    /// Agent View on a narrow pane, from agy 1.5.40 at 74 columns: the list on top, the open
+    /// conversation under it.
+    @Test func aStackedAgentViewIsReadToo() {
+        let lines = [
+            " ◆ Agent View                                               ⚑ 1 needs you",
+            "  ▾ Needs you  1",
+            "  ◆ Execute Kernels Inkling …  Approve: Writing 2026-12-20-llm-riv…     4m",
+            "  ▾ Unread  1",
+            "  ● Editing AI Pitch Draft                                              1h",
+            "  ▾ Recent  6",
+            "›   Editing Text To Remove Shade                                       17m",
+            "    8 older · ↓/enter to load more · / to search",
+            " ? all keys · alt+] chat",
+            "──────────────────────────────────────────────────────────────────────────",
+            " ◆ Editing Text To Remove Shade",
+            "  Want me to kill it, or leave it to finish?",
+            "──────────────────────────────────────────────────────────────────────────",
+            ">",
+            "──────────────────────────────────────────────────────────────────────────",
+            "? for shortcuts   auto · Gemini Neon · high · ⚑ 1 needs you · alt+[ agents",
+        ]
+        let screen = AntigravityScreen.read(lines)
+        #expect(screen.waiting == "Execute Kernels Inkling …: Approve: Writing 2026-12-20-llm-riv…")
+        #expect(!screen.working)
+        #expect(screen.model == "Gemini Neon")
+        #expect(AntigravityScreen.stackedView(Array(lines[10...])) == nil)
+    }
+
     @Test func agentViewWithNothingWaitingNeedsNothing() {
         let lines = [
             row(" ◆ Agent View", " ◆ Execute Kernels Inkling Briefing"),

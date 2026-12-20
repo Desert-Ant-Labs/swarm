@@ -96,7 +96,7 @@ enum AntigravityScreen {
         // which may hold an Agent View of its own for its subagents.
         var lines = all
         var lists: [[String]] = []
-        while let split = splitView(lines) {
+        while let split = splitView(lines) ?? stackedView(lines) {
             lists.append(split.left)
             lines = split.right
         }
@@ -172,6 +172,21 @@ enum AntigravityScreen {
         // A table on screen can line up too; only Agent View's list has its groups.
         guard left.contains(where: { $0.contains("Agent View") || $0.contains("Subagents") || $0.contains("▾ ") }) else { return nil }
         return (left, right)
+    }
+
+    /// Agent View on a narrow screen: its list on top, down to its key hints ("? all keys · alt+]
+    /// chat") and the rule under them, the open conversation below.
+    static func stackedView(_ lines: [String]) -> (left: [String], right: [String])? {
+        guard let top = lines.firstIndex(where: { !$0.trimmingCharacters(in: .whitespaces).isEmpty }),
+              lines[top].trimmingCharacters(in: .whitespaces).hasPrefix("◆ Agent View") else { return nil }
+        let isRule = { (line: String) in
+            let t = line.trimmingCharacters(in: .whitespaces)
+            return t.count >= 20 && t.allSatisfy { $0 == "─" }
+        }
+        guard let hints = lines[top...].firstIndex(where: { $0.contains("? all keys") }),
+              let rule = lines[(hints + 1)...].firstIndex(where: { !$0.trimmingCharacters(in: .whitespaces).isEmpty }),
+              isRule(lines[rule]) else { return nil }
+        return (Array(lines[..<rule]), Array(lines[(rule + 1)...]))
     }
 
     /// The first conversation under Agent View's "Needs you" heading, with what it waits for:
@@ -338,7 +353,8 @@ enum AntigravityScreen {
         var fields = right.components(separatedBy: " · ")
         var background = 0
         while let last = fields.last {
-            if last.hasPrefix("/") {
+            if last.hasPrefix("/") || last.hasPrefix("alt+") || last.hasPrefix("⚑") {
+                // "/tasks", Agent View's "alt+[ agents" and its "⚑ 1 needs you".
                 fields.removeLast()
             } else if let m = last.firstMatch(of: #/^(\d+)\s+(?:task|subagent)(?:\(s\)|s)?\b/#) {
                 // "2 task(s)" and "1 subagent(s)" both run beside the conversation.
