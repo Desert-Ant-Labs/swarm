@@ -1,14 +1,15 @@
 import SwiftUI
 
 extension View {
-    /// Copies `text` on tap, with a brief "Copied" in the corner.
-    func copiesOnTap(_ text: String) -> some View {
-        modifier(CopiesOnTap(text: text))
+    /// Copies `text` on tap, with a brief "Copied" in the corner. `hint` says what a tap copies.
+    func copiesOnTap(_ text: String, hint: LocalizedStringKey = "Copies the code") -> some View {
+        modifier(CopiesOnTap(text: text, hint: hint))
     }
 }
 
 private struct CopiesOnTap: ViewModifier {
     let text: String
+    let hint: LocalizedStringKey
     @State private var copied = false
 
     func body(content: Content) -> some View {
@@ -32,7 +33,7 @@ private struct CopiesOnTap: ViewModifier {
             }
             .animation(Motion.gentle, value: copied)
             .accessibilityAddTraits(.isButton)
-            .accessibilityHint("Copies the code")
+            .accessibilityHint(hint)
     }
 }
 

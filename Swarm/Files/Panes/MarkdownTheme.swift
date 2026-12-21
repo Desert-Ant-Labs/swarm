@@ -172,7 +172,7 @@ extension MarkdownUI.Theme {
             }
         theme = theme
             .blockquote { configuration in
-                quote(configuration.label)
+                quote(configuration.label, copying: quoteText(configuration.content))
             }
         theme = theme
             .codeBlock { configuration in
@@ -294,7 +294,9 @@ extension MarkdownUI.Theme {
     }
 
     /// An accent bar on a faint accent card, rounded on the right.
-    @MainActor private static func quote(_ label: some View) -> some View {
+    /// A quote, copied whole on a tap, as a code block is: agents quote what's meant to be pasted
+    /// somewhere, such as a post.
+    @MainActor private static func quote(_ label: some View, copying text: String) -> some View {
         label
             .relativeLineSpacing(.em(0.32))
             .relativePadding(.vertical, length: .em(0.9))
@@ -303,8 +305,15 @@ extension MarkdownUI.Theme {
             .background(Color.primary.opacity(0.03))
             .overlay(alignment: .leading) { Color.primary.opacity(0.18).frame(width: 3) }
             .clipShape(UnevenRoundedRectangle(bottomTrailingRadius: Radius.s + 2, topTrailingRadius: Radius.s + 2, style: .continuous))
+            .copiesOnTap(text, hint: "Copies the quote")
             .fixedSize(horizontal: false, vertical: true)
             .markdownMargin(top: .em(1.4), bottom: .em(1.9))
+    }
+
+    /// A quote's text as it reads: its paragraphs, a blank line apart, without the quote marks
+    /// or Markdown, and a link as its text.
+    static func quoteText(_ content: MarkdownContent) -> String {
+        content.renderPlainText().trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     /// Rules between rows only, and a tinted header row.

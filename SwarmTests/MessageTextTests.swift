@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import MarkdownUI
 @testable import Swarm
 
 /// How a message's text is read before it shows: pasted blocks, file links and inline markdown.
@@ -103,6 +104,24 @@ struct MessageTextTests {
         #expect(FileLinks.linkify("Run `curl https://desertant.com`") == "Run `curl https://desertant.com`")
         let link = try #require(InlineMarkdown.attributed(FileLinks.linkify("`https://en.wikipedia.org/wiki/Ant_(x)`")))
         #expect(link.runs.compactMap(\.link).first?.absoluteString == "https://en.wikipedia.org/wiki/Ant_(x)")
+    }
+
+    /// A tapped quote copies as it reads, ready to paste into a post: no quote marks or Markdown.
+    @Test func aQuoteCopiesAsItReads() {
+        let reply = """
+        > Our models run up to **3x** faster than generic runtimes.
+        >
+        > Qwen4 on an RTX 5090: 689 tok/s, 1.7x llama.cpp
+        >
+        > [https://desertant.com/blog/ant-kernels/](https://desertant.com/blog/ant-kernels/)
+        """
+        #expect(MarkdownUI.Theme.quoteText(MarkdownContent(reply)) == """
+        Our models run up to 3x faster than generic runtimes.
+
+        Qwen4 on an RTX 5090: 689 tok/s, 1.7x llama.cpp
+
+        https://desertant.com/blog/ant-kernels/
+        """)
     }
 
     @Test func userBubbleParagraphsSpaceStackedSentencesButKeepListsTight() {
