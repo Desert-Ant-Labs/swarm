@@ -109,8 +109,14 @@ enum FileLinks {
     }
 
     private static func link(_ text: String, to path: String) -> String {
-        let encoded = path.addingPercentEncoding(withAllowedCharacters: .alphanumerics.union(CharacterSet(charactersIn: "/~._-"))) ?? path
-        return "[\(text)](\(scheme):\(encoded))"
+        "[\(text)](\(scheme):\(encoded(path)))"
+    }
+
+    /// The link that opens `path` in the session's Files panel.
+    static func url(_ path: String) -> URL? { URL(string: "\(scheme):\(encoded(path))") }
+
+    private static func encoded(_ path: String) -> String {
+        path.addingPercentEncoding(withAllowedCharacters: .alphanumerics.union(CharacterSet(charactersIn: "/~._-"))) ?? path
     }
 
     private static let trailingLine = NSRegularExpression.fixed(#"(:\d+){1,2}$"#)

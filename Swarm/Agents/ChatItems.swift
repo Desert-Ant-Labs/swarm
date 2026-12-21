@@ -70,6 +70,13 @@ struct ToolCall: Equatable, Sendable {
         return t.contains("question") || t.contains("user_input")
     }
 
+    /// The file a read or an edit names, to open in Files: one path, not a command or a pattern.
+    var file: String? {
+        guard category == .read || category == .edit, !detail.isEmpty, !detail.contains("\n"),
+              !detail.hasSuffix("/"), detail.count < 1024 else { return nil }
+        return detail
+    }
+
     var symbol: String {
         switch category {
         case .command: "terminal"

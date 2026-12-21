@@ -177,6 +177,13 @@ struct DesertAntChatTests {
         #expect(DesertAntPlugin().read(screen: ["   3 + Done.", "  y yes  ·  n no  › y"]).prompt == nil)
     }
 
+    @Test func aReadOrAnEditOpensItsFile() {
+        #expect(ToolCall(id: "1", name: "workspace_edit_file", category: .edit, summary: "Edit notes.md", detail: "notes.md").file == "notes.md")
+        #expect(ToolCall(id: "2", name: "Bash", category: .command, summary: "Run", detail: "ls").file == nil)
+        #expect(ToolCall(id: "3", name: "workspace_list_files", category: .read, summary: "List docs", detail: "docs/").file == nil)
+        #expect(FileLinks.path(of: FileLinks.url("docs/a b.md")!) == "docs/a b.md")
+    }
+
     @Test func workingThenDoneWithTheModelInTheStatusLine() {
         let working = DesertAntPlugin().read(screen: card + ["", "── ⠸ Working · 3s ──"])
         #expect(working.working)

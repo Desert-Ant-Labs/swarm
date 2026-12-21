@@ -179,6 +179,7 @@ private struct StepDetail: View {
     let call: ToolCall
     var headless = false
     @State private var expanded = false
+    @Environment(\.openURL) private var openURL
     private var open: Bool { headless || expanded }
 
     var body: some View {
@@ -217,6 +218,7 @@ private struct StepDetail: View {
     }
 
     private var header: some View {
+        HStack(alignment: .firstTextBaseline, spacing: ChatStyle.space(Space.s)) {
             Button {
                 withAnimation(Motion.quick) { expanded.toggle() }
             } label: {
@@ -231,13 +233,25 @@ private struct StepDetail: View {
                         }
                         .font(ChatStyle.font(.caption).monospacedDigit())
                     }
-                    Spacer(minLength: 0)
                 }
                 .font(ChatStyle.font(.subheadline))
                 .foregroundStyle(call.isError ? Theme.attention : .secondary)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            if let file = call.file, let url = FileLinks.url(file) {
+                Button { openURL(url) } label: {
+                    Image(systemName: "arrow.up.forward.square")
+                        .font(ChatStyle.font(.subheadline))
+                        .foregroundStyle(.tertiary)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("Open \((file as NSString).lastPathComponent) in Files")
+                .accessibilityLabel("Open \((file as NSString).lastPathComponent) in Files")
+            }
+            Spacer(minLength: 0)
+        }
     }
 
     private var output: some View {
