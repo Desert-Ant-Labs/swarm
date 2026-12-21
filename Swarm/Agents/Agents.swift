@@ -15,13 +15,6 @@ enum Agents {
 
     static func plugin(_ kind: AgentKind) -> (any AgentPlugin)? { byKind[kind] }
 
-    /// Whose run a scan line reports: the agent that runs inside `kind` on `provider`, if one
-    /// does, else `kind` itself.
-    static func kind(of kind: AgentKind, provider: String) -> AgentKind {
-        guard !provider.isEmpty else { return kind }
-        return all.first { $0.runsInside?.agent == kind && $0.runsInside?.provider == provider }?.kind ?? kind
-    }
-
     /// Every agent's boilerplate, since a pane keeps showing it after its agent quits.
     static let boilerplate = all.flatMap(\.boilerplate)
 

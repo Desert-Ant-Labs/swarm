@@ -103,6 +103,13 @@ struct AgentPrompt: Hashable, Codable, Sendable {
     var canCancel = true
     /// Whether the agent's normal input box is still open underneath this prompt (e.g. a subagent approval banner).
     var allowsTyping = false
+    /// The edit a permission prompt asks to make, shown as a diff instead of the screen's lines.
+    var edit: Edit?
+
+    struct Edit: Hashable, Codable, Sendable {
+        var file: String
+        var changes: [ToolCall.Change]
+    }
 
     struct Answer: Hashable, Codable, Sendable {
         var question: String

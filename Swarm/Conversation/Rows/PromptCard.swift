@@ -34,6 +34,14 @@ struct PromptCard: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(Theme.attention.opacity(0.08), in: RoundedRectangle.card)
             }
+            if let edit = prompt.edit {
+                VStack(alignment: .leading, spacing: ChatStyle.space(Space.xs)) {
+                    Text(edit.file)
+                        .font(ChatStyle.font(.footnote, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                    DiffView(changes: edit.changes, fileName: edit.file)
+                }
+            }
             if let title = prompt.context.first {
                 VStack(alignment: .leading, spacing: ChatStyle.space(Space.xs)) {
                     Text(title)

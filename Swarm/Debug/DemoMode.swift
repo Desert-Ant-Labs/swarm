@@ -38,6 +38,7 @@ enum DemoMode {
             session("paper-notes", "claude", minutesAgo: 40, tail: idle),
             session("benchmarks", "zsh", on: mini, minutesAgo: 12, tail: ["$ "]),
             session("docs", "claude", minutesAgo: 180, tail: idle),
+            antSession(session("launch-post", "desertant", minutesAgo: 5, tail: DebugFlag.demoQuestions.isSet ? antApproval : antIdle)),
         ]
         let marks = model.sessions.marks
         marks.showDemo(order: sessions.map(\.id),
@@ -50,6 +51,36 @@ enum DemoMode {
         if let t = unreadFrom { marks.readUpTo[mainSession] = t }
         model.isRestoringSelection = false
     }
+
+    /// A Desert Ant chat, found by the scan as `da chat` with its conversation.
+    private static func antSession(_ s: TmuxSession) -> TmuxSession {
+        var s = s
+        s.run = AgentRun(kind: AgentKind("desert-ant"), pid: 4242, conversation: "7c2a91d04e5b", status: "", pane: "%9",
+                         name: nil, title: nil, lastMessage: .now)
+        s.readScreen()
+        return s
+    }
+
+    /// `da chat` waiting for the next message.
+    private static let antIdle = [
+        "  ────────────────────────────────────────────────────────────",
+        "  ❯ Message Qwen4 35B-A3B, or / for commands...",
+        "  ────────────────────────────────────────────────────────────",
+        "  Qwen4 35B-A3B (Silver) · launch-post (rw) · 6.2K/64K ctx",
+    ]
+
+    /// `da chat` asking before an edit.
+    private static let antApproval = [
+        "  ● workspace_read_file(path=\"post.md\")  2ms",
+        "    └ post.md (3 KB)",
+        "? Edit post.md (+3 -2 lines)",
+        "     ...",
+        "   3 - Our models are fast. They are really fast, faster than the generic runtimes most apps use today.",
+        "   3 + Our 18 specialized models run up to 3x faster than generic runtimes, on the device.",
+        "   4 +",
+        "   5 + A €2,000 Mac mini runs Qwen4 at 689 tok/s, 1.7x llama.cpp.",
+        "  y yes  ·  a yes to post.md for this session  ·  n no  ›",
+    ]
 
     /// Two questions asked together, the first open.
     private static let question = [
@@ -79,7 +110,58 @@ enum DemoMode {
 
     /// The transcript a demo session shows, in Claude Code's format.
     static func transcript(for session: TmuxSession) -> String {
-        session.id == mainSession ? webApp : short(for: session.name)
+        if session.run?.kind == AgentKind("desert-ant") { return antChat }
+        return session.id == mainSession ? webApp : short(for: session.name)
+    }
+
+    /// A `da chat` turn as the CLI writes it: thinking, two reads, an approved edit and the reply.
+    private static var antChat: String {
+        let start = Date.now.addingTimeInterval(-240)
+        var n = 0
+        func at(_ s: Double) -> String { start.addingTimeInterval(s).ISO8601Format() }
+        func id() -> String { n += 1; return "r_\(n)" }
+        let diff = """
+        ...
+         # Small models, fast
+        -Our models are fast. They are really fast, faster than the generic runtimes most apps use \
+        today, and they run on the device.
+        +Our 18 specialized models run up to 3x faster than generic runtimes, on the device.
+        +
+        +A €2,000 Mac mini runs Qwen4 at 689 tok/s, 1.7x llama.cpp.
+        """
+        let records: [[String: Any]] = [
+            ["type": "session", "id": id(), "timestamp": at(0), "cwd": "/Users/you/Developer/launch-post",
+             "model": "qwen4-35b-a3b", "displayName": "Qwen4 35B-A3B", "edition": "silver", "contextWindow": 65536,
+             "name": "launch-post", "pid": 4242, "sessionId": "7c2a91d04e5b", "version": 1],
+            ["type": "user", "id": id(), "timestamp": at(5), "turnId": "t1",
+             "text": "Tighten the intro in post.md and put in the benchmark numbers from bench.md."],
+            ["type": "thinking", "id": id(), "timestamp": at(9), "turnId": "t1", "itemId": "i1",
+             "text": "The intro says fast three times without a number. Read both files, then replace the intro with the two numbers that matter most."],
+            ["type": "tool_call", "id": id(), "timestamp": at(10), "turnId": "t1", "callId": "c1",
+             "tool": "workspace_read_file", "arguments": ["path": "post.md"]],
+            ["type": "tool_result", "id": id(), "timestamp": at(10), "turnId": "t1", "callId": "c1",
+             "tool": "workspace_read_file", "text": "post.md (3 KB)", "isError": false, "declined": false],
+            ["type": "tool_call", "id": id(), "timestamp": at(11), "turnId": "t1", "callId": "c2",
+             "tool": "workspace_read_file", "arguments": ["path": "bench.md"]],
+            ["type": "tool_result", "id": id(), "timestamp": at(11), "turnId": "t1", "callId": "c2",
+             "tool": "workspace_read_file", "text": "bench.md (1 KB)", "isError": false, "declined": false],
+            ["type": "tool_call", "id": id(), "timestamp": at(18), "turnId": "t1", "callId": "c3",
+             "tool": "workspace_edit_file", "arguments": ["path": "post.md", "start_line": 3, "end_line": 4,
+                                                          "new_text": "Our 18 specialized models run up to 3x faster than generic runtimes, on the device."]],
+            ["type": "approval_request", "id": id(), "timestamp": at(18), "turnId": "t1", "callId": "c3", "approvalId": "a1",
+             "tool": "workspace_edit_file", "kind": "write", "prompt": "? Edit post.md (+3 -2 lines)", "diff": diff],
+            ["type": "approval_response", "id": id(), "timestamp": at(31), "turnId": "t1", "callId": "c3", "approvalId": "a1",
+             "tool": "workspace_edit_file", "decision": "once", "key": "y"],
+            ["type": "tool_result", "id": id(), "timestamp": at(31), "turnId": "t1", "callId": "c3",
+             "tool": "workspace_edit_file", "text": "edited post.md (+3 -2 lines)", "isError": false, "declined": false,
+             "edit": ["path": "post.md", "startLine": 3, "endLine": 5, "addedLines": 3, "removedLines": 2, "diff": diff]],
+            ["type": "assistant", "id": id(), "timestamp": at(36), "turnId": "t1", "itemId": "i2",
+             "text": "The intro now leads with the numbers:\n\n- **3x faster** than generic runtimes, across 18 specialized models\n- **689 tok/s** for Qwen4 on a €2,000 Mac mini, 1.7x llama.cpp\n\nI left the rest of the post as it was."],
+            ["type": "turn_end", "id": id(), "timestamp": at(37), "turnId": "t1", "stopReason": "done",
+             "usage": ["contextUsed": 6200, "contextWindow": 65536]],
+        ]
+        return records.compactMap { try? JSONSerialization.data(withJSONObject: $0) }
+            .compactMap { String(data: $0, encoding: .utf8) }.joined(separator: "\n")
     }
 
     private static var webApp: String {

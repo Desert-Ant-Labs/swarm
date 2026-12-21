@@ -50,7 +50,7 @@ extension Conversation {
         let read = agent.read(screen: lines)
         assume {
             $0 = ScreenState(working: read.working, status: read.status, prompt: read.prompt, suggestion: DebugFlag.demoSuggestion.value,
-                             footer: read.footer, mode: read.mode, model: "Opus 5.5", effort: "Medium")
+                             footer: read.footer, mode: read.mode, model: read.model ?? "Opus 5.5", effort: read.effort ?? "Medium")
         }
         show(TranscriptStatus(loading: false))
     }

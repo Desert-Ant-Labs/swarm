@@ -162,6 +162,15 @@ final class Conversation: ScreenShowing {
     var canSwitchMode: Bool { source.modeKey != nil }
     var models: [(name: String, title: String)] { source.models }
     var effortLevels: [String] { source.effortLevels }
+    /// What the agent calls its effort: Desert Ant's are editions.
+    var effortTitle: String { source.effortTitle }
+
+    /// Whether `model` is the one the conversation runs: by its id in the name shown, or by title.
+    func isCurrent(_ model: (name: String, title: String)) -> Bool {
+        guard let shown = modelName?.lowercased() else { return false }
+        let title = model.title.lowercased()
+        return shown.contains(model.name) || title == shown || title.hasPrefix(shown + " ·")
+    }
     var canCycleModel: Bool { source.nextModelKey != nil }
 
     // MARK: - Following

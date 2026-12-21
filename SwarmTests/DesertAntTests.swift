@@ -53,8 +53,8 @@ struct DesertAntTests {
         #expect(!plugin.matches(process: "pi"))
     }
 
-    /// On first launch the machine may have no CLI: `swarm-ant --prepare` installs it, or updates
-    /// one too old, and installs Pi, before the session starts.
+    /// On first launch the machine may have no CLI: `swarm-ant --prepare` installs it before the
+    /// session starts.
     @Test func firstLaunchSetsTheMachineUp() {
         let run = DesertAntPlugin().launchCommand(named: "api", model: "qwen3.5-4b", installIfMissing: true)
         #expect(run.contains(#"command -v 'da' >/dev/null 2>&1 || "$HOME/.cache/swarm/bin/swarm-ant" --prepare && "#))

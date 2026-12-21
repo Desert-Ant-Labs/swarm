@@ -10,13 +10,13 @@ struct HostScanTests {
 
     /// A session line as the scan prints it: socket, the list-sessions fields less the pane pid,
     /// busy, the screen's tail in base64, and the branch.
-    private static func sessionLine(socket: String = "", name: String, command: String = "zsh", path: String = "/Users/me/web",
+    static func sessionLine(socket: String = "", name: String, command: String = "zsh", path: String = "/Users/me/web",
                                     busy: Bool = false, tail: [String] = ["$ "], branch: String = "") -> String {
         [socket, name, "1", "0", "1700000100", "1700000000", command, path, busy ? "1" : "0",
          b64(tail.joined(separator: "\n")), branch].joined(separator: s)
     }
 
-    private static func paneLine(socket: String = "", pane: String, session: String, pid: Int, active: Bool = true) -> String {
+    static func paneLine(socket: String = "", pane: String, session: String, pid: Int, active: Bool = true) -> String {
         ["@P", socket, pane, session, String(pid), active ? "11" : "10"].joined(separator: s)
     }
 
@@ -68,22 +68,6 @@ struct HostScanTests {
         #expect(web?.hasConversation == true)
     }
 
-    /// The Desert Ant CLI typed in a shell, such as `da serve`, is a terminal; Pi on a Desert Ant
-    /// model, as New Session starts it, has the conversation.
-    @Test func theDesertAntCLIAloneIsATerminal() {
-        let cli = HostScan.parse(Self.sessionLine(name: "models", command: "desertant"), host: "mb").first
-        #expect(cli?.agent?.name == "Desert Ant")
-        #expect(cli?.hasConversation == false)
-        #expect(cli.map(SessionStore.Identity.init)?.hasConversation == false)
-        let pi = HostScan.parse([Self.sessionLine(name: "notes", command: "zsh"),
-                                 Self.paneLine(pane: "%7", session: "notes", pid: 700),
-                                 "@A~|~pi~|~701~|~700~|~~|~01a2~|~notes:@7.%7~|~~|~~|~~|~~|~desert-ant"].joined(separator: "\n"),
-                                host: "mb").first
-        #expect(pi?.agent?.name == "Desert Ant")
-        #expect(pi?.hasConversation == true)
-        #expect(pi.map(SessionStore.Identity.init)?.hasConversation == true)
-    }
-
     /// agy after Agent View opened another conversation in its terminal: the scan names the one
     /// the process started with, from its log, and that one's title.
     @Test func agyKnowsTheConversationItStartedWith() {
@@ -119,27 +103,6 @@ struct HostScanTests {
         #expect(list < escape && escape < row && row < enter)
         #expect(script.contains("r='Execute Kernels Inkl'"))
         #expect(AntigravityTranscripts().openConversationScript(titled: "  ", in: TmuxCommand(session)) == nil)
-    }
-
-    /// Pi on the desert-ant provider, as Pi's scan prints it with the provider last, is a Desert
-    /// Ant session, even while the pane's process reads as Pi; on another provider it stays Pi.
-    @Test func piOnDesertAntIsADesertAntSession() {
-        func session(provider: String, command: String) -> TmuxSession? {
-            let out = [Self.sessionLine(name: "notes", command: command),
-                       Self.paneLine(pane: "%7", session: "notes", pid: 700),
-                       "@A~|~pi~|~701~|~700~|~~|~01a2~|~notes:@7.%7~|~~|~~|~2026-12-16T21:30:00.000Z~|~~|~\(provider)"]
-                .joined(separator: "\n")
-            return HostScan.parse(out, host: "mb").first
-        }
-        let ant = session(provider: "desert-ant", command: "pi")
-        #expect(ant?.run?.kind == AgentKind("desert-ant"))
-        #expect(ant?.run?.lastReply == nil)
-        #expect(ant?.agent?.name == "Desert Ant")
-        #expect(ant?.agent?.rowLabel == "desert ant")
-        #expect(ant?.agent?.transcripts != nil)
-        #expect(session(provider: "desert-ant", command: "zsh")?.agent?.name == "Desert Ant")
-        #expect(session(provider: "anthropic", command: "pi")?.agent?.name == "Pi")
-        #expect(session(provider: "", command: "pi")?.run?.kind == AgentKind("pi"))
     }
 
     @Test func joinsAnAgentRunToThePaneWhoseShellIsItsParent() {

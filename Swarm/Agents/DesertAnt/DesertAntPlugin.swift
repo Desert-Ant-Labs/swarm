@@ -1,11 +1,9 @@
 import Foundation
 
-/// Desert Ant language models on the machine, through the Desert Ant CLI (`da`). New Session sets
-/// the machine up, lists its models and starts `swarm-ant`, which runs Pi against the machine's
-/// `da serve`: the running one, or one it starts and stops with the last session using it. Pi on
-/// the `desert-ant` provider stays a Desert Ant session, read through Pi's transcript and screen;
-/// before Pi is up, while a model downloads or loads, and in a `da chat` started by hand, the
-/// pane runs the CLI itself.
+/// Desert Ant language models on the machine, in the Desert Ant CLI's chat (`da chat`). New Session
+/// sets the machine up, lists its models and starts `swarm-ant`, which opens the chat on the model
+/// in the session's folder, named after the session. The chat writes its conversation as it goes
+/// and asks before each edit with a `? ` line, answered by one key.
 struct DesertAntPlugin: AgentPlugin {
     let kind = AgentKind("desert-ant")
     let name = "Desert Ant"
@@ -14,16 +12,15 @@ struct DesertAntPlugin: AgentPlugin {
     let rowLabel = "desert ant"
     let mark = AgentMark.drawn { DesertAntMark.image(size: $0) }
     let listedFirst = true
-    /// Pi on the `desert-ant` provider is a Desert Ant session, however it started.
-    var runsInside: (agent: AgentKind, provider: String)? { (PiPlugin().kind, "desert-ant") }
-    /// Pi's conversation and screen, which a Desert Ant session is once Pi is up.
-    var transcripts: (any TranscriptSource)? { PiTranscripts() }
-    func read(screen lines: [String]) -> AgentScreen { PiPlugin().read(screen: lines) }
+    /// Only `da chat` writes a conversation: the CLI's other commands, such as `da serve` typed in
+    /// a shell, stay terminals.
+    let conversationNeedsRun = true
+    var transcripts: (any TranscriptSource)? { DesertAntTranscripts() }
 
     /// `swarm-ant`, which HostKit puts on every machine.
     private static let ant = "\"$HOME/.cache/swarm/bin/swarm-ant\""
 
-    /// Installs or updates the CLI, and installs Pi, which `swarm-ant` runs the models in.
+    /// Installs the CLI, or updates one too old to write the conversation as it goes.
     var installCommand: String? { "\(Self.ant) --prepare" }
 
     var setup: AgentSetup? {
@@ -45,11 +42,120 @@ struct DesertAntPlugin: AgentPlugin {
 
     /// With no model picked, the CLI's own chat asks for one.
     func command(named name: String) -> String { "da chat" }
-    /// Through `swarm-ant`, which reads the model from the Pi session and serves it again.
+    /// The chat again, on its model and folder, with its history.
     func resumeCommand(conversation id: String) -> String? { "\(Self.ant) --resume \(shellQuoted(id))" }
 
     func command(named name: String, model: String) -> String {
         "\(Self.ant) \(shellQuoted(model)) \(shellQuoted(name))"
+    }
+
+    /// Each `da chat` in a pane, with its conversation: the newest chat file naming its pid.
+    var scanScript: String? {
+        #"""
+        for pid in $(procs pid=,ppid=,args= | awk '\#(DesertAntTranscripts.isChat) { print $1 }'); do
+          tm=$(pane_of "$pid"); [ -n "$tm" ] || continue
+          f=$(\#(DesertAntTranscripts.fileOfPid))
+          id=""; last=""
+          if [ -n "$f" ]; then
+            id=$(basename "$f" .jsonl); id=${id##*_}
+            last=$(tail -n 1 "$f" | grep -oE '"timestamp":"[^"]+"' | head -n 1 | cut -d'"' -f4)
+          fi
+          printf '@A~|~desert-ant~|~%s~|~%s~|~~|~%s~|~%s~|~~|~~|~%s\n' "$pid" "$(ppid_of "$pid")" "$id" "$tm" "$last"
+        done
+        """#
+    }
+
+    func read(screen lines: [String]) -> AgentScreen {
+        let output = Self.output(of: lines)
+        var screen = AgentScreen(headline: output.map { $0.trimmingCharacters(in: .whitespaces) }
+            .last { ScreenText.isProse($0) && !Self.isStats($0) })
+        let last = lines.last { !$0.trimmingCharacters(in: .whitespaces).isEmpty }?.trimmingCharacters(in: .whitespaces) ?? ""
+        let working = lines.last { $0.hasPrefix("── ") && $0.contains("Working") }
+        screen.working = working != nil || last.hasPrefix("Downloading ") || last.hasPrefix("Loading ")
+        // "⠋ Working · 3s", read for its tokens once the line counts them, as Claude's does.
+        screen.status = working?.trimmingCharacters(in: CharacterSet(charactersIn: "─ "))
+        screen.prompt = Self.approval(in: lines)
+        if let status = lines.suffix(3).last(where: { $0.contains(" ctx") }),
+           let m = status.firstMatch(of: #/^\s*(.+?) \((Silver|Standard)\) · /#) {
+            screen.model = String(m.output.1)
+            screen.effort = String(m.output.2)
+        }
+        return screen
+    }
+
+    /// What the chat printed, without the input box and status line under it.
+    static func output(of lines: [String]) -> [String] {
+        guard let box = lines.indices.suffix(6).last(where: {
+            $0 > 0 && lines[$0].trimmingCharacters(in: .whitespaces).hasPrefix("❯ ")
+                && lines[$0 - 1].trimmingCharacters(in: .whitespaces).allSatisfy { $0 == "─" }
+        }) else { return lines }
+        return Array(lines[..<(box - 1)])
+    }
+
+    /// A reply's speed line, such as `144.2 tok/s · 74 tok · 319ms ttft · 475MB`.
+    private static func isStats(_ line: String) -> Bool { line.contains(" tok/s · ") }
+
+    /// An approval waiting: a `? ` line, the diff under it, then its choices, such as
+    /// `y yes  ·  a yes to notes.md for this session  ·  n no  ›`. Each takes its key alone; once
+    /// answered, the key shows after the `›` and the approval is gone. A long diff can push the
+    /// `? ` line off the screen: then the diff is what's above the choices, and the file comes
+    /// from the choice that names it.
+    static func approval(in lines: [String]) -> AgentPrompt? {
+        guard let row = lines.lastIndex(where: { !$0.trimmingCharacters(in: .whitespaces).isEmpty }),
+              case let choices = lines[row].trimmingCharacters(in: .whitespaces), choices.hasSuffix("›") else { return nil }
+        let options = choices.dropLast().components(separatedBy: "·").compactMap { part -> AgentPrompt.Option? in
+            let words = part.trimmingCharacters(in: .whitespaces)
+            guard let space = words.firstIndex(of: " ") else { return nil }
+            let label = words[words.index(after: space)...].trimmingCharacters(in: .whitespaces)
+            return AgentPrompt.Option(key: String(words[..<space]), label: label.prefix(1).uppercased() + label.dropFirst())
+        }
+        guard options.contains(where: { $0.key == "y" }), options.contains(where: { $0.key == "n" }) else { return nil }
+        let ask = lines[..<row].lastIndex { $0.hasPrefix("? ") }
+        let named = options.lazy.compactMap { $0.label.firstMatch(of: #/^Yes to (\S+) for this session$/#)?.output.1 }.first
+        var question = ask.map { String(lines[$0].dropFirst(2)).trimmingCharacters(in: .whitespaces) }
+        let shown = ask.map { Array(lines[($0 + 1)..<row]) } ?? diffLines(above: row, in: lines)
+        let file = question?.firstMatch(of: #/^\w+(?: to)? (\S+)/#).map { String($0.output.1) } ?? named.map(String.init)
+        if question == nil { question = file.map { "Change \($0)" } ?? "Allow this?" }
+        var prompt = AgentPrompt(question: question ?? "", options: options)
+        if let changes = diff(in: shown), let file {
+            prompt.edit = .init(file: file, changes: changes)
+        } else {
+            prompt.context = shown.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        }
+        return prompt
+    }
+
+    /// The diff lines just above `row`, up to the first line that isn't one.
+    private static func diffLines(above row: Int, in lines: [String]) -> [String] {
+        var start = row
+        func wrapped(_ line: String) -> Bool { line.hasPrefix("     ") && line.trimmingCharacters(in: .whitespaces) != "..." }
+        while start > 0, wrapped(lines[start - 1]) || lines[start - 1].trimmingCharacters(in: .whitespaces).isEmpty
+                || diff(in: Array(lines[(start - 1)..<row])) != nil {
+            start -= 1
+        }
+        // A wrapped line cut off at the top has no start to join.
+        while start < row, wrapped(lines[start]) { start += 1 }
+        return Array(lines[start..<row])
+    }
+
+    /// An approval's diff as the chat draws it, each line numbered with its mark (`   4 + text`,
+    /// `   3 - text`, `   2   text`) and `...` where lines are left out. Nil when the lines
+    /// aren't one. A long line wraps onto lines indented past the numbers, and joins back.
+    static func diff(in lines: [String]) -> [ToolCall.Change]? {
+        var unified: [String] = []
+        for line in lines where !line.trimmingCharacters(in: .whitespaces).isEmpty {
+            if line.trimmingCharacters(in: .whitespaces) == "..." { unified.append("..."); continue }
+            // The terminal drops trailing spaces: a blank added line reads "4 +", a blank one "2".
+            if let m = line.firstMatch(of: #/^\s*\d+(?: ([+-])(?: (.*))?|   (.*))?$/#) {
+                unified.append((m.output.1.map(String.init) ?? " ") + String(m.output.2 ?? m.output.3 ?? ""))
+            } else if line.hasPrefix("     "), let last = unified.last, last != "..." {
+                unified[unified.count - 1] = last + " " + line.trimmingCharacters(in: .whitespaces)
+            } else {
+                return nil
+            }
+        }
+        let changes = DesertAntTranscriptParser.changes(inDiff: unified.joined(separator: "\n"))
+        return changes.isEmpty ? nil : changes
     }
 
     var launchModels: RemoteCommand<[AgentModel]>? {

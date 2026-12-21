@@ -29,6 +29,8 @@ protocol TranscriptSource: Sendable {
     /// Dynamic host-filtered models when availability depends on the machine; nil falls back to `models`.
     func availableModels(on host: Host) async -> [(name: String, title: String)]?
     var effortLevels: [String] { get }
+    /// What the agent calls its effort levels, as the settings head them.
+    var effortTitle: String { get }
     /// For agents that cycle instead of taking a name: the key for the next effort
     /// level, and the key for the next model.
     var effortCycleKey: String? { get }
@@ -85,6 +87,7 @@ extension TranscriptSource {
     var models: [(name: String, title: String)] { [] }
     func availableModels(on host: Host) async -> [(name: String, title: String)]? { nil }
     var effortLevels: [String] { [] }
+    var effortTitle: String { "Effort" }
     var effortCycleKey: String? { nil }
     var nextModelKey: String? { nil }
     func recallQueue(length: Int) -> (keys: [String], erase: Int)? { nil }

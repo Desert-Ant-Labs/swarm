@@ -97,7 +97,7 @@ struct AgentSettingsSheet: View {
     }
 
     private var currentModel: String {
-        conversation.models.first { conversation.modelName?.lowercased().contains($0.name) == true }?.name ?? ""
+        conversation.models.first { conversation.isCurrent($0) }?.name ?? ""
     }
 
     private var modelSection: some View {
@@ -120,8 +120,8 @@ struct AgentSettingsSheet: View {
     }
 
     private var effortSection: some View {
-        Section("Effort") {
-            Picker("Effort", selection: Binding(
+        Section(conversation.effortTitle) {
+            Picker(conversation.effortTitle, selection: Binding(
                 get: { conversation.effortName?.lowercased() ?? "" },
                 set: { level in Task { await conversation.setEffort(level) } })) {
                 ForEach(conversation.effortLevels, id: \.self) { level in
@@ -155,7 +155,7 @@ private struct AgentSettingsPanel: View {
                         if let model = conversation.modelName { Text(model).foregroundStyle(.secondary) }
                     }
                     ForEach(conversation.models, id: \.name) { model in
-                        choice(model.title, selected: conversation.modelName?.lowercased().contains(model.name) == true) {
+                        choice(model.title, selected: conversation.isCurrent(model)) {
                             Task { await conversation.setModel(model.name) }
                         }
                     }
@@ -167,7 +167,7 @@ private struct AgentSettingsPanel: View {
                 }
             }
             if !conversation.effortLevels.isEmpty {
-                section("Effort") {
+                section(conversation.effortTitle) {
                     ForEach(conversation.effortLevels, id: \.self) { level in
                         choice(level.capitalized, selected: conversation.effortName?.lowercased() == level) {
                             Task { await conversation.setEffort(level) }
@@ -175,7 +175,7 @@ private struct AgentSettingsPanel: View {
                     }
                 }
             } else if let effort = conversation.effortName {
-                section("Effort") { Text(effort).foregroundStyle(.secondary) }
+                section(conversation.effortTitle) { Text(effort).foregroundStyle(.secondary) }
             }
             if let permissions = conversation.permissions {
                 section("Permissions") { Text(permissions).foregroundStyle(.secondary) }

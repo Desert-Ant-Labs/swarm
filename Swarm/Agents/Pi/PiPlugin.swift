@@ -20,13 +20,12 @@ struct PiPlugin: AgentPlugin {
           tm=$(pane_of "$pid"); [ -n "$tm" ] || continue
           cwd=$(cwd_of "$pid")
           f=$(ls -t "$HOME/.pi/agent/sessions/$(\#(PiTranscripts.folderName("\"$cwd\"")))"/*.jsonl 2>/dev/null | head -n 1)
-          id=""; last=""; provider=""
+          id=""; last=""
           if [ -n "$f" ]; then
             id=$(basename "$f" .jsonl); id=${id##*_}
             last=$(tail -n 1 "$f" | grep -oE '"timestamp":"[^"]+"' | head -n 1 | cut -d'"' -f4)
-            provider=$(grep '"type":"model_change"' "$f" | tail -n 1 | grep -oE '"provider":"[^"]*"' | cut -d'"' -f4)
           fi
-          printf '@A~|~pi~|~%s~|~%s~|~~|~%s~|~%s~|~~|~~|~%s~|~~|~%s\n' "$pid" "$(ppid_of "$pid")" "$id" "$tm" "$last" "$provider"
+          printf '@A~|~pi~|~%s~|~%s~|~~|~%s~|~%s~|~~|~~|~%s\n' "$pid" "$(ppid_of "$pid")" "$id" "$tm" "$last"
         done
         """#
     }

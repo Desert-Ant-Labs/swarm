@@ -49,7 +49,7 @@ struct ToolCall: Equatable, Sendable {
     var startedAt: Date?
     var finishedAt: Date?
 
-    struct Change: Equatable, Sendable {
+    struct Change: Hashable, Codable, Sendable {
         var old: String
         var new: String
     }

@@ -1,0 +1,255 @@
+import Foundation
+
+/// `da chat`'s conversation: one JSONL file per chat in
+/// `~/.cache/desert-ant/sessions/--<folder>--/<time>_<id>.jsonl`, written a record at a time as
+/// the turn goes. Its `session` header, and a `session_info` record on resume, carry the pid of
+/// the process writing it, which is how a session's file is found: the newest naming the pid of
+/// the `da chat` in the session's panes. `/new` opens a new file under the same pid.
+struct DesertAntTranscripts: TranscriptSource {
+    /// The newest chat file naming the pid in `$pid`, printed as its path.
+    static let fileOfPid = #"""
+    ls -t "$HOME"/.cache/desert-ant/sessions/*/*.jsonl 2>/dev/null | head -n 40 | while IFS= read -r f; do
+      grep -q "\"pid\":$pid[,}]" "$f" 2>/dev/null && { echo "$f"; break; }
+    done
+    """#
+
+    /// A `da chat` process in a process list of `pid ppid args`: `da` or `desertant`, by any path,
+    /// running `chat`. Other commands of the CLI, such as `da serve`, are terminals.
+    static let isChat = #"{ n = $3; sub(/.*\//, "", n) } (n == "da" || n == "desertant") && $4 == "chat""#
+
+    static let path = #"export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH""#
+
+    func locateScript(session: TmuxSession) -> String {
+        """
+        \(Self.path)
+        procs() { ps -axo "$1" 2>/dev/null || ps -o "$1" 2>/dev/null; }
+        panes=$(tmux \(session.tmuxFlags)list-panes -s -t \(shellQuoted("=" + session.name)) -F '#{pane_pid}' 2>/dev/null | tr '\\n' ' ')
+        PS=$(procs pid=,ppid=,args=)
+        pid=""
+        for p in $(printf '%s\\n' "$PS" | awk '\(Self.isChat) { print $1 }'); do
+          q=$p
+          while [ -n "$q" ] && [ "$q" -gt 1 ]; do
+            case " $panes " in *" $q "*) pid=$p; break 2 ;; esac
+            q=$(printf '%s\\n' "$PS" | awk -v p="$q" '$1 == p { print $2; exit }')
+          done
+        done
+        [ -n "$pid" ] || exit 0
+        f=$(\(Self.fileOfPid))
+        [ -n "$f" ] || exit 0
+        id=$(basename "$f" .jsonl); echo "${id##*_}"
+        echo
+        echo "$f"
+        """
+    }
+
+    func makeParser() -> any TranscriptParser { DesertAntTranscriptParser() }
+
+    func modelCommand(_ model: String) -> String? { "/model \(model)" }
+    /// Silver and Standard are the model's two editions, the faster and the 4-bit; `/think` only
+    /// shows or hides the reasoning, so the edition takes the effort's place.
+    func effortCommand(_ level: String) -> String? { "/edition \(level)" }
+    var effortLevels: [String] { ["silver", "standard"] }
+    var effortTitle: String { "Edition" }
+
+    /// How full the context is after the last turn, from its `turn_end` usage, with the model and
+    /// edition last set. A chat has no plan limits, so the usage ring shows the context. Rejects
+    /// ids that aren't plain letters, digits, `-` and `_`.
+    func usage(conversation: String, on host: Host) async -> SessionUsage? {
+        guard conversation.range(of: "^[A-Za-z0-9_-]+$", options: .regularExpression) != nil else { return nil }
+        let cmd = """
+        f=$(ls "$HOME"/.cache/desert-ant/sessions/*/*_\(conversation).jsonl 2>/dev/null | head -n 1)
+        [ -n "$f" ] || exit 0
+        grep -E '"type":"(session|model_change)"' "$f" | tail -n 1; echo @@
+        tail -c 400000 "$f" | grep '"type":"turn_end"' | tail -n 1
+        """
+        let read = RemoteCommand(.script(cmd), timeout: 8, retry: .idempotent, parse: Self.usage(fromChat:))
+        return try? await ConnectionPool.shared.run(read, on: host)
+    }
+
+    /// The last `session` or `model_change` record and the last `turn_end`, split by an `@@` line.
+    static func usage(fromChat out: String) -> SessionUsage? {
+        let parts = out.components(separatedBy: "@@")
+        func json(_ i: Int) -> [String: Any]? {
+            guard parts.indices.contains(i) else { return nil }
+            let text = parts[i].trimmingCharacters(in: .whitespacesAndNewlines)
+            return try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any]
+        }
+        guard let model = json(0) else { return nil }
+        let usage = json(1)?["usage"] as? [String: Any]
+        let used = (usage?["contextUsed"] as? NSNumber)?.doubleValue
+        let window = ((usage?["contextWindow"] ?? model["contextWindow"]) as? NSNumber)?.doubleValue
+        let context = used.flatMap { u in window.flatMap { $0 > 0 ? min(Int((u / $0 * 100).rounded()), 100) : nil } }
+        return SessionUsage(model: model["displayName"] as? String ?? model["model"] as? String,
+                            effort: (model["edition"] as? String)?.capitalized,
+                            contextPercent: context, limits: [], onAPIKey: false)
+    }
+
+    /// The chat's slash commands, from `da chat --list-commands --json`.
+    func commands(project: String, on host: Host) async -> [SlashCommand] {
+        let cmd = "\(Self.path)\nda chat --list-commands --json 2>/dev/null"
+        let read = RemoteCommand(.script(cmd), timeout: 10, retry: .idempotent, parse: Self.commands(in:))
+        return (try? await ConnectionPool.shared.run(read, on: host)) ?? []
+    }
+
+    static func commands(in json: String) -> [SlashCommand] {
+        guard let d = try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any],
+              let list = d["commands"] as? [[String: Any]] else { return [] }
+        return list.compactMap { c in
+            guard let name = c["name"] as? String else { return nil }
+            let bare = name.hasPrefix("/") ? String(name.dropFirst()) : name
+            return bare.isEmpty ? nil : SlashCommand(name: bare, detail: c["description"] as? String ?? "")
+        }
+    }
+}
+
+/// Reads `da chat`'s records into the conversation. Thinking and replies arrive in pieces as
+/// they're written (`thinking_delta`, `assistant_delta`), then whole, all under one `itemId`,
+/// so the item grows in place. An edit's call comes a moment before its diff, which arrives with
+/// the approval or the result, so the call is held until then and shown with the diff.
+final class DesertAntTranscriptParser: TranscriptParser {
+    private var held: [(call: ToolCall, id: String)] = []
+    /// The text so far of each thought or reply still being written, by item.
+    private var streaming: [String: String] = [:]
+
+    func ingest(_ line: Data, into c: TranscriptBuilder) {
+        guard let d = try? JSONSerialization.jsonObject(with: line) as? [String: Any],
+              let type = d["type"] as? String else { return }
+        c.lineDate((d["timestamp"] as? String).flatMap(HostScan.isoDate))
+        let id = d["id"] as? String ?? UUID().uuidString
+        func text(_ key: String = "text") -> String {
+            (d[key] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        switch type {
+        // The chat's name is the session's, which Swarm gave it, so it isn't shown as a title.
+        case "session", "session_info":
+            if let cwd = d["cwd"] as? String { c.workingDirectory(cwd) }
+            if type == "session" { settings(d, into: c) }
+        case "model_change":
+            settings(d, into: c)
+        case "user":
+            for a in d["attachments"] as? [[String: Any]] ?? [] where a["kind"] as? String == "image" {
+                if let path = a["path"] as? String { c.imageSource(path) }
+            }
+            let t = text()
+            if !t.isEmpty { c.user(t, images: [], id: id) }
+        case "thinking_delta", "assistant_delta":
+            guard let item = d["itemId"] as? String else { return }
+            let so = streaming[item, default: ""] + (d["text"] as? String ?? "")
+            streaming[item] = so
+            let t = so.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !t.isEmpty else { return }
+            if type == "thinking_delta" { c.thinking(t, id: item) } else { c.assistant(t, id: item) }
+        case "thinking", "assistant":
+            let item = d["itemId"] as? String ?? id
+            streaming[item] = nil
+            let t = text()
+            guard !t.isEmpty else { return }
+            if type == "thinking" { c.thinking(t, id: item) } else { c.assistant(t, id: item) }
+        case "tool_call":
+            let call = Self.call(d)
+            if call.category == .edit {
+                held.append((call, id))
+            } else {
+                c.tool(call, id: id)
+            }
+        case "approval_request":
+            if let callID = d["callId"] as? String { release(callID, diff: d["diff"] as? String, into: c) }
+        case "tool_result":
+            guard let callID = d["callId"] as? String else { return }
+            release(callID, diff: (d["edit"] as? [String: Any])?["diff"] as? String, into: c)
+            let declined = d["declined"] as? Bool ?? false
+            let t = text()
+            c.toolResult(of: callID, text: declined && t.isEmpty ? "Declined" : t,
+                         isError: declined || d["isError"] as? Bool == true)
+        case "turn_end":
+            for h in held { c.tool(h.call, id: h.id) }
+            held.removeAll()
+            streaming.removeAll()
+            switch d["stopReason"] as? String {
+            case "stopped": c.event("Interrupted", id: id)
+            case "error": c.event(text("error").isEmpty ? "Error" : "Error: \(text("error"))", id: id)
+            case "length": c.event("The reply reached its token limit", id: id)
+            default: break
+            }
+        case "context_compaction":
+            c.event("Compacted the conversation to fit the context", id: id)
+        case "history_rewind":
+            c.event(d["reason"] as? String == "retry" ? "Retried the last reply" : "Undid the last turn", id: id)
+        default:
+            break
+        }
+    }
+
+    private func settings(_ d: [String: Any], into c: TranscriptBuilder) {
+        c.settings(model: d["displayName"] as? String ?? d["model"] as? String,
+                   effort: (d["edition"] as? String)?.capitalized, permissions: nil)
+    }
+
+    /// Shows a held edit, with its diff when there is one.
+    private func release(_ callID: String, diff: String?, into c: TranscriptBuilder) {
+        guard let i = held.firstIndex(where: { $0.call.id == callID }) else { return }
+        var (call, id) = held.remove(at: i)
+        if let diff, case let changes = Self.changes(inDiff: diff), !changes.isEmpty { call.edits = changes }
+        c.tool(call, id: id)
+    }
+
+    /// The CLI's diff as replacements: each run of lines between `...` gaps, its context and
+    /// removed lines (` `, `-`) as the old text and its context and added lines (` `, `+`) as the new.
+    static func changes(inDiff diff: String) -> [ToolCall.Change] {
+        var changes: [ToolCall.Change] = []
+        var old: [String] = [], new: [String] = [], changed = false
+        func close() {
+            if changed { changes.append(.init(old: old.joined(separator: "\n"), new: new.joined(separator: "\n"))) }
+            old = []; new = []; changed = false
+        }
+        for line in diff.components(separatedBy: "\n") {
+            if line.trimmingCharacters(in: .whitespaces) == "..." { close(); continue }
+            let body = String(line.dropFirst())
+            switch line.first {
+            case "+": new.append(body); changed = true
+            case "-": old.append(body); changed = true
+            case " ": old.append(body); new.append(body)
+            case nil: old.append(""); new.append("")
+            default: old.append(line); new.append(line)
+            }
+        }
+        close()
+        return changes
+    }
+
+    static func call(_ d: [String: Any]) -> ToolCall {
+        let name = d["tool"] as? String ?? "tool"
+        let args = d["arguments"] as? [String: Any] ?? [:]
+        let id = d["callId"] as? String ?? UUID().uuidString
+        let path = args["path"] as? String
+        let file = path.map { ($0 as NSString).lastPathComponent } ?? ""
+        func string(_ key: String) -> String { args[key] as? String ?? "" }
+        func cut(_ s: String) -> String { String(s.prefix(12_000)) }
+        switch name {
+        case "workspace_read_file":
+            return ToolCall(id: id, name: name, category: .read, summary: "Read \(file)", detail: path ?? "")
+        case "workspace_list_files":
+            let folder = path.map { ($0 as NSString).lastPathComponent }.flatMap { $0.isEmpty ? nil : $0 } ?? "."
+            return ToolCall(id: id, name: name, category: .read, summary: "List \(folder)", detail: path ?? "")
+        case "workspace_search_files":
+            return ToolCall(id: id, name: name, category: .search, summary: "Search for \(string("query"))", detail: path ?? "")
+        case "workspace_edit_file":
+            let edits = (args["edits"] as? [[String: Any]] ?? [args]).compactMap { e -> ToolCall.Change? in
+                (e["new_text"] as? String).map { .init(old: "", new: cut($0)) }
+            }
+            return ToolCall(id: id, name: name, category: .edit, summary: "Edit \(file)", detail: path ?? "", edits: edits)
+        case "workspace_write_file":
+            let verb = args["append"] as? Bool == true ? "Append to" : "Write"
+            return ToolCall(id: id, name: name, category: .edit, summary: "\(verb) \(file)", detail: path ?? "",
+                            edits: [.init(old: "", new: cut(string("content")))])
+        case "web_fetch":
+            return ToolCall(id: id, name: name, category: .web, summary: "Fetch \(string("url"))", detail: string("url"))
+        default:
+            // A specialist, such as `desertant_redact`, by its model's name.
+            let model = name.hasPrefix("desertant_") ? String(name.dropFirst("desertant_".count)).capitalized : name
+            let detail = (try? JSONSerialization.data(withJSONObject: args, options: [.sortedKeys]))
+                .flatMap { String(data: $0, encoding: .utf8) } ?? ""
+            return ToolCall(id: id, name: name, category: .other, summary: model, detail: args.isEmpty ? "" : String(detail.prefix(4000)))
+        }
+    }
+}

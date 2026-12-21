@@ -41,22 +41,15 @@ struct TmuxSession: Codable, Hashable, Identifiable, Sendable {
     var hostLabel: String { socket.map { "\(host)·\($0)" } ?? host }
 
     /// The agent in this session, by its process or, while it runs a tool, by its registry's record.
-    var agent: (any AgentPlugin)? {
-        let byProcess = Agents.plugin(forProcess: command)
-        let byRun = run.flatMap { Agents.plugin($0.kind) }
-        // A run of an agent inside another, such as Desert Ant inside Pi, is the inner agent's.
-        if let byRun, byProcess == nil || byRun.runsInside?.agent == byProcess?.kind { return byRun }
-        return byProcess
-    }
+    var agent: (any AgentPlugin)? { Agents.plugin(forProcess: command) ?? run.flatMap { Agents.plugin($0.kind) } }
 
     var isAgent: Bool { agent != nil }
 
-    /// An agent whose conversation the app can show, not only its terminal. One that runs inside
-    /// another has it only in that run: the Desert Ant CLI typed in a shell, such as `da serve`,
-    /// is a terminal, and Pi on a Desert Ant model is the conversation.
+    /// An agent whose conversation the app can show, not only its terminal. The Desert Ant CLI has
+    /// one only in its chat: `da serve` typed in a shell is a terminal.
     var hasConversation: Bool {
         guard let agent, agent.transcripts != nil else { return false }
-        return agent.runsInside == nil || run?.kind == agent.kind
+        return !agent.conversationNeedsRun || run?.kind == agent.kind
     }
 
     mutating func readScreen() {

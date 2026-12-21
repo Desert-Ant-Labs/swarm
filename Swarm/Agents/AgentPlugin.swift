@@ -30,9 +30,9 @@ protocol AgentPlugin: Sendable {
     var setup: AgentSetup? { get }
     /// Leads New Session's agent list, ahead of the alphabetical rest.
     var listedFirst: Bool { get }
-    /// The agent and model provider it runs inside: a run of that agent on that provider is
-    /// this agent's, as the agent's scan reports the provider.
-    var runsInside: (agent: AgentKind, provider: String)? { get }
+    /// Whether it has a conversation only while its scan reports a run, for a CLI whose other
+    /// commands are terminals.
+    var conversationNeedsRun: Bool { get }
     /// The command that starts it on `model`, with its conversation named after the session.
     func command(named name: String, model: String) -> String
     /// The shell command that opens conversation `id` again, for a session brought back after
@@ -49,7 +49,7 @@ protocol AgentPlugin: Sendable {
     func matches(process: String) -> Bool
     /// Run on every host in each scan; prints one line per live agent run:
     /// `@A~|~<kind>~|~<pid>~|~<parent pid>~|~<status>~|~<conversation id>~|~<tmux pane, e.g. cli:@4.%4>~|~<name>~|~<title as a JSON string, base64>~|~<ISO date of the last message>`,
-    /// then optionally `~|~<last reply, base64>~|~<model provider>`.
+    /// then optionally `~|~<last reply, base64>~|~~|~<conversation the run started with>~|~<its title, base64>`.
     /// Nil for an agent with no registry; then only its process identifies it.
     var scanScript: String? { get }
 
@@ -118,7 +118,7 @@ extension AgentPlugin {
     var setup: AgentSetup? { nil }
     var listedFirst: Bool { false }
     var rowLabel: String { command }
-    var runsInside: (agent: AgentKind, provider: String)? { nil }
+    var conversationNeedsRun: Bool { false }
     func command(named name: String, model: String) -> String { command(named: name) }
     func resumeCommand(conversation id: String) -> String? { nil }
     var readsInputBox: Bool { false }
