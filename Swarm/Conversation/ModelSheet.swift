@@ -1,0 +1,235 @@
+import SwiftUI
+
+/// The models a session's machine fits, for an agent that downloads its own (Desert Ant): those
+/// on the machine to switch to, the rest to download, each with its size and how far its download
+/// is, and the edition. A download runs on the machine, so it goes on with the sheet closed and
+/// shows on every device.
+struct ModelSheet: View {
+    let conversation: Conversation
+    @Environment(\.dismiss) private var dismiss
+    @State private var downloads: [String: ModelDownload] = [:]
+    /// Downloads asked for that the machine hasn't reported yet.
+    @State private var starting: Set<String> = []
+    @State private var failedToStart: Set<String> = []
+
+    private var host: String { conversation.host.name }
+    private var models: [AgentModel] { conversation.catalogModels ?? [] }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                if conversation.catalogModels == nil {
+                    Section {
+                        HStack(spacing: Space.m) {
+                            ProgressView().controlSize(.small)
+                            Text("Asking \(host) for its models…").foregroundStyle(.secondary)
+                        }
+                    }
+                } else if models.isEmpty {
+                    Section { Text("No model fits \(host).").foregroundStyle(.secondary) }
+                } else {
+                    let here = models.filter(\.onMachine)
+                    let more = models.filter { !$0.onMachine }
+                    if !here.isEmpty {
+                        Section("On \(host)") { ForEach(here) { installed($0) } }
+                    }
+                    if !more.isEmpty {
+                        Section {
+                            ForEach(more) { downloadable($0) }
+                        } header: {
+                            Text("Download")
+                        } footer: {
+                            Text("Models download to \(host) and stay there. A download goes on when you close this.")
+                        }
+                    }
+                }
+                if !conversation.effortLevels.isEmpty { editionSection }
+            }
+            .formStyle(.grouped)
+            .navigationTitle("Model")
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+            }
+        }
+        .task { await follow() }
+        #if os(macOS)
+        .frame(minWidth: 460, idealWidth: 480, minHeight: 520, idealHeight: 620)
+        #else
+        .presentationDetents([.medium, .large])
+        #endif
+    }
+
+    // MARK: - Rows
+
+    /// A model on the machine: the row switches to it.
+    private func installed(_ m: AgentModel) -> some View {
+        let current = conversation.isCurrent((m.id, m.name))
+        return Button {
+            guard !current else { return }
+            Task { await conversation.setModel(m.id) }
+            dismiss()
+        } label: {
+            HStack(spacing: Space.m) {
+                title(m.name, detail: m.detail.map { Text($0) })
+                Spacer(minLength: Space.m)
+                if current {
+                    Image(systemName: "checkmark")
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(.tint)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(current ? .isSelected : [])
+    }
+
+    /// A model to download: its button, then its progress, then the switch once it's here.
+    private func downloadable(_ m: AgentModel) -> some View {
+        let download = downloads[m.id]
+        let waiting = starting.contains(m.id)
+        return HStack(spacing: Space.m) {
+            title(m.name, detail: detail(m, download, waiting: waiting))
+            Spacer(minLength: Space.m)
+            if waiting || download?.isRunning == true {
+                Button { cancel(m.id) } label: { DownloadRing(fraction: download?.fraction) }
+                    .buttonStyle(.plain)
+                    .help("Stop downloading \(m.name)")
+                    .accessibilityLabel("Stop downloading \(m.name)")
+                    .accessibilityValue(download?.fraction.map { "\(Int($0 * 100)) percent" } ?? "Starting")
+            } else if download?.state == .done {
+                ProgressView().controlSize(.small)
+            } else {
+                Button { start(m) } label: {
+                    Label(download?.state == .failed || failedToStart.contains(m.id) ? "Retry" : "Download",
+                          systemImage: "arrow.down.circle")
+                }
+                .buttonStyle(.bordered)
+                .buttonBorderShape(.capsule)
+                .controlSize(.small)
+            }
+        }
+    }
+
+    private func title(_ name: String, detail: Text?) -> some View {
+        VStack(alignment: .leading, spacing: Space.xxs) {
+            Text(name)
+            if let detail {
+                detail.font(.caption).monospacedDigit().foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func detail(_ m: AgentModel, _ download: ModelDownload?, waiting: Bool) -> Text? {
+        if failedToStart.contains(m.id) { return Text("The download didn't start.").foregroundStyle(Theme.attention) }
+        guard let download, !waiting || download.isRunning else { return waiting ? Text("Starting…") : m.detail.map { Text($0) } }
+        switch download.state {
+        case .downloading:
+            if let done = download.completed, let total = download.total, total > 0 {
+                return Text("\(Self.bytes(done)) of \(Self.bytes(total))")
+            }
+            return Text(m.detail.map { "Downloading \($0)…" } ?? "Downloading…")
+        case .verifying: return Text("Checking…")
+        case .done: return Text("Downloaded")
+        case .failed: return Text(download.error ?? "The download stopped.").foregroundStyle(Theme.attention)
+        case .cancelled: return m.detail.map { Text($0) }
+        }
+    }
+
+    private static func bytes(_ n: Int64) -> String { ByteCountFormatter.string(fromByteCount: n, countStyle: .file) }
+
+    // MARK: - Edition
+
+    private var editionSection: some View {
+        Section {
+            Picker(conversation.effortTitle, selection: Binding(
+                get: { conversation.effortName?.lowercased() ?? "" },
+                set: { level in Task { await conversation.setEffort(level) } })) {
+                ForEach(conversation.effortLevels, id: \.self) { Text($0.capitalized).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+        } header: {
+            Text(conversation.effortTitle)
+        } footer: {
+            Text("Silver is the faster edition. Standard is the 4-bit one. A download takes the edition picked here.")
+        }
+    }
+
+    // MARK: - Downloads
+
+    private func start(_ m: AgentModel) {
+        guard let catalog = conversation.catalog else { return }
+        failedToStart.remove(m.id)
+        starting.insert(m.id)
+        let standard = conversation.effortName?.lowercased() == "standard"
+        Task {
+            if await !catalog.download(m.id, standard: standard, on: conversation.host) {
+                starting.remove(m.id)
+                failedToStart.insert(m.id)
+            }
+        }
+    }
+
+    private func cancel(_ id: String) {
+        guard let catalog = conversation.catalog else { return }
+        starting.remove(id)
+        downloads[id] = nil
+        Task { await catalog.cancelDownload(id, on: conversation.host) }
+    }
+
+    /// Reads the machine's downloads while the sheet shows: every second while one runs, else
+    /// every few. A download that finished brings the model list again, which now has it here.
+    private func follow() async {
+        guard let catalog = conversation.catalog else { return }
+        await conversation.loadModels()
+        while !Task.isCancelled {
+            if let found = await catalog.downloads(on: conversation.host) {
+                let finished = downloads.contains { $0.value.isRunning && found[$0.key]?.isRunning != true }
+                withAnimation(Motion.quick) {
+                    downloads = found
+                    starting.subtract(found.keys)
+                }
+                if finished { await conversation.loadModels() }
+            }
+            let busy = !starting.isEmpty || downloads.values.contains(where: \.isRunning)
+            try? await Task.sleep(for: .seconds(busy ? 1 : 5))
+        }
+    }
+}
+
+/// A download's progress as a ring around a stop square, spinning while its size isn't known.
+private struct DownloadRing: View {
+    let fraction: Double?
+    @State private var spin = false
+
+    var body: some View {
+        ZStack {
+            Circle().stroke(.quaternary, lineWidth: 2.5)
+            Group {
+                if let fraction {
+                    Circle()
+                        .trim(from: 0, to: max(0.03, fraction))
+                        .stroke(.tint, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                        .rotationEffect(.degrees(-90))
+                        .animation(.linear(duration: 0.9), value: fraction)
+                } else {
+                    Circle()
+                        .trim(from: 0, to: 0.25)
+                        .stroke(.tint, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                        .rotationEffect(.degrees(spin ? 270 : -90))
+                        .animation(.linear(duration: 1).repeatForever(autoreverses: false), value: spin)
+                        .onAppear { spin = true }
+                }
+            }
+            RoundedRectangle(cornerRadius: 1.5)
+                .fill(.tint)
+                .frame(width: 8, height: 8)
+        }
+        .frame(width: 26, height: 26)
+        .contentShape(Circle())
+    }
+}

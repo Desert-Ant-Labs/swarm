@@ -256,3 +256,29 @@ struct DesertAntChatTests {
     }
 }
 
+struct DesertAntDownloadsTests {
+    @Test func daStateCarriesBytesAndADeadProcessFailed() {
+        let found = DesertAntDownloads.parse("""
+            @D 1 {"model":"qwen3.5-4b","edition":"silver","state":"downloading","completedBytes":1150000000,"totalBytes":2300000000,"pid":42}
+            @D 0 {"model":"gemma-4-e2b","edition":"silver","state":"downloading","completedBytes":10,"totalBytes":100,"pid":43}
+            @D 0 {"model":"ministral-3-3b","edition":"silver","state":"done","completedBytes":100,"totalBytes":100,"pid":44}
+            @P qwen3.5-4b downloading
+            @P inkling-2-mini failed Not enough disk space
+            @P qwen3.5-9b done
+            """)
+        #expect(found["qwen3.5-4b"]?.fraction == 0.5)
+        #expect(found["qwen3.5-4b"]?.isRunning == true)
+        #expect(found["gemma-4-e2b"]?.state == .failed)
+        #expect(found["ministral-3-3b"]?.state == .done)
+        #expect(found["inkling-2-mini"] == ModelDownload(model: "inkling-2-mini", state: .failed, error: "Not enough disk space"))
+        #expect(found["qwen3.5-9b"]?.state == .done)
+        #expect(found["qwen3.5-9b"]?.fraction == nil)
+    }
+
+    @Test func onlyPlainModelIdsGoIntoScripts() {
+        #expect(DesertAntDownloads.isPlain("qwen3.5-4b"))
+        #expect(!DesertAntDownloads.isPlain("a'; rm -rf ~"))
+        #expect(!DesertAntDownloads.isPlain("--standard"))
+        #expect(!DesertAntDownloads.isPlain(""))
+    }
+}

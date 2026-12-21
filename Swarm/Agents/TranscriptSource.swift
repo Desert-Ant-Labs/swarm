@@ -26,8 +26,6 @@ protocol TranscriptSource: Sendable {
     func effortCommand(_ level: String) -> String?
     /// Models and effort levels to offer, by the names the commands take.
     var models: [(name: String, title: String)] { get }
-    /// Dynamic host-filtered models when availability depends on the machine; nil falls back to `models`.
-    func availableModels(on host: Host) async -> [(name: String, title: String)]?
     var effortLevels: [String] { get }
     /// What the agent calls its effort levels, as the settings head them.
     var effortTitle: String { get }
@@ -85,7 +83,6 @@ extension TranscriptSource {
     func modelCommand(_ model: String) -> String? { nil }
     func effortCommand(_ level: String) -> String? { nil }
     var models: [(name: String, title: String)] { [] }
-    func availableModels(on host: Host) async -> [(name: String, title: String)]? { nil }
     var effortLevels: [String] { [] }
     var effortTitle: String { "Effort" }
     var effortCycleKey: String? { nil }

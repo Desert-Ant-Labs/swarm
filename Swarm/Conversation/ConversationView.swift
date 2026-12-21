@@ -90,7 +90,12 @@ struct ConversationView: View {
             .sheet(item: Bindable(conversation).sheet) { sheet in
                 Group {
                     switch sheet {
-                    case .settings: AgentSettingsSheet(conversation: conversation)
+                    case .settings:
+                        if conversation.catalog != nil {
+                            ModelSheet(conversation: conversation)
+                        } else {
+                            AgentSettingsSheet(conversation: conversation)
+                        }
                     }
                 }
                 .leadingSheet()

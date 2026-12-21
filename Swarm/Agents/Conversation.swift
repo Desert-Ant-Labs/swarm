@@ -160,10 +160,19 @@ final class Conversation: ScreenShowing {
     /// subagents, or the app's count when that is larger.
     var backgroundWorkCount: Int { max(runningTasks.count + unrecordedActiveAgents.count, backgroundCount) }
     var canSwitchMode: Bool { source.modeKey != nil }
-    var models: [(name: String, title: String)] { source.models }
+    var models: [(name: String, title: String)] { catalogModels?.map { ($0.id, $0.name) } ?? source.models }
     var effortLevels: [String] { source.effortLevels }
     /// What the agent calls its effort: Desert Ant's are editions.
     var effortTitle: String { source.effortTitle }
+    /// For an agent that lists the models a machine fits and downloads them: its sheet's source.
+    var catalog: (any ModelCatalog)? { source as? any ModelCatalog }
+    /// The models the session's machine fits, once asked.
+    private(set) var catalogModels: [AgentModel]?
+
+    /// Asks the machine for the models the agent can switch to, for an agent that lists them.
+    func loadModels() async {
+        if let found = await catalog?.catalog(on: host) { catalogModels = found }
+    }
 
     /// Whether `model` is the one the conversation runs: by its id in the name shown, or by title.
     func isCurrent(_ model: (name: String, title: String)) -> Bool {

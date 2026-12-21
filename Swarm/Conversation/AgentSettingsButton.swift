@@ -15,6 +15,10 @@ struct AgentSettingsButton: View {
     #endif
 
     var body: some View {
+        button.task(id: conversation.session.id) { await conversation.loadModels() }
+    }
+
+    @ViewBuilder private var button: some View {
         #if os(iOS)
         Button { conversation.sheet = .settings } label: { label }
         .buttonStyle(.plain)
@@ -26,10 +30,15 @@ struct AgentSettingsButton: View {
         .buttonStyle(.plain)
         .padding(.horizontal, -Self.reach.h)
         .padding(.vertical, -Self.reach.v)
-        .help("Mode, model and effort")
-        .popover(isPresented: $showing, arrowEdge: .bottom) {
+        .help(conversation.catalog == nil ? "Mode, model and effort" : "Models")
+        .popover(isPresented: Binding(get: { showing && conversation.catalog == nil }, set: { showing = $0 }),
+                 arrowEdge: .bottom) {
             AgentSettingsPanel(conversation: conversation)
                 .presentationCompactAdaptation(.popover)
+        }
+        // An agent that downloads its models lists them in a sheet, with room for each download.
+        .sheet(isPresented: Binding(get: { showing && conversation.catalog != nil }, set: { showing = $0 })) {
+            ModelSheet(conversation: conversation)
         }
         #endif
     }
