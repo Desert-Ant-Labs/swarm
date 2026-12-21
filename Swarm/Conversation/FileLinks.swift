@@ -12,17 +12,51 @@ enum FileLinks {
         "png", "jpg", "jpeg", "gif", "webp", "heic", "pdf", "stl", "scad", "obj", "3mf", "usdz",
     ]
 
-    /// The markdown with its paths linked, leaving fenced code blocks as they are.
+    /// The markdown with its paths linked, leaving fenced code blocks as they are, except one
+    /// that holds only URLs, as agents write a link to keep it whole: those become links, one a
+    /// line. A block still open, as a reply streams in, stays code until it closes.
     static func linkify(_ markdown: String) -> String {
         guard markdown.contains("/") || markdown.contains("`") else { return markdown }
         var out: [String] = []
-        var fenced = false
+        var block: [String]?
         for line in markdown.components(separatedBy: "\n") {
             let trimmed = line.trimmingCharacters(in: .whitespaces)
-            if trimmed.hasPrefix("```") || trimmed.hasPrefix("~~~") { fenced.toggle(); out.append(line); continue }
-            out.append(fenced ? line : linkifyLine(line))
+            let isFence = trimmed.hasPrefix("```") || trimmed.hasPrefix("~~~")
+            if var open = block {
+                open.append(line)
+                if isFence {
+                    out += urlsOnly(open) ?? open
+                    block = nil
+                } else {
+                    block = open
+                }
+            } else if isFence {
+                block = [line]
+            } else {
+                out.append(linkifyLine(line))
+            }
         }
+        if let open = block { out += open }
         return out.joined(separator: "\n")
+    }
+
+    /// A fenced block's URLs as links, a hard break between them, when it holds nothing else.
+    private static func urlsOnly(_ block: [String]) -> [String]? {
+        let urls = block.dropFirst().dropLast().map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        guard !urls.isEmpty, urls.allSatisfy(isURL) else { return nil }
+        return urls.enumerated().map { i, url in markdownLink(url, label: url) + (i < urls.count - 1 ? "  " : "") }
+    }
+
+    /// An http(s) URL and nothing else.
+    private static func isURL(_ s: String) -> Bool {
+        guard s.hasPrefix("http://") || s.hasPrefix("https://"), !s.contains(where: \.isWhitespace),
+              !s.contains("<"), !s.contains(">") else { return false }
+        return URL(string: s)?.host.map { !$0.isEmpty } == true
+    }
+
+    /// A Markdown link to `url`; in angle brackets when parentheses in it would end the link.
+    private static func markdownLink(_ url: String, label: String) -> String {
+        "[\(label)](" + (url.contains("(") || url.contains(")") ? "<\(url)>" : url) + ")"
     }
 
     /// Something a message names that a right-click offers to copy on its own.
@@ -126,12 +160,6 @@ enum FileLinks {
     private static let singleLabelURL = NSRegularExpression.fixed(
         #"(?<![A-Za-z0-9\[`<])(https?://[A-Za-z0-9](?:[A-Za-z0-9\-]*[A-Za-z0-9])?(?::\d{1,5})?(?:/[^\s<>\[\]`"']*)?)(?![A-Za-z0-9.\-_`\]])"#)
 
-    private static func isSingleLabelURL(_ s: String) -> Bool {
-        let range = NSRange(location: 0, length: (s as NSString).length)
-        guard let m = singleLabelURL.firstMatch(in: s, range: range), m.range == range else { return false }
-        return URL(string: s)?.host.map { !$0.contains(".") } == true
-    }
-
     /// Trims trailing sentence punctuation and closing Markdown delimiters (`**`, `*`, `~~`, matching `__`/`_`)
     /// from a bare URL while keeping balanced parentheses inside it.
     private static func splitTrailingPunctuation(_ url: String, preceding: String = "") -> (url: String, trailing: String) {
@@ -170,8 +198,9 @@ enum FileLinks {
             let whole = ns.substring(with: m.range)
             if looksLikeFile(inner) {
                 result += link("`\(displayLabel(inner))`", to: normalizedPath(inner))
-            } else if isSingleLabelURL(inner) {
-                result += "[\(whole)](\(inner))"
+            } else if isURL(inner) {
+                // Agents put links in code to keep them whole; they stay code, and open.
+                result += markdownLink(inner, label: whole)
             } else {
                 result += whole
             }

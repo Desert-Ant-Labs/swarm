@@ -82,6 +82,29 @@ struct MessageTextTests {
         #expect(FileLinks.linkify("*http://dev-mac:4400/a/* and ~~http://dev-mac:4400/b~~ and __http://dev-mac:4400/c/__") == "*[http://dev-mac:4400/a/](http://dev-mac:4400/a/)* and ~~[http://dev-mac:4400/b](http://dev-mac:4400/b)~~ and __[http://dev-mac:4400/c/](http://dev-mac:4400/c/)__")
     }
 
+    /// Agents put links in `ticks` or a code block to keep them whole: those open too.
+    @Test func urlsInCodeOpen() throws {
+        #expect(FileLinks.linkify("Open `https://desertant.com/models` now")
+                == "Open [`https://desertant.com/models`](https://desertant.com/models) now")
+        // As agy wrote it.
+        #expect(FileLinks.linkify("- **URL:** `https://build-box.example.com:8080` (HTTPS, tailnet only)")
+                == "- **URL:** [`https://build-box.example.com:8080`](https://build-box.example.com:8080) (HTTPS, tailnet only)")
+        #expect(FileLinks.linkify("```\nhttps://desertant.com/a\nhttps://dev-mac:8080/b\n```")
+                == "[https://desertant.com/a](https://desertant.com/a)  \n[https://dev-mac:8080/b](https://dev-mac:8080/b)")
+        #expect(FileLinks.linkify("```text\n  https://desertant.com/a  \n```") == "[https://desertant.com/a](https://desertant.com/a)")
+        // Parentheses would end a plain link, so the address goes in angle brackets.
+        #expect(FileLinks.linkify("`https://en.wikipedia.org/wiki/Ant_(disambiguation)`")
+                == "[`https://en.wikipedia.org/wiki/Ant_(disambiguation)`](<https://en.wikipedia.org/wiki/Ant_(disambiguation)>)")
+        // Code that only holds a URL among other text, a block still streaming, and an empty block stay code.
+        let mixed = "```sh\ncurl https://desertant.com/install.sh | sh\n```"
+        #expect(FileLinks.linkify(mixed) == mixed)
+        #expect(FileLinks.linkify("```\nhttps://desertant.com/a") == "```\nhttps://desertant.com/a")
+        #expect(FileLinks.linkify("```\n```") == "```\n```")
+        #expect(FileLinks.linkify("Run `curl https://desertant.com`") == "Run `curl https://desertant.com`")
+        let link = try #require(InlineMarkdown.attributed(FileLinks.linkify("`https://en.wikipedia.org/wiki/Ant_(x)`")))
+        #expect(link.runs.compactMap(\.link).first?.absoluteString == "https://en.wikipedia.org/wiki/Ant_(x)")
+    }
+
     @Test func userBubbleParagraphsSpaceStackedSentencesButKeepListsTight() {
         let stacked = "How large is our sdk in an app now?\nWhich other model should we port?\nStatus?"
         #expect(MessageBody.paragraphs(of: stacked) == [
