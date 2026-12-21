@@ -122,7 +122,9 @@ extension Palette {
         sidebarSelected: Pair(light: 0xFFFEFB, dark: 0x212429),
         sidebarGroup: Pair(light: 0xF8F7F2, dark: 0x16181C),
         sidebarGroupEdge: 0.1,
-        textSelection: Pair(light: 0x9CC3EE, dark: 0x3D6A9E),
+        // A tint, not the highlight: the system draws selected text on a translucent wash of it,
+        // so a pale blue washed out again nearly vanishes.
+        textSelection: Pair(light: 0x2F6FD6, dark: 0x5B9CF2),
         attention: Pair(light: SharedColors.attentionLight, dark: SharedColors.attentionDark),
         warning: Pair(light: 0xB86E00, dark: 0xF2A33A),
         destructive: Pair(light: 0xD93025, dark: 0xFF6B60),
