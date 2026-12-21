@@ -111,6 +111,9 @@ final class SessionStore {
     @ObservationIgnored var onNewUnderOldName: @MainActor (String) -> Void = { _ in }
     /// Called when a session's id changes because it was renamed on the host.
     @ObservationIgnored var onRename: @MainActor (String, String) -> Void = { _, _ in }
+    /// Called for a session its host's scan no longer lists, other than by a rename: it was
+    /// closed on its machine, from another device, or by its program exiting.
+    @ObservationIgnored var onGone: @MainActor (String) -> Void = { _ in }
     /// Called with each command an agent sends, once.
     @ObservationIgnored var onCommand: @MainActor (HostCommands.Command) -> Void = { _ in }
 
@@ -282,6 +285,7 @@ final class SessionStore {
         let merged = sessions.filter { $0.host != name } + found
         arrange(merged)
         for (old, new) in renames { onRename(old, new) }
+        for id in Self.gone(from: previous, to: found, renamed: renames) { onGone(id) }
     }
 
     /// Starts a restarted machine's sessions again, then scans it, so they show up at once.
@@ -314,6 +318,12 @@ final class SessionStore {
 
     /// Pairs sessions that disappeared from a host with ones that appeared on the same host and
     /// tmux server with the same creation time, when the match is unambiguous: those were renamed.
+    /// The sessions a scan no longer lists that weren't renamed.
+    static func gone(from previous: [TmuxSession], to found: [TmuxSession], renamed: [(old: String, new: String)]) -> [String] {
+        let kept = Set(found.map(\.id)).union(renamed.map(\.old))
+        return previous.map(\.id).filter { !kept.contains($0) }
+    }
+
     static func detectedRenames(from previous: [TmuxSession], to found: [TmuxSession]) -> [(old: String, new: String)] {
         let previousIDs = Set(previous.map(\.id))
         let foundIDs = Set(found.map(\.id))

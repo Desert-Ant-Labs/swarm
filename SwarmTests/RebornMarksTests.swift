@@ -101,6 +101,17 @@ struct RebornMarksTests {
                                              to: [make("c", created: 1000), make("d", created: 1000)]).isEmpty)
     }
 
+    /// A session the scan no longer lists is gone, unless it was renamed: its view closes.
+    @Test func goneIsWhatTheScanDropsButNotARename() {
+        func make(_ name: String, created: Double) -> TmuxSession {
+            HostScan.parse(["", name, "1", "0", "0", String(created), "zsh", "/", "0", ""].joined(separator: "~|~"), host: "mb")[0]
+        }
+        let (closed, old, renamed, steady) = (make("a", created: 1), make("b", created: 2), make("c", created: 2), make("d", created: 3))
+        let renames = SessionStore.detectedRenames(from: [closed, old, steady], to: [renamed, steady])
+        #expect(SessionStore.gone(from: [closed, old, steady], to: [renamed, steady], renamed: renames) == [closed.id])
+        #expect(SessionStore.gone(from: [steady], to: [steady], renamed: []).isEmpty)
+    }
+
     @Test func newSessionTerminalReconnectsWithAttachOnly() {
         let host = Host(name: "mini", address: "mini", user: "me")
         let registry = TerminalRegistry()

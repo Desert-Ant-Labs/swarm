@@ -316,6 +316,7 @@ final class AppModel {
         sessions.onRename = { [weak self] old, new in
             self?.migrateSession(from: old, to: new)
         }
+        sessions.onGone = { [weak self] id in self?.sessionGone(id) }
         #if os(iOS)
         sessions.onPublish = { [weak self] store in
             Alerts.shared.update(store.sessions)
@@ -462,6 +463,15 @@ final class AppModel {
             await task.value
             if closing[id] == task { closing[id] = nil }
         }
+    }
+
+    /// A session closed elsewhere, on its machine or another device: it goes as if closed here,
+    /// instead of leaving its window on a terminal that says Detached.
+    func sessionGone(_ id: String) {
+        guard terminals.existing(id) != nil || windows.contains(where: { $0.selectedID == id }) else { return }
+        terminals.close(id)
+        discardState(for: id)
+        for window in windows where window.selectedID == id { window.selectedID = nil }
     }
 
     /// Sessions being closed on their machines, by id.
