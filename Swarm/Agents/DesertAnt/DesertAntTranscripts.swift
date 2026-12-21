@@ -251,6 +251,56 @@ final class DesertAntTranscriptParser: TranscriptParser {
         return changes
     }
 
+    /// A `workspace_git` call in words, "Git diff README.md", and as the git line it runs.
+    static func git(_ args: [String: Any]) -> (summary: String, line: String) {
+        func string(_ key: String) -> String? { (args[key] as? String).flatMap { $0.isEmpty ? nil : $0 } }
+        let action = string("action") ?? "status"
+        let paths = (args["paths"] as? [String] ?? []) + (string("path").map { [$0] } ?? [])
+        let names = paths.map { ($0 as NSString).lastPathComponent }
+        let all = args["all"] as? Bool == true
+        let ref = string("ref")
+        func target(_ fallback: String? = nil) -> String {
+            let named = names.isEmpty ? (ref ?? fallback) : names.joined(separator: ", ")
+            return named.map { " " + $0 } ?? ""
+        }
+        let quoted = paths.map(shellQuoted).joined(separator: " ")
+        let summary: String
+        var line = ["git"]
+        switch action {
+        case "diff":
+            let staged = args["staged"] as? Bool == true
+            summary = "Git diff" + target() + (staged ? " (staged)" : "")
+            line += ["diff"] + (staged ? ["--cached"] : []) + [ref, quoted].compactMap { $0 }
+        case "log":
+            let find = string("grep") ?? string("search")
+            summary = "Git log" + target() + (find.map { " for \"\($0)\"" } ?? "")
+            line += ["log"] + (string("grep").map { ["--grep", shellQuoted($0)] } ?? [])
+                + (string("search").map { ["-S", shellQuoted($0)] } ?? []) + [ref, quoted].compactMap { $0 }
+        case "show": summary = "Git show" + target("HEAD"); line += ["show", ref ?? "HEAD"]
+        case "blame": summary = "Git blame" + target(); line += ["blame", quoted]
+        case "branch": summary = "Git branches"; line += ["branch"] + (all ? ["--all"] : [])
+        case "stash_list": summary = "Git stash list"; line += ["stash", "list"]
+        case "stage", "unstage":
+            summary = "Git \(action)" + (all ? " all changes" : target())
+            line += action == "stage" ? ["add"] + [all ? "--all" : quoted] : ["restore", "--staged"] + [all ? "." : quoted]
+        case "commit":
+            let message = string("message")?.split(separator: "\n").first.map(String.init)
+            summary = "Git commit" + (message.map { ": \($0)" } ?? "")
+            line += ["commit"] + (message.map { ["-m", shellQuoted($0)] } ?? []) + (quoted.isEmpty ? [] : ["--", quoted])
+        case "checkout":
+            let branch = string("branch") ?? ref ?? ""
+            let create = args["create"] as? Bool == true
+            summary = create ? "Git new branch \(branch)" : "Git checkout \(branch)"
+            line += ["switch"] + (create ? ["-c"] : []) + [shellQuoted(branch)]
+        case "discard": summary = "Git discard" + target(); line += ["restore", quoted]
+        case "stash":
+            let pop = string("stash_action") == "pop"
+            summary = pop ? "Git stash pop" : "Git stash"; line += ["stash"] + (pop ? ["pop"] : [])
+        default: summary = "Git \(action.replacingOccurrences(of: "_", with: " "))"; line += [action]
+        }
+        return (summary, line.filter { !$0.isEmpty }.joined(separator: " "))
+    }
+
     static func call(_ d: [String: Any]) -> ToolCall {
         let name = d["tool"] as? String ?? "tool"
         let args = d["arguments"] as? [String: Any] ?? [:]
@@ -266,7 +316,11 @@ final class DesertAntTranscriptParser: TranscriptParser {
             let folder = path.map { ($0 as NSString).lastPathComponent }.flatMap { $0.isEmpty ? nil : $0 } ?? "."
             return ToolCall(id: id, name: name, category: .read, summary: "List \(folder)", detail: path ?? "")
         case "workspace_search_files":
-            return ToolCall(id: id, name: name, category: .search, summary: "Search for \(string("query"))", detail: path ?? "")
+            let what = args["symbols"] as? Bool == true ? "Find symbols for" : "Search for"
+            return ToolCall(id: id, name: name, category: .search, summary: "\(what) \(string("query"))", detail: path ?? "")
+        case "workspace_git":
+            let git = git(args)
+            return ToolCall(id: id, name: name, category: .command, summary: git.summary, detail: git.line)
         case "workspace_edit_file":
             let edits = (args["edits"] as? [[String: Any]] ?? [args]).compactMap { e -> ToolCall.Change? in
                 (e["new_text"] as? String).map { .init(old: "", new: cut($0)) }

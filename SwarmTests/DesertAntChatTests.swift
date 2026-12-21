@@ -134,6 +134,28 @@ struct DesertAntChatTests {
         #expect(DesertAntPlugin.status(ofWorking: "── ⠸ Working · 1m 12s · 1.4k tokens ──") == "⠸ Working · 1m 12s · 1.4k tokens")
     }
 
+    @Test func gitAndSymbolStepsReadAsWords() {
+        func step(_ tool: String, _ args: [String: Any]) -> ToolCall {
+            DesertAntTranscriptParser.call(["tool": tool, "callId": "c", "arguments": args])
+        }
+        #expect(step("workspace_git", ["action": "status"]).summary == "Git status")
+        let diff = step("workspace_git", ["action": "diff", "path": "docs/README.md", "staged": true])
+        #expect(diff.summary == "Git diff README.md (staged)")
+        #expect(diff.detail == "git diff --cached 'docs/README.md'")
+        #expect(diff.category == .command)
+        #expect(step("workspace_git", ["action": "commit", "message": "Tighten the intro\n\nMore."]).summary == "Git commit: Tighten the intro")
+        #expect(step("workspace_git", ["action": "log", "search": "parseDiff"]).summary == "Git log for \"parseDiff\"")
+        #expect(step("workspace_git", ["action": "stage", "all": true]).summary == "Git stage all changes")
+        #expect(step("workspace_git", ["action": "checkout", "branch": "fix/intro", "create": true]).summary == "Git new branch fix/intro")
+        #expect(step("workspace_git", ["action": "stash", "stash_action": "pop"]).summary == "Git stash pop")
+        var status = step("workspace_git", ["action": "status"])
+        status.result = "On branch main"
+        #expect(StepsRow.done(status) == "Git status")
+        let symbols = step("workspace_search_files", ["query": "TurnActivity", "symbols": true])
+        #expect(symbols.summary == "Find symbols for TurnActivity")
+        #expect(StepWords.done(symbols.summary) == "Found symbols for TurnActivity")
+    }
+
     @Test func slashCommandsFromTheCLI() {
         let json = #"{"commands":[{"name":"/model","arguments":"[model]","description":"Switch language model"},{"name":"/new","description":"Start a fresh chat"}]}"#
         #expect(DesertAntTranscripts.commands(in: json) == [SlashCommand(name: "model", detail: "Switch language model"),
