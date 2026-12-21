@@ -84,7 +84,7 @@ final class Conversation: ScreenShowing {
     var sheet: ConversationSheet?
 
     init?(host: Host, session: TmuxSession) {
-        guard let agent = session.agent, let source = agent.transcripts else { return nil }
+        guard session.hasConversation, let agent = session.agent, let source = agent.transcripts else { return nil }
         self.host = host
         self.session = session
         self.agent = agent

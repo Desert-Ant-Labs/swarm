@@ -31,16 +31,16 @@ final class SessionStore {
         var agent: AgentKind?
         var name: String
         var branch: String?
+        /// Whether the agent's conversation can be shown, as `TmuxSession.hasConversation`.
+        var hasConversation: Bool
 
         init(_ s: TmuxSession) {
             created = s.created
             agent = s.agent?.kind
             name = s.name
             branch = s.branch
+            hasConversation = s.hasConversation
         }
-
-        /// Whether the agent's conversation can be shown, as `TmuxSession.hasConversation`.
-        var hasConversation: Bool { agent.flatMap(Agents.plugin)?.transcripts != nil }
     }
 
     func session(id: String) -> TmuxSession? { byID[id] }

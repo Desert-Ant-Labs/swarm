@@ -68,6 +68,22 @@ struct HostScanTests {
         #expect(web?.hasConversation == true)
     }
 
+    /// The Desert Ant CLI typed in a shell, such as `da serve`, is a terminal; Pi on a Desert Ant
+    /// model, as New Session starts it, has the conversation.
+    @Test func theDesertAntCLIAloneIsATerminal() {
+        let cli = HostScan.parse(Self.sessionLine(name: "models", command: "desertant"), host: "mb").first
+        #expect(cli?.agent?.name == "Desert Ant")
+        #expect(cli?.hasConversation == false)
+        #expect(cli.map(SessionStore.Identity.init)?.hasConversation == false)
+        let pi = HostScan.parse([Self.sessionLine(name: "notes", command: "zsh"),
+                                 Self.paneLine(pane: "%7", session: "notes", pid: 700),
+                                 "@A~|~pi~|~701~|~700~|~~|~01a2~|~notes:@7.%7~|~~|~~|~~|~~|~desert-ant"].joined(separator: "\n"),
+                                host: "mb").first
+        #expect(pi?.agent?.name == "Desert Ant")
+        #expect(pi?.hasConversation == true)
+        #expect(pi.map(SessionStore.Identity.init)?.hasConversation == true)
+    }
+
     /// agy after Agent View opened another conversation in its terminal: the scan names the one
     /// the process started with, from its log, and that one's title.
     @Test func agyKnowsTheConversationItStartedWith() {

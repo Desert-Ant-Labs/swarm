@@ -51,8 +51,13 @@ struct TmuxSession: Codable, Hashable, Identifiable, Sendable {
 
     var isAgent: Bool { agent != nil }
 
-    /// An agent whose conversation the app can show, not only its terminal.
-    var hasConversation: Bool { agent?.transcripts != nil }
+    /// An agent whose conversation the app can show, not only its terminal. One that runs inside
+    /// another has it only in that run: the Desert Ant CLI typed in a shell, such as `da serve`,
+    /// is a terminal, and Pi on a Desert Ant model is the conversation.
+    var hasConversation: Bool {
+        guard let agent, agent.transcripts != nil else { return false }
+        return agent.runsInside == nil || run?.kind == agent.kind
+    }
 
     mutating func readScreen() {
         screen = agent?.read(screen: tail) ?? AgentScreen(headline: ScreenText.lastProse(tail))
