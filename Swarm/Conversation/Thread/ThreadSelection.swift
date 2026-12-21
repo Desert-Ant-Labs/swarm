@@ -150,7 +150,7 @@ enum ThreadExport {
             case .event(let text):
                 let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
                 return t.isEmpty ? nil : (nil, "_\(t)_")
-            case .summary(let text):
+            case .summary(let text, _):
                 let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
                 return t.isEmpty ? nil : (nil, t)
             case .skill(let name, let text):
@@ -203,7 +203,7 @@ enum ThreadExport {
         var widest: CGFloat = 0
         for block in blocks {
             let markdown: String? = switch block.content {
-            case .assistant(let text), .summary(let text), .skill(_, let text), .report(let text, _): text
+            case .assistant(let text), .summary(let text, _), .skill(_, let text), .report(let text, _): text
             default: nil
             }
             guard let markdown, markdown.contains("|") else { continue }
@@ -275,8 +275,8 @@ private struct ThreadSnapshot: View {
             AnswersRow(questions: call.questions)
         case .event(let text):
             EventLine(text: text)
-        case .summary(let text):
-            SummaryRow(text: text)
+        case .summary(let text, let title):
+            SummaryRow.of(text, title: title)
         case .skill(let name, let text):
             SummaryRow(text: text, title: "Skill: \(name)", symbol: "book.pages")
         case .report(let text, let from):

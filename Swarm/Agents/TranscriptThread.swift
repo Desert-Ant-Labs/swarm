@@ -128,8 +128,8 @@ struct TranscriptThread: Sendable {
                 toolImages(of: toolID, located(images))
             case .event(let text, let id):
                 append(.event(text), id: id)
-            case .summary(let text, let id):
-                append(.summary(text), id: id)
+            case .summary(let text, let id, let title):
+                append(.summary(text, title: title), id: id)
             case .skill(let name, let body, let id):
                 append(.skill(name, body), id: id)
             case .report(let text, let from, let id):

@@ -72,8 +72,7 @@ struct DesertAntPlugin: AgentPlugin {
         let last = lines.last { !$0.trimmingCharacters(in: .whitespaces).isEmpty }?.trimmingCharacters(in: .whitespaces) ?? ""
         let working = lines.last { $0.hasPrefix("── ") && $0.contains("Working") }
         screen.working = working != nil || last.hasPrefix("Downloading ") || last.hasPrefix("Loading ")
-        // "⠋ Working · 3s", read for its tokens once the line counts them, as Claude's does.
-        screen.status = working?.trimmingCharacters(in: CharacterSet(charactersIn: "─ "))
+        screen.status = working.map(Self.status(ofWorking:))
         screen.prompt = Self.approval(in: lines)
         if let status = lines.suffix(3).last(where: { $0.contains(" ctx") }),
            let m = status.firstMatch(of: #/^\s*(.+?) \((Silver|Standard)\) · /#) {
@@ -81,6 +80,17 @@ struct DesertAntPlugin: AgentPlugin {
             screen.effort = String(m.output.2)
         }
         return screen
+    }
+
+    /// The working line as the live row reads a status: its tokens as they count, and a phase
+    /// such as "compacting context" as the step, the way agy's "Reading file…" names one.
+    static func status(ofWorking line: String) -> String {
+        let trimmed = line.trimmingCharacters(in: CharacterSet(charactersIn: "─ "))
+        let parts = trimmed.components(separatedBy: " · ")
+        func counts(_ p: String) -> Bool { p.wholeMatch(of: #/\d+(?:\.\d+)?[hms](?: \d+[ms])?/#) != nil || p.contains("tokens") }
+        guard let phase = parts.dropFirst().first(where: { !counts($0) }) else { return trimmed }
+        let rest = parts.dropFirst().filter { $0 != phase }
+        return ([phase.prefix(1).uppercased() + phase.dropFirst() + "…"] + rest).joined(separator: " ")
     }
 
     /// What the chat printed, without the input box and status line under it.

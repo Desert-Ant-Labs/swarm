@@ -11,8 +11,9 @@ struct ChatItem: Identifiable, Equatable, Sendable {
         case thinking(String)
         /// A quiet line, not a bubble: background task updates, slash commands.
         case event(String)
-        /// The summary a compacted session continues from, folded away.
-        case summary(String)
+        /// The summary a compacted session continues from, folded away; titled when the agent
+        /// compacted mid-conversation, as a divider.
+        case summary(String, title: String? = nil)
         /// A skill the agent loaded: its name and markdown instructions, folded away.
         case skill(String, String)
         /// A subagent's report, or a message from another session, named by `from`.

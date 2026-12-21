@@ -93,15 +93,15 @@ struct ThreadRow: View, Equatable {
                     }
                 }
         case .event(let text): EventLine(text: text)
-        case .summary(let text):
-            SummaryRow(text: text)
+        case .summary(let text, let title):
+            SummaryRow.of(text, title: title)
                 .menu {
                     guard !isSelecting else { return [] }
                     return copyItems(text) + selectTextAction(text) + selectAction
                 } preview: {
                     MessageMenuPreview(maxWidth: previewWidth, maxHeight: 320, background: Theme.canvas,
                                        padding: ChatStyle.space(Space.l)) {
-                        SummaryRow(text: text)
+                        SummaryRow.of(text, title: title)
                     }
                 }
         case .skill(let name, let text):

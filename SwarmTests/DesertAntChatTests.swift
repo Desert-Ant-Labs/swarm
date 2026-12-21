@@ -112,6 +112,28 @@ struct DesertAntChatTests {
         #expect(usage?.contextPercent == 3)
     }
 
+    private let compaction = ###"{"contextWindow":32768,"droppedMessages":14,"id":"r_0042_c1","modifiedFiles":["post.md"],"readFiles":["bench.md","post.md"],"reason":"threshold","summary":"## Goal\nTighten the launch post.\n\n<read-files>\nbench.md\npost.md\n</read-files>\n<modified-files>\npost.md\n</modified-files>","timestamp":"2026-12-21T21:40:00.000Z","tokensAfter":3420,"tokensBefore":26840,"turnId":"t_0007_ab","type":"context_compaction"}"###
+
+    /// A compaction is a divider with the summary under it, its files as plain lines.
+    @Test func aCompactionIsATitledSummary() throws {
+        let events = transcriptEvents([compaction], parser: DesertAntTranscriptParser())
+        guard case .summary(let text, let id, let title)? = events.first else { Issue.record("no summary in \(events)"); return }
+        #expect(id == "r_0042_c1")
+        #expect(title == "Compacted from 27K to 3.4K tokens")
+        #expect(text == "## Goal\nTighten the launch post.\n\n**Read:** `bench.md`, `post.md`  \n**Changed:** `post.md`\n\n_14 earlier messages folded into this summary._")
+        // From a da that didn't count.
+        #expect(DesertAntTranscripts.compactionTitle(["reason": "manual"]) == "Compacted the context")
+        // The ring drops to what the compaction kept.
+        #expect(DesertAntTranscripts.usage(fromChat: turn[0] + "\n@@\n" + compaction + "\n")?.contextPercent == 10)
+    }
+
+    @Test func theWorkingLineNamesItsPhase() {
+        #expect(DesertAntPlugin.status(ofWorking: "── ⠋ Working · compacting context · 2s ──") == "Compacting context… 2s")
+        #expect(TurnActivity.action(in: "Compacting context… 2s") == "Compacting context")
+        #expect(DesertAntPlugin.status(ofWorking: "── ⠙ Working · reading · 1s ──") == "Reading… 1s")
+        #expect(DesertAntPlugin.status(ofWorking: "── ⠸ Working · 1m 12s · 1.4k tokens ──") == "⠸ Working · 1m 12s · 1.4k tokens")
+    }
+
     @Test func slashCommandsFromTheCLI() {
         let json = #"{"commands":[{"name":"/model","arguments":"[model]","description":"Switch language model"},{"name":"/new","description":"Start a fresh chat"}]}"#
         #expect(DesertAntTranscripts.commands(in: json) == [SlashCommand(name: "model", detail: "Switch language model"),

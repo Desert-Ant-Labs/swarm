@@ -73,7 +73,7 @@ final class ClaudeTranscriptParser: TranscriptParser {
             if text.hasPrefix("This session is being continued"), let cut = text.range(of: "\n") {
                 text = String(text[cut.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
             }
-            c.summary(text, id: uuid)
+            c.summary(text, id: uuid, title: nil)
             return
         }
 

@@ -121,7 +121,7 @@ protocol TranscriptBuilder: AnyObject {
     func toolResult(of toolID: String, text: String, isError: Bool)
     func toolImages(of toolID: String, _ images: [Data])
     func event(_ text: String, id: String)
-    func summary(_ text: String, id: String)
+    func summary(_ text: String, id: String, title: String?)
     func skill(_ name: String, _ body: String, id: String)
     func report(_ text: String, from: String?, id: String)
     func plan(_ todos: [Todo])
@@ -157,7 +157,8 @@ enum TranscriptEvent: Equatable, Sendable {
     case toolResult(String, text: String, isError: Bool)
     case toolImages(String, [Data])
     case event(String, id: String)
-    case summary(String, id: String)
+    /// A summary the rest continues from; `title` names it when it isn't a continued session's.
+    case summary(String, id: String, title: String? = nil)
     case skill(String, String, id: String)
     case report(String, from: String? = nil, id: String)
     case plan([Todo])
@@ -189,7 +190,7 @@ final class TranscriptRecorder: TranscriptBuilder {
     func toolResult(of toolID: String, text: String, isError: Bool) { events.append(.toolResult(toolID, text: text, isError: isError)) }
     func toolImages(of toolID: String, _ images: [Data]) { events.append(.toolImages(toolID, images)) }
     func event(_ text: String, id: String) { events.append(.event(text, id: id)) }
-    func summary(_ text: String, id: String) { events.append(.summary(text, id: id)) }
+    func summary(_ text: String, id: String, title: String? = nil) { events.append(.summary(text, id: id, title: title)) }
     func skill(_ name: String, _ body: String, id: String) { events.append(.skill(name, body, id: id)) }
     func report(_ text: String, from: String?, id: String) { events.append(.report(text, from: from, id: id)) }
     func plan(_ todos: [Todo]) { events.append(.plan(todos)) }

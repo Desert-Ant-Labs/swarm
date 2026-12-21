@@ -60,7 +60,7 @@ struct DesertAntTranscripts: TranscriptSource {
         f=$(ls "$HOME"/.cache/desert-ant/sessions/*/*_\(conversation).jsonl 2>/dev/null | head -n 1)
         [ -n "$f" ] || exit 0
         grep -E '"type":"(session|model_change)"' "$f" | tail -n 1; echo @@
-        tail -c 400000 "$f" | grep '"type":"turn_end"' | tail -n 1
+        tail -c 400000 "$f" | grep -E '"type":"(turn_end|context_compaction)"' | tail -n 1
         """
         let read = RemoteCommand(.script(cmd), timeout: 8, retry: .idempotent, parse: Self.usage(fromChat:))
         return try? await ConnectionPool.shared.run(read, on: host)
@@ -75,13 +75,47 @@ struct DesertAntTranscripts: TranscriptSource {
             return try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any]
         }
         guard let model = json(0) else { return nil }
-        let usage = json(1)?["usage"] as? [String: Any]
-        let used = (usage?["contextUsed"] as? NSNumber)?.doubleValue
+        // A compaction after the last turn leaves the context at what it kept.
+        let last = json(1)
+        let compacted = last?["type"] as? String == "context_compaction"
+        let usage = compacted ? last : last?["usage"] as? [String: Any]
+        let used = ((compacted ? usage?["tokensAfter"] : usage?["contextUsed"]) as? NSNumber)?.doubleValue
         let window = ((usage?["contextWindow"] ?? model["contextWindow"]) as? NSNumber)?.doubleValue
         let context = used.flatMap { u in window.flatMap { $0 > 0 ? min(Int((u / $0 * 100).rounded()), 100) : nil } }
         return SessionUsage(model: model["displayName"] as? String ?? model["model"] as? String,
                             effort: (model["edition"] as? String)?.capitalized,
                             contextPercent: context, limits: [], onAPIKey: false)
+    }
+
+    /// "Compacted from 27K to 3.4K tokens", or plainer from a `da` that didn't count.
+    static func compactionTitle(_ d: [String: Any]) -> String {
+        let manual = d["reason"] as? String == "manual"
+        guard let before = (d["tokensBefore"] as? NSNumber)?.intValue, let after = (d["tokensAfter"] as? NSNumber)?.intValue else {
+            return manual ? "Compacted the context" : "Compacted the context to fit"
+        }
+        return "Compacted from \(tokens(before)) to \(tokens(after)) tokens"
+    }
+
+    /// The summary the chat goes on from, its file lists as plain lines rather than the tags the
+    /// model reads them in.
+    static func compaction(_ d: [String: Any]) -> String {
+        var summary = (d["summary"] as? String ?? "")
+            .replacing(#/<(read|modified)-files>[\s\S]*?</\1-files>/#, with: "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        func files(_ key: String, _ label: String) -> String? {
+            guard let list = d[key] as? [String], !list.isEmpty else { return nil }
+            return "**\(label):** " + list.map { "`\($0)`" }.joined(separator: ", ")
+        }
+        let lists = [files("readFiles", "Read"), files("modifiedFiles", "Changed")].compactMap { $0 }
+        if !lists.isEmpty { summary += (summary.isEmpty ? "" : "\n\n") + lists.joined(separator: "  \n") }
+        if let dropped = (d["droppedMessages"] as? NSNumber)?.intValue, dropped > 0 {
+            summary += "\n\n_\(dropped == 1 ? "1 earlier message" : "\(dropped) earlier messages") folded into this summary._"
+        }
+        return summary.isEmpty ? "The chat kept no summary." : summary
+    }
+
+    private static func tokens(_ n: Int) -> String {
+        n < 1000 ? "\(n)" : String(format: n < 10_000 ? "%.1fK" : "%.0fK", Double(n) / 1000).replacingOccurrences(of: ".0K", with: "K")
     }
 
     /// The chat's slash commands, from `da chat --list-commands --json`.
@@ -172,7 +206,7 @@ final class DesertAntTranscriptParser: TranscriptParser {
             default: break
             }
         case "context_compaction":
-            c.event("Compacted the conversation to fit the context", id: id)
+            c.summary(DesertAntTranscripts.compaction(d), id: id, title: DesertAntTranscripts.compactionTitle(d))
         case "history_rewind":
             c.event(d["reason"] as? String == "retry" ? "Retried the last reply" : "Undid the last turn", id: id)
         default:
