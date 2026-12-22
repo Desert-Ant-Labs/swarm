@@ -48,6 +48,7 @@ struct FileBrowser: View {
     @Environment(AppModel.self) private var model
     @AppStorage(DefaultsKey.filesShowHidden) private var showHidden = false
     @Environment(\.panelShowsClose) private var hasClose
+    @Environment(\.railSession) private var railSession
     #if os(macOS)
     @Environment(\.openWindow) private var openWindow
     #endif
@@ -173,7 +174,11 @@ struct FileBrowser: View {
         .modifier(FilterField(on: $filtering, query: $query))
         #endif
         #if os(iOS)
-        .paneBar(title: selecting ? selectionTitle : title, isRoot: isRootPage, onClose: onClose) { EmptyView() }
+        // The folder's menu in the bar, as a standard button; on the Duo rail it carries the
+        // session's items too, so the rail has one ••• only.
+        .paneBar(title: selecting ? selectionTitle : title, isRoot: isRootPage, hasOwnMenu: !selecting, onClose: onClose) {
+            if !selecting { menu }
+        }
         .safeAreaInset(edge: .top, spacing: 0) { pathBar }
         .toolbar { if selecting { selectionBar } }
         .onChange(of: path) { endSelecting() }
@@ -352,7 +357,7 @@ struct FileBrowser: View {
         return p.isEmpty ? "/" : p
     }
 
-    /// The path, the branch and the menu; on the Mac, Close on the first page.
+    /// The path and the branch; on the Mac, Close on the first page.
     private var pathBar: some View {
         HStack(spacing: Space.m) {
             #if os(macOS)
@@ -370,9 +375,6 @@ struct FileBrowser: View {
             if let git, !git.branch.isEmpty {
                 GitBranchChip(status: git) { showRepository() }
             }
-            #if os(iOS)
-            if !selecting { menu }
-            #endif
         }
         .background { upShortcuts }
         .buttonStyle(.borderless)
@@ -420,16 +422,17 @@ struct FileBrowser: View {
         .transition(.opacity)
     }
 
-    /// The folder's menu: a button on iOS, a right-click anywhere in the panel on the Mac.
+    /// The folder's menu in the pane's bar; on the Mac, also a right-click anywhere in the panel.
     private var menu: some View {
         Menu {
             folderActions
+            #if os(iOS)
+            if let railSession { RailSessionOverflowSection(id: railSession) }
+            #endif
         } label: {
             Image(systemName: "ellipsis")
         }
         .menuIndicator(.hidden)
-        .menuStyle(.button)
-        .fixedSize()
         .accessibilityLabel("Folder")
     }
 
