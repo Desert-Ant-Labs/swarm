@@ -11,7 +11,7 @@ struct NowRow: View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
             let activity = TurnActivity.make(blocks: conversation.blocks, status: conversation.status)
             let quiet = context.date.timeIntervalSince(max(conversation.movedAt, activity.since ?? .distantPast))
-            if !activity.isStep, quiet >= TurnActivity.quietAfter {
+            if !activity.isStep, quiet >= (activity.named ? TurnActivity.quietAfterNamed : TurnActivity.quietAfter) {
                 QuietCard(activity: activity, quiet: quiet, now: context.date, agent: conversation.agent.shortName,
                           showTerminal: { withAnimation(Motion.gentle) { model.chosenModes[conversation.session.id] = .terminal } },
                           interrupt: { Task { await conversation.press("Escape") } })

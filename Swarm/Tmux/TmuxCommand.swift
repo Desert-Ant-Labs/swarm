@@ -53,6 +53,11 @@ struct TmuxCommand {
     /// With `last`, the last lines that show something: a menu drawn near the top of a tall pane,
     /// such as Claude's folder trust check, has rows of blank screen under it, and a plain tail
     /// read only those. A row counts as blank with only spaces and style codes.
+    /// Prints the pid of the process the pane runs, its shell for most.
+    var panePID: String {
+        "\(homebrewPATH) \(tmux)display-message -p -t \(shellQuoted(target)) '#{pane_pid}' 2>/dev/null"
+    }
+
     func capturePane(styled: Bool = false, last: Int? = nil) -> String {
         "\(homebrewPATH) \(tmux)capture-pane\(styled ? " -e" : "") -p -J -t \(shellQuoted(target)) 2>/dev/null"
             + (last.map { n in

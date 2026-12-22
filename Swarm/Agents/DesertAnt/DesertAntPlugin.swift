@@ -60,9 +60,42 @@ struct DesertAntPlugin: AgentPlugin {
             id=$(basename "$f" .jsonl); id=${id##*_}
             last=$(tail -n 1 "$f" | grep -oE '"timestamp":"[^"]+"' | head -n 1 | cut -d'"' -f4)
           fi
-          printf '@A~|~desert-ant~|~%s~|~%s~|~~|~%s~|~%s~|~~|~~|~%s\n' "$pid" "$(ppid_of "$pid")" "$id" "$tm" "$last"
+          st=$(\#(DesertAntState.scanState(pid: "$pid")))
+          printf '@A~|~desert-ant~|~%s~|~%s~|~%s~|~%s~|~%s~|~~|~~|~%s\n' "$pid" "$(ppid_of "$pid")" "$st" "$id" "$tm" "$last"
         done
         """#
+    }
+
+    /// The state file of the chat the pane runs: the one whose pid is the pane's process or
+    /// one of its children, as a chat started from a shell is.
+    func stateCommand(_ tmux: TmuxCommand) -> String? {
+        // One line: it runs inside the stream's command as well as on its own.
+        let find = [
+            #"d="\#(DesertAntState.folder)"; [ -d "$d" ] || exit 0; pp=$(\#(tmux.panePID)); [ -n "$pp" ] || exit 0"#,
+            #"for f in "$d"/*.json; do [ -f "$f" ] || continue; q=${f##*/}; q=${q%.json}; i=0"#,
+            #"while [ "$i" -lt 4 ] && [ "$q" -gt 1 ] 2>/dev/null; do"#,
+            #"if [ "$q" = "$pp" ]; then printf '\#(ScreenReader.stateMark)'; tr -d '\n' < "$f"; echo; exit 0; fi"#,
+            #"q=$(ps -o ppid= -p "$q" 2>/dev/null | tr -d ' '); i=$((i + 1)); done; done"#,
+        ].joined(separator: "; ").replacingOccurrences(of: "do; ", with: "do ")
+        return "( \(find) )"
+    }
+
+    func read(screen lines: [String], state: String?) -> AgentScreen {
+        let screen = read(screen: lines)
+        guard let state = state.flatMap(DesertAntState.parse) else { return screen }
+        return state.applied(to: screen)
+    }
+
+    /// The chat's state from its file when the scan read one, else from its screen.
+    func state(status: String?, screen: AgentScreen) -> AgentState {
+        switch status ?? "" {
+        case "": break
+        case "awaiting_approval": return .needsYou
+        case "idle", "error": return screen.prompt != nil ? .needsYou : .idle
+        default: return .working
+        }
+        if screen.prompt != nil || screen.signIn != nil || screen.waiting != nil { return .needsYou }
+        return screen.working ? .working : .idle
     }
 
     func read(screen lines: [String]) -> AgentScreen {
@@ -71,8 +104,9 @@ struct DesertAntPlugin: AgentPlugin {
             .last { ScreenText.isProse($0) && !Self.isStats($0) })
         let last = lines.last { !$0.trimmingCharacters(in: .whitespaces).isEmpty }?.trimmingCharacters(in: .whitespaces) ?? ""
         let working = lines.last { $0.hasPrefix("── ") && $0.contains("Working") }
-        screen.working = working != nil || last.hasPrefix("Downloading ") || last.hasPrefix("Loading ")
-        screen.status = working.map(Self.status(ofWorking:))
+        let loading = working == nil ? Self.status(ofLoading: last) : nil
+        screen.working = working != nil || loading != nil
+        screen.status = working.map(Self.status(ofWorking:)) ?? loading
         screen.prompt = Self.approval(in: lines)
         if let status = lines.suffix(3).last(where: { $0.contains(" ctx") }),
            let m = status.firstMatch(of: #/^\s*(.+?) \((Silver|Standard)\) · /#) {
@@ -88,9 +122,25 @@ struct DesertAntPlugin: AgentPlugin {
         let trimmed = line.trimmingCharacters(in: CharacterSet(charactersIn: "─ "))
         let parts = trimmed.components(separatedBy: " · ")
         func counts(_ p: String) -> Bool { p.wholeMatch(of: #/\d+(?:\.\d+)?[hms](?: \d+[ms])?/#) != nil || p.contains("tokens") }
-        guard let phase = parts.dropFirst().first(where: { !counts($0) }) else { return trimmed }
+        guard var phase = parts.dropFirst().first(where: { !counts($0) }) else { return trimmed }
         let rest = parts.dropFirst().filter { $0 != phase }
+        // Before its first token the model reads: the prompt, then each round's step results.
+        let writing = rest.contains { $0.contains("tokens") }
+        if phase == "reading" { phase = "reading prompt" }
+        if phase == "Synthesizing", !writing { phase = "reading results" }
+        if phase == "loading the model" { phase = "loading model" }
         return ([phase.prefix(1).uppercased() + phase.dropFirst() + "…"] + rest).joined(separator: " ")
+    }
+
+    /// The line a chat shows while it starts, such as `✱  Loading Qwen4 35B-A3B  45%` or
+    /// `✱  Downloading Gemma 4 E4B  1.2 GB of 5.2 GB`, as a status that names the step:
+    /// "Loading Qwen4 35B-A3B… 45%". Its spinner goes, and the counts follow the ellipsis.
+    static func status(ofLoading line: String) -> String? {
+        guard let m = line.firstMatch(of: #/^[^\p{L}]*((?:Loading|Downloading) \S.*?)\s*$/#) else { return nil }
+        let parts = String(m.output.1).components(separatedBy: "  ")
+            .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        guard let head = parts.first else { return nil }
+        return ([head + "…"] + parts.dropFirst()).joined(separator: " ")
     }
 
     /// What the chat printed, without the input box and status line under it.

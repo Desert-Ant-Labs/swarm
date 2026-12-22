@@ -37,7 +37,7 @@ struct LinuxScriptDump {
             "stream.sh": HostScan.streamScript(sockets: [Self.socket], log: nil, cleanup: false),
             "commands.sh": HostCommands.stream.script,
             "follow.sh": TranscriptStream.command(following: "@PATH@", from: 123456789,
-                                                  screenCommand: ScreenReader.captureCommand(TmuxCommand(session))).script,
+                                                  screenCommand: ScreenReader.captureCommand(TmuxCommand(session), agent: DesertAntPlugin())).script,
             "claude-locate.sh": ClaudeTranscripts().locateScript(session: session),
             "codex-locate.sh": CodexTranscripts().locateScript(session: project),
             "pi-locate.sh": PiTranscripts().locateScript(session: project),

@@ -189,7 +189,7 @@ actor TranscriptReader {
         var received = false
         let started = generation
         do {
-            let command = TranscriptStream.command(following: path, from: offset, screenCommand: ScreenReader.captureCommand(TmuxCommand(session, pane: pane)))
+            let command = TranscriptStream.command(following: path, from: offset, screenCommand: ScreenReader.captureCommand(TmuxCommand(session, pane: pane), agent: session.agent))
             let chunks = try await ConnectionPool.shared.follow(command, on: host)
             Logger.conversation.notice("\(self.session.id, privacy: .public): streaming from \(self.offset)")
             var frames = TranscriptStream.Frames()

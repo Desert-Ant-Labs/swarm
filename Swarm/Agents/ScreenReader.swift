@@ -55,14 +55,23 @@ struct ScreenReader: Sendable {
     let tmux: TmuxCommand
     let agent: any AgentPlugin
 
-    /// The command that captures the pane, which the transcript stream also runs.
-    static func captureCommand(_ tmux: TmuxCommand) -> String { tmux.capturePane(styled: true, last: Limits.linesRead) }
+    /// Starts the line that carries the agent's state file after the capture: a record
+    /// separator, which no screen line holds.
+    static let stateMark = "\u{1E}S "
+
+    /// The command that captures the pane, then prints the agent's state file when it keeps
+    /// one, which the transcript stream also runs.
+    static func captureCommand(_ tmux: TmuxCommand, agent: (any AgentPlugin)?) -> String {
+        let capture = tmux.capturePane(styled: true, last: Limits.linesRead)
+        guard let state = agent?.stateCommand(tmux) else { return capture }
+        return "{ \(capture); }; \(state)"
+    }
 
     /// The screen now, or nil when the capture failed.
     func read() async -> ScreenState? {
         let agent = self.agent
         // A capture only reads the pane, so it may run again. The pool parses off the main actor.
-        let capture = RemoteCommand(.line(Self.captureCommand(tmux)), retry: .idempotent) { Self.state(of: $0, agent: agent) }
+        let capture = RemoteCommand(.line(Self.captureCommand(tmux, agent: agent)), retry: .idempotent) { Self.state(of: $0, agent: agent) }
         return try? await ConnectionPool.shared.run(capture, on: host)
     }
 
@@ -70,8 +79,9 @@ struct ScreenReader: Sendable {
     /// failed. For checks made while typing into the box.
     func readAgentScreen() async -> AgentScreen? {
         let agent = self.agent
-        let capture = RemoteCommand(.line(Self.captureCommand(tmux)), retry: .idempotent) { out in
-            agent.read(screen: out.split(separator: "\n", omittingEmptySubsequences: false).map { ScreenText.plain(String($0)) })
+        let capture = RemoteCommand(.line(Self.captureCommand(tmux, agent: agent)), retry: .idempotent) { out in
+            let (lines, state) = Self.split(out)
+            return agent.read(screen: lines.map(ScreenText.plain), state: state)
         }
         return try? await ConnectionPool.shared.run(capture, on: host)
     }
@@ -83,10 +93,19 @@ struct ScreenReader: Sendable {
         return await Task.detached(priority: .userInitiated) { Self.state(of: capture, agent: agent) }.value
     }
 
+    /// The capture's screen lines, and the agent's state file printed after them.
+    static func split(_ capture: String) -> (lines: [String], state: String?) {
+        var lines = capture.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+        guard let at = lines.lastIndex(where: { $0.hasPrefix(stateMark) }) else { return (lines, nil) }
+        let state = String(lines[at].dropFirst(stateMark.count))
+        lines.removeSubrange(at...)
+        return (lines, state.isEmpty ? nil : state)
+    }
+
     static func state(of capture: String, agent: any AgentPlugin) -> ScreenState {
-        let styled = capture.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+        let (styled, state) = split(capture)
         let lines = styled.map(ScreenText.plain)
-        let screen = agent.read(screen: lines)
+        let screen = agent.read(screen: lines, state: state)
         let tail = lines.map { $0.trimmingCharacters(in: .whitespaces) }
             .filter { !$0.isEmpty && !$0.unicodeScalars.allSatisfy { "─━│┃╭╮╰╯ ".unicodeScalars.contains($0) } }
             .suffix(Limits.tailLines)

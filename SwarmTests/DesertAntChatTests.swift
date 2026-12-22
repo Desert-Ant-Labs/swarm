@@ -130,8 +130,84 @@ struct DesertAntChatTests {
     @Test func theWorkingLineNamesItsPhase() {
         #expect(DesertAntPlugin.status(ofWorking: "── ⠋ Working · compacting context · 2s ──") == "Compacting context… 2s")
         #expect(TurnActivity.action(in: "Compacting context… 2s") == "Compacting context")
-        #expect(DesertAntPlugin.status(ofWorking: "── ⠙ Working · reading · 1s ──") == "Reading… 1s")
+        #expect(DesertAntPlugin.status(ofWorking: "── ⠙ Working · reading · 1s ──") == "Reading prompt… 1s")
+        #expect(DesertAntPlugin.status(ofWorking: "── ⠙ Working · Synthesizing · 22s ──") == "Reading results… 22s")
+        // The server paging the weights in before the prompt reads.
+        #expect(DesertAntPlugin.status(ofWorking: "── ⠋ Working · loading model · 34s ──") == "Loading model… 34s")
+        #expect(TurnActivity.action(in: "Loading model… 34s") == "Loading model")
+        // v1.1.6 said it with "the".
+        #expect(DesertAntPlugin.status(ofWorking: "── ⠋ Working · loading the model · 3s ──") == "Loading model… 3s")
+        #expect(DesertAntPlugin.status(ofWorking: "── ⠙ Working · Synthesizing · 1m 46s · 103 tokens ──") == "Synthesizing… 1m 46s 103 tokens")
+        // A model reading a long prompt shows nothing for minutes: the row names it and waits.
+        let reading = TurnActivity.make(blocks: [ChatBlock(id: "u", content: .user("Summarize our press release.", []))],
+                                        status: "Reading prompt… 1m 3s")
+        #expect(reading.title == "Reading prompt")
+        #expect(reading.named)
         #expect(DesertAntPlugin.status(ofWorking: "── ⠸ Working · 1m 12s · 1.4k tokens ──") == "⠸ Working · 1m 12s · 1.4k tokens")
+    }
+
+    @Test func aStartingChatNamesTheModelItLoads() {
+        let loading = DesertAntPlugin().read(screen: ["", "✱  Loading Qwen4 35B-A3B  45% "])
+        #expect(loading.working)
+        #expect(loading.status == "Loading Qwen4 35B-A3B… 45%")
+        #expect(TurnActivity.action(in: loading.status ?? "") == "Loading Qwen4 35B-A3B")
+        let download = DesertAntPlugin().read(screen: ["✲  Downloading Gemma 4 E4B  1.2 GB of 5.2 GB "])
+        #expect(download.status == "Downloading Gemma 4 E4B… 1.2 GB of 5.2 GB")
+        #expect(DesertAntPlugin.status(ofLoading: "Loading Gemma 4 E4B") == "Loading Gemma 4 E4B…")
+        #expect(DesertAntPlugin().read(screen: ["  ❯ Message Gemma 4 E4B, or / for commands..."]).working == false)
+    }
+
+    /// A state file as v1.1.7's `da chat` writes it, waiting on an approval.
+    static let approvalState = ###"{"schema":1,"pid":4242,"sessionId":"8f35afb356d8","transcript":"/tmp/t.jsonl","dir":"/tmp/notes","name":"notes","server":"local","state":"awaiting_approval","working":false,"label":"Append to notes.md (+1 line)","tokens":0,"updatedAt":1766400000000,"model":"gemma-4-e4b","displayName":"Gemma 4 E4B","edition":"Silver","contextUsed":3800,"contextWindow":131072,"queued":["and then run it"],"tool":{"callId":"c1","name":"workspace_write_file","summary":"Append to notes.md","startedAt":1766400000000},"prompt":{"kind":"approval","callId":"c1","question":"Append to notes.md (+1 line)","options":[{"key":"y","label":"Yes"},{"key":"a","label":"Yes to notes.md for this session"},{"key":"n","label":"No"}],"file":"notes.md","diff":[{"op":" ","line":1,"text":"First line."},{"op":"gap"},{"op":"+","line":4,"text":"A very long added line that the terminal would have wrapped onto two lines"}]},"notice":null}"###
+
+    @Test func theStateFileTellsWhatTheChatDoes() throws {
+        let state = try #require(DesertAntState.parse(Self.approvalState))
+        let screen = DesertAntPlugin().read(screen: ["  ❯ Message Gemma 4 E4B, or / for commands..."], state: Self.approvalState)
+        let prompt = try #require(screen.prompt)
+        #expect(prompt.question == "Append to notes.md (+1 line)")
+        #expect(prompt.options.map(\.key) == ["y", "a", "n"])
+        #expect(prompt.edit?.file == "notes.md")
+        #expect(prompt.edit?.changes.contains { $0.new.contains("wrapped onto two lines") } == true)
+        #expect(screen.model == "Gemma 4 E4B" && screen.effort == "Silver")
+        #expect(screen.queued == ["and then run it"])
+        #expect(!screen.working)
+        #expect(state.status == nil)
+        #expect(DesertAntPlugin().state(status: "awaiting_approval", screen: AgentScreen()) == .needsYou)
+        #expect(DesertAntPlugin().state(status: "reading_prompt", screen: AgentScreen()) == .working)
+        #expect(DesertAntPlugin().state(status: "idle", screen: AgentScreen(working: true)) == .idle)
+        // Without a file the screen decides, as for v1.1.6 and before.
+        #expect(DesertAntPlugin().state(status: "", screen: AgentScreen(working: true)) == .working)
+
+        let loading = ###"{"schema":1,"pid":1,"state":"loading_model","working":true,"label":"Loading model","detail":"45%","tokens":0,"updatedAt":1}"###
+        let read = DesertAntPlugin().read(screen: ["✱  something else entirely"], state: loading)
+        #expect(read.working)
+        #expect(read.status == "Loading model… 45%")
+        #expect(TurnActivity.action(in: read.status ?? "") == "Loading model")
+        let thinking = ###"{"schema":1,"pid":1,"state":"thinking","working":true,"label":"Thinking","tokens":412,"updatedAt":1}"###
+        #expect(DesertAntState.parse(thinking)?.status == "Thinking… 412 tokens")
+        #expect(DesertAntState.parse(###"{"schema":2,"pid":1,"state":"idle","working":false,"updatedAt":1}"###) == nil)
+    }
+
+    /// The file the chat wrote at an approval on a real run, its server's name made neutral.
+    static let liveApproval = ###"{"contextUsed":0,"contextWindow":32768,"dir":"/tmp/ant-status","displayName":"Qwen4 35B-A3B","edition":"Silver","label":"? Append to notes.md (+1 line)","lastProgressAt":1797921887691,"model":"qwen4-35b-a3b","name":"ant-status","phaseStartedAt":1797921887691,"pid":44614,"prompt":{"callId":"call_88A085A1228D_0","diff":[{"line":1,"op":" ","text":"First line."},{"line":2,"op":"+","text":"Second line."}],"file":"notes.md","kind":"approval","options":[{"key":"y","label":"yes"},{"key":"a","label":"yes to notes.md for this session"},{"key":"n","label":"no"}],"question":"? Append to notes.md (+1 line)"},"queued":[],"schema":1,"server":"https://build-box.example.com:8080","sessionId":"66471e323225","state":"awaiting_approval","tokens":39,"tool":{"callId":"call_88A085A1228D_0","name":"workspace_write_file","startedAt":1797921887672,"summary":"workspace_write_file(append=true, content=\"Second line.\")"},"transcript":"/tmp/t.jsonl","turnStartedAt":1797921849356,"updatedAt":1797921891249,"working":true}"###
+
+    @Test func aLiveApprovalReadsAsTheCard() throws {
+        let screen = DesertAntPlugin().read(screen: [], state: Self.liveApproval)
+        let prompt = try #require(screen.prompt)
+        #expect(prompt.question == "Append to notes.md (+1 line)")
+        #expect(prompt.options.map(\.label) == ["Yes", "Yes to notes.md for this session", "No"])
+        #expect(prompt.edit?.file == "notes.md")
+        #expect(prompt.edit?.changes.map(\.new).joined().contains("Second line.") == true)
+        #expect(!screen.working)
+        #expect(screen.status == nil)
+        #expect(DesertAntPlugin().state(status: "awaiting_approval", screen: screen) == .needsYou)
+    }
+
+    @Test func theCaptureCarriesTheStateFileOnItsLastLine() {
+        let (lines, state) = ScreenReader.split("one\ntwo\n\u{1E}S {\"schema\":1}\n")
+        #expect(lines == ["one", "two"])
+        #expect(state == "{\"schema\":1}")
+        #expect(ScreenReader.split("one\ntwo").state == nil)
     }
 
     @Test func gitAndSymbolStepsReadAsWords() {

@@ -1,0 +1,118 @@
+import Foundation
+
+/// The state a `da chat` keeps in `~/.cache/desert-ant/status/<pid>.json` from v1.1.7: what it
+/// does now, its model and an approval waiting, so Swarm needn't read them off its screen.
+/// Older chats keep none, and their screen is read as before.
+struct DesertAntState: Decodable, Equatable, Sendable {
+    static let schema = 1
+    static let folder = "$HOME/.cache/desert-ant/status"
+
+    struct Tool: Decodable, Equatable, Sendable {
+        var callId: String
+        var name: String
+        var summary: String?
+    }
+
+    struct Option: Decodable, Equatable, Sendable {
+        var key: String
+        var label: String
+    }
+
+    struct DiffLine: Decodable, Equatable, Sendable {
+        /// "+", "-", " ", or "gap" where lines are left out.
+        var op: String
+        var line: Int?
+        var text: String?
+    }
+
+    struct Prompt: Decodable, Equatable, Sendable {
+        var kind: String
+        var callId: String?
+        var question: String
+        var options: [Option]
+        var file: String?
+        var context: [String]?
+        var diff: [DiffLine]?
+    }
+
+    var schema: Int
+    var pid: Int
+    var state: String
+    var working: Bool
+    var label: String?
+    var detail: String?
+    var tokens: Int?
+    var displayName: String?
+    var edition: String?
+    var queued: [String]?
+    var tool: Tool?
+    var prompt: Prompt?
+    var notice: String?
+
+    /// The file's text, or nil for one of another schema or none.
+    static func parse(_ json: String) -> DesertAntState? {
+        guard let state = try? JSONDecoder().decode(DesertAntState.self, from: Data(json.utf8)),
+              state.schema == schema else { return nil }
+        return state
+    }
+
+    /// What the chat does as a status line, the step it names first: "Loading the model… 45%",
+    /// "Reading the prompt…", "Thinking… 412 tokens". Nil while it waits.
+    var status: String? {
+        guard isWorking else { return nil }
+        let words = { () -> String in
+            if let label = label?.trimmingCharacters(in: .whitespaces), !label.isEmpty { return label }
+            return state.replacingOccurrences(of: "_", with: " ").capitalized
+        }()
+        var parts = [words + "…"]
+        if let detail = detail?.trimmingCharacters(in: .whitespaces), !detail.isEmpty { parts.append(detail) }
+        if let tokens, tokens > 0 { parts.append("\(tokens) tokens") }
+        return parts.joined(separator: " ")
+    }
+
+    /// Working, but not while it waits for an answer, which v1.1.7 also counts as working.
+    var isWorking: Bool { working && state != "awaiting_approval" }
+
+    /// The approval or choice waiting, as the card shows it: the file's diff when it has one,
+    /// else the lines that say what it asks.
+    var agentPrompt: AgentPrompt? {
+        guard let prompt, !prompt.options.isEmpty else { return nil }
+        // The chat's own words, as its screen has them: "? Append to notes.md (+1 line)", "yes".
+        let question = prompt.question.hasPrefix("? ") ? String(prompt.question.dropFirst(2)) : prompt.question
+        var card = AgentPrompt(question: question.trimmingCharacters(in: .whitespaces),
+                               options: prompt.options.map { AgentPrompt.Option(key: $0.key, label: $0.label.prefix(1).uppercased() + $0.label.dropFirst()) })
+        let unified = (prompt.diff ?? []).compactMap { line -> String? in
+            switch line.op {
+            case "gap": "..."
+            case "+", "-", " ": line.op + (line.text ?? "")
+            default: nil
+            }
+        }
+        let changes = DesertAntTranscriptParser.changes(inDiff: unified.joined(separator: "\n"))
+        if let file = prompt.file, !changes.isEmpty {
+            card.edit = .init(file: file, changes: changes)
+        } else if let context = prompt.context, !context.isEmpty {
+            card.context = context
+        }
+        return card
+    }
+
+    /// The screen read over this state: what the chat does, its model and an approval come from
+    /// the file, the rest, such as the latest words, from the screen.
+    func applied(to screen: AgentScreen) -> AgentScreen {
+        var next = screen
+        next.working = isWorking
+        next.status = status
+        next.prompt = agentPrompt ?? (state == "awaiting_approval" ? screen.prompt : nil)
+        next.queued = queued ?? []
+        if let displayName { next.model = displayName }
+        if let edition { next.effort = edition }
+        next.notice = isWorking ? nil : notice
+        return next
+    }
+
+    /// The scan's status for a chat by its pid: the state alone, read without a JSON parser.
+    static func scanState(pid: String) -> String {
+        #"sed -n 's/.*"state" *: *"\([a-z_]*\)".*/\1/p' "\#(folder)/\#(pid).json" 2>/dev/null | head -n 1"#
+    }
+}

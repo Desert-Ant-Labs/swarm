@@ -53,6 +53,12 @@ protocol AgentPlugin: Sendable {
     /// Nil for an agent with no registry; then only its process identifies it.
     var scanScript: String? { get }
 
+    /// A command run after each capture of the agent's pane that prints a state file the agent
+    /// keeps, on one line after `ScreenReader.stateMark`. Nil for an agent with none.
+    func stateCommand(_ tmux: TmuxCommand) -> String?
+    /// Reads the screen with the agent's own state file, when it keeps one.
+    func read(screen lines: [String], state: String?) -> AgentScreen
+
     /// Reads the screen: working, the latest news, a question waiting.
     func read(screen lines: [String]) -> AgentScreen
     /// The agent's suggested reply, from the screen with its styles (escape codes).
@@ -138,6 +144,8 @@ extension AgentPlugin {
     func read(screen lines: [String]) -> AgentScreen {
         AgentScreen(headline: ScreenText.lastProse(lines))
     }
+    func stateCommand(_ tmux: TmuxCommand) -> String? { nil }
+    func read(screen lines: [String], state: String?) -> AgentScreen { read(screen: lines) }
     func suggestion(styled lines: [String]) -> String? { nil }
     func content(of lines: [String]) -> [String] { lines }
     func submitChoice(inReview prompt: AgentPrompt) -> AgentPrompt.Option? { nil }

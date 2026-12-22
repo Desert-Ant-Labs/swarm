@@ -100,7 +100,7 @@ struct ScriptPortabilityTests {
     /// restore is the one that does, as New Session does: it types into sessions it just started.
     @Test func scriptsLeaveTheTmuxServerAlone() {
         let all = Self.shellScripts.filter { $0.name != "restore" } + [("follow", TranscriptStream.command(following: "/x", from: 0,
-                                                                         screenCommand: ScreenReader.captureCommand(TmuxCommand(Self.session))).script)]
+                                                                         screenCommand: ScreenReader.captureCommand(TmuxCommand(Self.session), agent: DesertAntPlugin())).script)]
         for (name, text) in all {
             for word in ["set-hook", "refresh-client", "kill-server", "kill-session", "send-keys", "set-option", "rename-session"] {
                 #expect(!text.contains(word), "\(name) runs tmux \(word)")

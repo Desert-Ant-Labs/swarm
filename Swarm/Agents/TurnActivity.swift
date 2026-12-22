@@ -39,12 +39,18 @@ struct TurnActivity: Equatable, Sendable {
     var steps = 0
     /// "2.7k tokens", from the agent's status line.
     var tokens: String?
+    /// The title is what the agent's status line names, such as "Reading prompt": it may
+    /// take minutes with nothing to show, so the row waits longer before it calls it quiet.
+    var named = false
 
     var isStep: Bool { if case .step = phase { true } else { false } }
 
     /// How long the agent may go without a token, a step or any output while it thinks or
     /// writes before the row says nothing new came. A running step can take any time.
     static let quietAfter: TimeInterval = 45
+    /// The same while the status line names what the agent does, such as a model reading a
+    /// long prompt, which shows nothing until it's done.
+    static let quietAfterNamed: TimeInterval = 300
 
     /// The activity at the end of `blocks`, read back to the message the turn answers.
     static func make(blocks: [ChatBlock], status: String?) -> TurnActivity {
@@ -62,7 +68,7 @@ struct TurnActivity: Equatable, Sendable {
         if let newest = calls.last(where: { $0.category == .thinking && !$0.detail.isEmpty }), let preview = Self.preview(of: newest.detail) {
             activity.thought = Thought(full: newest.detail.trimmingCharacters(in: .whitespacesAndNewlines), preview: preview)
         }
-        guard let last = turn.last else { return activity }
+        guard let last = turn.last else { return named(activity, by: status) }
         switch last.content {
         case .tools(let calls):
             guard let call = calls.last else { break }
@@ -76,8 +82,6 @@ struct TurnActivity: Equatable, Sendable {
             } else {
                 activity.since = call.finishedAt ?? call.startedAt ?? last.date
             }
-            // agy names the step it takes on screen before its transcript records it.
-            if !activity.isStep, let action = status.flatMap(Self.action) { activity.title = action }
         case .assistant:
             activity.phase = .writing
             activity.title = "Writing"
@@ -85,7 +89,18 @@ struct TurnActivity: Equatable, Sendable {
         default:
             break
         }
-        return activity
+        return named(activity, by: status)
+    }
+
+    /// Titled by the step the status line names, while nothing recorded says what's going on:
+    /// agy names the step it takes before its transcript records it, and Desert Ant the prompt
+    /// it reads before its first token.
+    private static func named(_ activity: TurnActivity, by status: String?) -> TurnActivity {
+        guard activity.phase == .thinking, let action = status.flatMap(Self.action) else { return activity }
+        var named = activity
+        named.title = action
+        named.named = true
+        return named
     }
 
     /// The step in words as it runs: "Running the tests", or a plain name for a step whose
