@@ -24,6 +24,8 @@ struct DesertAntPlugin: AgentPlugin {
     var installCommand: String? { "\(Self.ant) --prepare" }
     /// The chat's status file names each phase, in ant words such as "Scouting" or "Sifting sand".
     var namesStepsInOneWord: Bool { true }
+    /// The chat's file tools reach one folder, and `/dir` moves them; the rest of the line is the path.
+    func workingFolderCommand(_ path: String) -> String? { "/dir \(path)" }
 
     var setup: AgentSetup? {
         // Each prints a line only when it has news, so a missing script reads as ready and the

@@ -106,6 +106,12 @@ struct ConversationView: View {
             }
             #endif
             .onChange(of: window.findInConversation) { withAnimation(Motion.quick) { find.shown = true } }
+            // The agent moved to another folder, such as by `/dir`: an open files panel goes along.
+            .onChange(of: conversation.agentFolder) { old, new in
+                let id = conversation.session.id
+                guard old != nil, let new, conversation.workingFolder != nil, model.files.isOpen(id) else { return }
+                model.files.browseFiles(for: id, from: new)
+            }
             .onChange(of: window.selectInConversation) {
                 Keyboard.dismiss()
                 Haptics.soft()

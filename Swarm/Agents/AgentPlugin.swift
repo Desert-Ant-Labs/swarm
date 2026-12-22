@@ -43,6 +43,9 @@ protocol AgentPlugin: Sendable {
     /// Whether its status names the step in one word, such as Desert Ant's "Scouting". Claude
     /// Code's one-word spinner verbs only fill time, so by default a step takes two words.
     var namesStepsInOneWord: Bool { get }
+    /// The command that moves the agent to another working folder mid-conversation, such as
+    /// Desert Ant's `/dir <path>`. Nil for an agent whose folder is fixed at its start.
+    func workingFolderCommand(_ path: String) -> String?
     /// The slash command that names the conversation once the agent is up, for an agent with no
     /// flag for it, e.g. `/rename`.
     var renameCommand: String? { get }
@@ -132,6 +135,7 @@ extension AgentPlugin {
     func resumeCommand(conversation id: String) -> String? { nil }
     var readsInputBox: Bool { false }
     var namesStepsInOneWord: Bool { false }
+    func workingFolderCommand(_ path: String) -> String? { nil }
 
     /// Starts the agent, on `model` when given, installing it first when `installIfMissing` is true
     /// and the plugin provides an installer. Adds `~/.local/bin` to PATH so a freshly installed

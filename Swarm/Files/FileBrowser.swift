@@ -45,6 +45,7 @@ struct FileBrowser: View {
     @State private var sharing = false
     #endif
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(AppModel.self) private var model
     @AppStorage(DefaultsKey.filesShowHidden) private var showHidden = false
     @Environment(\.panelShowsClose) private var hasClose
     #if os(macOS)
@@ -596,6 +597,16 @@ struct FileBrowser: View {
             Divider()
             if sessionID != nil {
                 Button("Session Folder", systemImage: "terminal") { onGo(startPath) }
+            }
+            if let conversation = sessionID.flatMap(model.openConversation), let working = conversation.workingFolder {
+                if working != path, working != startPath {
+                    Button("Working Folder", systemImage: "scope") { onGo(working) }
+                }
+                if working != path {
+                    Button("Use as Working Folder", systemImage: "checkmark.circle") {
+                        Task { await conversation.useWorkingFolder(path) }
+                    }
+                }
             }
             Button("Home", systemImage: "house") { onGo(homePath) }
             Button("Copy Path", systemImage: "doc.on.doc") { Pasteboard.string = path }

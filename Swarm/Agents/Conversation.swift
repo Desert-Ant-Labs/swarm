@@ -467,6 +467,19 @@ final class Conversation: ScreenShowing {
     // MARK: - Talking to the agent
 
     func send(_ text: String) async throws { try await input.send(text) }
+
+    /// The folder its file tools work in, for an agent that can move it: the one the transcript
+    /// last named, else the session's.
+    var workingFolder: String? {
+        guard agent.workingFolderCommand("") != nil else { return nil }
+        return agentFolder ?? session.path
+    }
+
+    /// Moves the agent's file tools to `path`, for an agent that can.
+    func useWorkingFolder(_ path: String) async {
+        guard let command = agent.workingFolderCommand(path) else { return }
+        try? await send(command)
+    }
     func enterCode(_ code: String) async { await input.enterCode(code) }
     /// When the user last interrupted the agent, so stopping manually doesn't trigger a finished haptic.
     @ObservationIgnored private(set) var lastInterruptedAt: Date?

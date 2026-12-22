@@ -208,6 +208,19 @@ struct DesertAntChatTests {
         #expect(TurnActivity.make(blocks: turn, status: state?.status, oneWord: true).title == "Waiting for server")
     }
 
+    @Test func dirMovesTheWorkingFolder() {
+        let lines = [
+            #"{"type":"session","cwd":"/Users/me/marketing","model":"qwen4-35b-a3b","timestamp":"2026-12-22T13:00:00Z","id":"r1"}"#,
+            #"{"type":"session_info","cwd":"/Users/me/launch-post","workspace":"/Users/me/launch-post","workspaceMode":"rw","timestamp":"2026-12-22T13:05:00Z","id":"r2"}"#,
+        ]
+        var thread = TranscriptThread(source: DesertAntTranscripts())
+        _ = thread.append(TranscriptRecorder.events(of: Data(lines.joined(separator: "\n").utf8), with: DesertAntTranscriptParser()),
+                          imagesIn: nil)
+        #expect(thread.agentFolder == "/Users/me/launch-post")
+        #expect(DesertAntPlugin().workingFolderCommand("/Users/me/My Notes") == "/dir /Users/me/My Notes")
+        #expect(ClaudePlugin().workingFolderCommand("/tmp") == nil)
+    }
+
     @Test func aStartingChatNamesTheModelItLoads() {
         let loading = DesertAntPlugin().read(screen: ["", "✱  Loading Qwen4 35B-A3B  45% "])
         #expect(loading.working)

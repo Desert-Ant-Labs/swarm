@@ -309,7 +309,10 @@ struct WorkspaceToolbar: ToolbarContent {
 
     private func openFiles(_ terminal: TerminalSession) async {
         var start = "~"
-        if let s = model.session(id: id) {
+        if let folder = model.openConversation(id: id)?.workingFolder {
+            // An agent whose tools work in a folder of their own opens there, not where its terminal sits.
+            start = folder
+        } else if let s = model.session(id: id) {
             start = await RemoteFiles.currentDirectory(of: s, on: terminal.host)
         } else if let shell = model.shell(id: id), !shell.folder.isEmpty {
             start = shell.folder

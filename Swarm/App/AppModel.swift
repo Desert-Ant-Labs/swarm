@@ -191,6 +191,9 @@ final class AppModel {
     /// How far apart two creation times can be and still be the same tmux session.
     private static let sameSessionTolerance: TimeInterval = 2
 
+    /// The session's conversation when one is open, without starting one.
+    func openConversation(id: String) -> Conversation? { conversations[id] }
+
     /// The session's agent conversation, kept only while it's the same tmux session by creation time.
     func conversation(for session: TmuxSession, host: Host) -> Conversation? {
         conversationOrder.removeAll { $0 == session.id }
