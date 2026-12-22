@@ -204,4 +204,19 @@ struct TurnActivityTests {
         #expect(StepsRow.settled([done, t]).map(\.id) == [done.id])
         #expect(StepsRow.settled([t, done]).map(\.id) == [t.id, done.id])
     }
+
+    @Test func aThoughtsFirstSentenceSkipsListNumbersAndMarkdown() {
+        func sentence(_ text: String) -> String? { StepsRow.thoughtSentence([thought(text, at: 1)]) }
+        #expect(sentence("The user wants improvements 1, 2, and 5 implemented:\n1. Cache the list.") == "The user wants improvements 1, 2, and 5 implemented")
+        #expect(sentence("The user wants 1 and 2 done: 1. Cache. 2. Sizes.") == "The user wants 1 and 2 done")
+        #expect(sentence("Use a cache, e.g. in `AgentInstalls`. Then the sizes.") == "Use a cache, e.g. in AgentInstalls.")
+        #expect(sentence("**Plan.** Read the file first") == "Plan.")
+        #expect(sentence("Version 1.1.8 is out. Next.") == "Version 1.1.8 is out.")
+    }
+
+    @Test func aThoughtsPreviewKeepsListsAndHeadings() {
+        #expect(TurnActivity.preview(of: "Now implement:\n\n**1. Cache.** Make it Codable.\nAnd store it.")
+                == "Now implement:\n\n**1. Cache.** Make it Codable. And store it.")
+        #expect(TurnActivity.preview(of: "## Plan\nSteps:\n- Read\n- Edit") == "**Plan**\nSteps:\n- Read\n- Edit")
+    }
 }

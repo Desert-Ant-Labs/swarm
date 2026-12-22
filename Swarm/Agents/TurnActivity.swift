@@ -143,10 +143,22 @@ struct TurnActivity: Equatable, Sendable {
     /// The start of a thought for a short look: whole paragraphs from the first while they fit
     /// in `limit`, or a first paragraph too long alone in its opening sentences, with "…" after
     /// when there is more to open.
+    /// Lines join into their paragraph, except a list item and a heading, which keep their own
+    /// line; a heading reads in bold, since the row shows inline Markdown only.
     static func preview(of thought: String, limit: Int = 600) -> String? {
-        let paragraphs = thought.components(separatedBy: "\n\n")
-            .map { $0.split(whereSeparator: \.isWhitespace).joined(separator: " ") }
-            .filter { !$0.isEmpty }
+        let paragraphs = thought.components(separatedBy: "\n\n").map { paragraph in
+            paragraph.split(separator: "\n")
+                .map { $0.split(whereSeparator: \.isWhitespace).joined(separator: " ") }
+                .filter { !$0.isEmpty }
+                .map { line in line.wholeMatch(of: #/#{1,6} +(.+)/#).map { (text: "**\($0.output.1)**", own: true) } ?? (text: line, own: false) }
+                .reduce(into: (text: "", afterHeading: false)) { joined, line in
+                    let ownLine = line.own || joined.afterHeading || line.text.contains(Self.listItem)
+                    joined.text += joined.text.isEmpty ? line.text : (ownLine ? "\n" : " ") + line.text
+                    joined.afterHeading = line.own
+                }
+                .text
+        }
+        .filter { !$0.isEmpty }
         guard let first = paragraphs.first else { return nil }
         let kept = fitting(paragraphs, in: limit, gap: 2)
         if !kept.isEmpty {
@@ -155,14 +167,32 @@ struct TurnActivity: Equatable, Sendable {
         }
         var sentences: [String] = []
         var start = first.startIndex
-        for end in first.matches(of: #/[.!?]["')\]]?\s+/#) {
-            sentences.append(first[start..<end.range.lowerBound] + first[end.range].trimmingCharacters(in: .whitespaces))
-            start = end.range.upperBound
+        for end in sentenceEnds(in: first) {
+            sentences.append(first[start..<end.lowerBound] + first[end].trimmingCharacters(in: .whitespaces))
+            start = end.upperBound
         }
         if start < first.endIndex { sentences.append(String(first[start...])) }
         let opening = fitting(sentences, in: limit, gap: 1)
         return (opening.isEmpty ? String(first.prefix(limit)) : opening.joined(separator: " ")) + " …"
     }
+
+    /// The start of a list item: "- ", "* ", "• ", "1. " or "1) ".
+    nonisolated(unsafe) static let listItem = #/^(?:[-*•]|\d+[.)]) /#
+
+    /// Where sentences end in `text`: a ".", "!" or "?" with any closing quote, bracket or
+    /// Markdown mark after it, then a space or the end. A list number ("1."), an initial and
+    /// a common abbreviation ("e.g.") end none.
+    nonisolated static func sentenceEnds(in text: String) -> [Range<String.Index>] {
+        text.matches(of: #/[.!?]["')\]*_`]*(?:\s+|$)/#).map(\.range).filter { end in
+            guard text[end].first == "." else { return true }
+            let word = text[..<end.lowerBound].split(whereSeparator: \.isWhitespace).last ?? ""
+            let bare = word.trimmingCharacters(in: CharacterSet(charactersIn: "*_`(\"'"))
+            guard bare.count > 1, !bare.allSatisfy(\.isNumber) else { return false }
+            return !abbreviations.contains(bare.lowercased())
+        }
+    }
+
+    private static let abbreviations: Set = ["e.g", "i.e", "etc", "vs", "cf", "approx", "incl", "mr", "ms", "dr", "no", "fig"]
 
     /// The most pieces from the start that fit in `limit` together, each set apart by `gap`.
     private static func fitting(_ pieces: [String], in limit: Int, gap: Int) -> [String] {

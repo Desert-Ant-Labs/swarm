@@ -86,7 +86,7 @@ struct NowRow: View {
                             .background(Theme.surface, in: RoundedRectangle.rounded(8))
                     }
                     if let thought = activity.thought {
-                        Text(showsWholeThought ? thought.full : thought.preview)
+                        InlineMarkdown(showsWholeThought ? thought.full : thought.preview)
                             .font(ChatStyle.font(13))
                             .foregroundStyle(.secondary)
                             .lineLimit(showsWholeThought ? nil : 12)

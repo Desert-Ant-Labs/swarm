@@ -59,13 +59,19 @@ struct StepsRow: View {
         return Text(sentence).italic()
     }
 
-    /// The first sentence of a run that is one thought with words, to show beside it.
+    /// The first sentence of a run that is one thought with words, to show beside it: from its
+    /// first line, without Markdown, up to a list that starts in the line, and without the colon
+    /// that led into a list.
     nonisolated static func thoughtSentence(_ calls: [ToolCall]) -> String? {
         guard calls.count == 1, let thought = calls.first, thought.category == .thinking else { return nil }
-        let flat = thought.detail.split(whereSeparator: \.isWhitespace).joined(separator: " ")
-        guard !flat.isEmpty else { return nil }
-        if let end = flat.firstMatch(of: #/[.!?](\s|$)/#) { return String(flat[..<end.range.lowerBound]) + String(flat[end.range].prefix(1)) }
-        return flat
+        var line = ToolCall.thoughtPreview(thought.detail, fallback: "")
+        guard !line.isEmpty else { return nil }
+        if let list = line.firstMatch(of: #/:\s+(?:[-*•]|\d+[.)])\s/#) { line = String(line[..<list.range.lowerBound]) }
+        if let end = TurnActivity.sentenceEnds(in: line).first {
+            line = String(line[..<end.lowerBound]) + String(line[end].prefix(1))
+        }
+        while line.hasSuffix(":") { line.removeLast() }
+        return line
     }
 
     /// The steps of the thread's last row that are settled while the agent works: without the
