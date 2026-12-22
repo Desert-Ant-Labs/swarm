@@ -6,7 +6,10 @@ struct SwarmCommands: Commands {
 
     var body: some Commands {
         CommandGroup(after: .textEditing) {
-            Button("Find in Conversation…") { model.findInConversation += 1 }
+            Button("Find…") {
+                // In a file being edited, its own find bar; anywhere else, the conversation.
+                if !EditorFind.showInFocusedEditor() { model.findInConversation += 1 }
+            }
                 .keyboardShortcut("f", modifiers: .command)
         }
         CommandMenu("Session") {

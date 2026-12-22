@@ -8,6 +8,8 @@ struct SourceEditor: NSViewRepresentable {
     let fileName: String
     /// A line (from 1) to put the cursor on and show.
     var focusLine: Int? = nil
+    /// Raised to show the find bar: each new value opens it once.
+    var findRequest = 0
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -26,6 +28,8 @@ struct SourceEditor: NSViewRepresentable {
         view.isContinuousSpellCheckingEnabled = false
         view.isGrammarCheckingEnabled = false
         view.isAutomaticTextCompletionEnabled = false
+        view.usesFindBar = true
+        view.isIncrementalSearchingEnabled = true
         view.textContainerInset = NSSize(width: Space.m, height: Space.m)
         view.textColor = .labelColor
         view.insertionPointColor = .labelColor
@@ -43,6 +47,10 @@ struct SourceEditor: NSViewRepresentable {
             view.undoManager?.removeAllActions()
             context.coordinator.highlight(view)
         }
+        if findRequest != context.coordinator.findShown {
+            context.coordinator.findShown = findRequest
+            if findRequest > 0 { DispatchQueue.main.async { EditorFind.show(in: view) } }
+        }
         if let focusLine, focusLine != context.coordinator.focusedLine {
             context.coordinator.focusedLine = focusLine
             DispatchQueue.main.async {
@@ -59,6 +67,7 @@ struct SourceEditor: NSViewRepresentable {
         var parent: SourceEditor
         private var completions = Completions()
         var focusedLine: Int?
+        var findShown = 0
         private var pending: Task<Void, Never>?
         private var completing = false
         private var lastLength = 0
@@ -115,5 +124,24 @@ struct SourceEditor: NSViewRepresentable {
             lastLength = storage.length
             completions.update(text: text, fileName: parent.fileName)
         }
+    }
+}
+
+/// The find bar of the file editor that has the keyboard: ⌘F opens it there and searches the
+/// conversation everywhere else.
+@MainActor
+enum EditorFind {
+    static func show(in view: NSTextView) {
+        view.window?.makeFirstResponder(view)
+        let item = NSMenuItem()
+        item.tag = NSTextFinder.Action.showFindInterface.rawValue
+        view.performFindPanelAction(item)
+    }
+
+    /// Opens the find bar of the focused file editor; false when no editor has the keyboard.
+    static func showInFocusedEditor() -> Bool {
+        guard let view = NSApp.keyWindow?.firstResponder as? NSTextView, view.usesFindBar else { return false }
+        show(in: view)
+        return true
     }
 }

@@ -8,6 +8,8 @@ struct SourceEditor: UIViewRepresentable {
     let fileName: String
     /// A line (from 1) to put the cursor on and show.
     var focusLine: Int? = nil
+    /// Raised to show the find bar: each new value opens it once.
+    var findRequest = 0
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -24,6 +26,7 @@ struct SourceEditor: UIViewRepresentable {
         view.inlinePredictionType = .no
         view.keyboardDismissMode = .interactive
         view.alwaysBounceVertical = true
+        view.isFindInteractionEnabled = true
         view.textContainerInset = UIEdgeInsets(top: Space.m, left: Space.m, bottom: Space.m, right: Space.m)
         view.delegate = context.coordinator
         view.text = text
@@ -42,6 +45,10 @@ struct SourceEditor: UIViewRepresentable {
             view.textStorage.replaceChanged(with: text)
             context.coordinator.highlight(view)
         }
+        if findRequest != context.coordinator.findShown {
+            context.coordinator.findShown = findRequest
+            if findRequest > 0 { DispatchQueue.main.async { EditorFind.show(in: view) } }
+        }
         if let focusLine, focusLine != context.coordinator.focusedLine {
             context.coordinator.focusedLine = focusLine
             DispatchQueue.main.async {
@@ -57,6 +64,7 @@ struct SourceEditor: UIViewRepresentable {
         var parent: SourceEditor
         let bar = CodeKeysBar()
         var focusedLine: Int?
+        var findShown = 0
         private var completions = Completions()
         private var pending: Task<Void, Never>?
 
@@ -181,5 +189,21 @@ final class CodeKeysBar: UIInputView {
         let button = UIButton(configuration: config, primaryAction: UIAction { _ in action() })
         button.accessibilityLabel = title == "⇥" ? "Tab" : title
         return button
+    }
+}
+
+/// The find bar of the file editor that has the keyboard: ⌘F opens it there and searches the
+/// conversation everywhere else.
+@MainActor
+enum EditorFind {
+    static func show(in view: UITextView) {
+        view.findInteraction?.presentFindNavigator(showingReplace: false)
+    }
+
+    /// Opens the find bar of the focused file editor; false when no editor has the keyboard.
+    static func showInFocusedEditor() -> Bool {
+        guard let view = Keyboard.focused as? UITextView, view.isFindInteractionEnabled else { return false }
+        show(in: view)
+        return true
     }
 }

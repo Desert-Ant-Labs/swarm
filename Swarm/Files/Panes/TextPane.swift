@@ -55,6 +55,9 @@ struct TextPane: View {
     static let presenterSize: CGFloat = 28
     /// A narrow panel moves Edit into the menu.
     @State private var narrow = false
+    /// Raised to open the editor's find bar; back to 0 when editing ends, so a new editor
+    /// doesn't open it again.
+    @State private var findRequest = 0
 
     private var wrapKey: String {
         DefaultsKey.fileWrap(ext: (doc.name as NSString).pathExtension.lowercased())
@@ -88,7 +91,7 @@ struct TextPane: View {
                 }
         }
         .onChange(of: mode) { _, new in
-            if new == .preview { editLine = nil }
+            if new == .preview { editLine = nil; findRequest = 0 }
             if new == .edit { selection.clear() }
         }
         .onChange(of: presenting) { _, on in if on { selection.clear() } }
@@ -118,6 +121,13 @@ struct TextPane: View {
         } message: {
             Text("\(doc.name) changed since you opened it. Overwrite it with your version, or reload and lose your edits?")
         }
+    }
+
+    /// Searches the file in the editor's find bar, opening the editor when only the preview shows.
+    private func find() {
+        guard !presenting else { return }
+        if mode == .preview { withAnimation(Motion.quick) { mode = .edit } }
+        findRequest += 1
     }
 
     private func toggleEdit() {
@@ -221,6 +231,9 @@ struct TextPane: View {
                         }))
                     Divider()
                 }
+                if !presenting {
+                    Button("Find", systemImage: "magnifyingglass", action: find)
+                }
                 Button("Reload", systemImage: "arrow.clockwise") { Task { await doc.reload() } }
                     .keyboardShortcut("r", modifiers: .command)
                 if doc.isMarkdown, !presenting, mode != .edit {
@@ -281,7 +294,7 @@ struct TextPane: View {
     }
 
     private var editor: some View {
-        SourceEditor(text: $doc.text, fileName: doc.name, focusLine: editLine)
+        SourceEditor(text: $doc.text, fileName: doc.name, focusLine: editLine, findRequest: findRequest)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
