@@ -22,6 +22,8 @@ struct FileBrowser: View {
     @State private var historyOf: RemoteEntry?
     @State private var changes: RemoteEntry?
     @State private var showsRepository = false
+    /// The sheet that changes the chat's working folder.
+    @State private var changingWorkingFolder = false
     @State private var loading = false
     @State private var error: String?
     @State private var query = ""
@@ -157,6 +159,14 @@ struct FileBrowser: View {
                 }
             }
         }
+        .sheet(isPresented: $changingWorkingFolder) {
+            if let conversation = sessionID.flatMap(model.openConversation) {
+                WorkingFolderSheet(conversation: conversation, host: host, home: homePath)
+                    #if os(iOS)
+                    .presentationDetents([.medium])
+                    #endif
+            }
+        }
         .sheet(isPresented: $showsRepository) {
             if let git {
                 GitSheet { GitRepositoryView(host: host, status: git, onOpenFolder: onGo) }
@@ -210,7 +220,10 @@ struct FileBrowser: View {
         .onExitCommand { selected = [] }
         #endif
         #if DEBUG
-        .onAppear { if let q = DebugFlag.fileSearch.value { filtering = true; query = q } }
+        .onAppear {
+            if let q = DebugFlag.fileSearch.value { filtering = true; query = q }
+            if DebugFlag.workingFolderSheet.isSet { changingWorkingFolder = true }
+        }
         #if os(iOS)
         .onChange(of: entries) {
             guard !selecting, let names = DebugFlag.fileSelect.value else { return }
@@ -598,18 +611,18 @@ struct FileBrowser: View {
                 .keyboardShortcut("r", modifiers: .command)
             Toggle("Hidden Files", systemImage: "eye", isOn: $showHidden)
             Divider()
-            if sessionID != nil {
-                Button("Session Folder", systemImage: "terminal") { onGo(startPath) }
-            }
+            // A chat with a working folder offers that, and a sheet to change it; another
+            // session its own folder, when it's somewhere else.
             if let conversation = sessionID.flatMap(model.openConversation), let working = conversation.workingFolder {
-                if working != path, working != startPath {
-                    Button("Working Folder", systemImage: "scope") { onGo(working) }
-                }
                 if working != path {
+                    Button("Working Folder", systemImage: "scope") { onGo(working) }
                     Button("Use as Working Folder", systemImage: "checkmark.circle") {
                         Task { await conversation.useWorkingFolder(path) }
                     }
                 }
+                Button("Change Working Folder…", systemImage: "folder.badge.gearshape") { changingWorkingFolder = true }
+            } else if sessionID != nil, path != startPath {
+                Button("Session Folder", systemImage: "terminal") { onGo(startPath) }
             }
             Button("Home", systemImage: "house") { onGo(homePath) }
             Button("Copy Path", systemImage: "doc.on.doc") { Pasteboard.string = path }
