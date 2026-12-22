@@ -28,6 +28,13 @@ enum AgentInstalls {
         case failed(String)
     }
 
+    /// The models read for `agent` on `host` last time, so New Session shows them at once
+    /// while it reads them again.
+    static func savedModels(agent: String, host: String) -> [AgentModel]? {
+        guard let data = UserDefaults.standard.data(forKey: DefaultsKey.newSessionModels(host: host, agent: agent)) else { return nil }
+        return try? JSONDecoder().decode([AgentModel].self, from: data)
+    }
+
     /// Sets `host` up for `agent` when it needs it, telling `settingUp` what that does, then reads
     /// the models the agent can start on there.
     static func models(of agent: any AgentPlugin, on host: Host, settingUp: (String) -> Void) async -> ModelList {
@@ -45,6 +52,9 @@ enum AgentInstalls {
             }
         }
         guard let models = try? await pool.run(list, on: host) else { return silent }
+        if let data = try? JSONEncoder().encode(models) {
+            UserDefaults.standard.set(data, forKey: DefaultsKey.newSessionModels(host: host.name, agent: agent.kind.rawValue))
+        }
         return .ready(models)
     }
 

@@ -119,6 +119,17 @@ struct ViewConversationTests {
         #expect(NewSessionView.defaultSessionName(for: "", running: []) == "")
     }
 
+    @Test func newSessionPicksTheModelLastStartedOnTheMachine() {
+        let models = [AgentModel(id: "a", name: "A"), AgentModel(id: "b", name: "B")]
+        // Opening, or another machine: the one last started there, else the first.
+        #expect(NewSessionView.modelChoice(in: models, keeping: nil, remembered: "b") == "b")
+        #expect(NewSessionView.modelChoice(in: models, keeping: nil, remembered: "gone") == "a")
+        #expect(NewSessionView.modelChoice(in: [], keeping: nil, remembered: "a") == "")
+        // The list read again: a choice made meanwhile stays while it's listed.
+        #expect(NewSessionView.modelChoice(in: models, keeping: "a", remembered: "b") == "a")
+        #expect(NewSessionView.modelChoice(in: models, keeping: "gone", remembered: "b") == "b")
+    }
+
     @Test func bookModeFoldCentersTrailingPanelOnVerticalCrease() {
         // Centered vertical fold (book mode): split lands right on fold.midX.
         let vertical = CGRect(x: 374, y: 0, width: 12, height: 820)

@@ -93,7 +93,7 @@ protocol AgentPlugin: Sendable {
 }
 
 /// A model an agent can start on, as New Session lists it.
-struct AgentModel: Identifiable, Equatable, Sendable {
+struct AgentModel: Identifiable, Equatable, Sendable, Codable {
     let id: String
     let name: String
     /// A fact that sets it apart in the list, such as its size on disk.

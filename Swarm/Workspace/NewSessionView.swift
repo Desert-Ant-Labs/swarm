@@ -16,6 +16,8 @@ struct NewSessionView: View {
     /// What the machine is doing to get ready for the agent, shown while it does.
     @State private var settingUp: String?
     @State private var modelID = ""
+    /// Counts Try Again's taps: part of the Model row's task id, so a tap reads the models again.
+    @State private var modelsReload = 0
     /// Whether the folder exists on the machine; nil until the check answers.
     @State private var folderExists: Bool?
     /// The name filled in from the folder, replaced while it's still what's in the field.
@@ -152,7 +154,7 @@ struct NewSessionView: View {
             directoryFocused = true
         }
         .task(id: hostName) { await findAgents(on: hostName) }
-        .task(id: [hostName, agentKind]) { await findModels() }
+        .task(id: [hostName, agentKind, String(modelsReload)]) { await findModels() }
         .task(id: [hostName, folder]) { await checkFolder() }
         .onChange(of: hostName) { old, new in
             if directory.isEmpty || directory == startFolder(on: old) {
@@ -191,7 +193,15 @@ struct NewSessionView: View {
                     modelSection("Download", list.filter { !$0.onMachine })
                 } label: {
                     HStack(spacing: Space.s) {
-                        Text(pickedModel?.name ?? "")
+                        // A download's size under its name, so the cost stays with the choice.
+                        VStack(alignment: .trailing, spacing: 1) {
+                            Text(pickedModel?.name ?? "")
+                            if let detail = pickedModel?.detail, pickedModel?.onMachine == false {
+                                Text(detail)
+                                    .font(.caption2)
+                                    .foregroundStyle(.tertiary)
+                            }
+                        }
                         Image(systemName: "chevron.up.chevron.down")
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(.tertiary)
@@ -201,7 +211,11 @@ struct NewSessionView: View {
             case .ready:
                 Text("None").foregroundStyle(.secondary)
             case .failed:
-                Text("Unavailable").foregroundStyle(.secondary)
+                HStack(spacing: Space.m) {
+                    Text("Unavailable").foregroundStyle(.secondary)
+                    Button("Try Again") { modelsReload += 1 }
+                        .buttonStyle(.borderless)
+                }
             case nil:
                 HStack(spacing: Space.s) {
                     if let settingUp { Text("\(settingUp)…").foregroundStyle(.secondary) }
@@ -220,25 +234,39 @@ struct NewSessionView: View {
     /// An agent that lists models starts only on one of them. Attaching starts nothing.
     private var needsModel: Bool { agent?.launchModels != nil && pickedModel == nil && !taken }
 
-    /// Sets the machine up for the chosen agent when it needs it, then reads its models, keeping
-    /// the one last started there.
+    /// Sets the machine up for the chosen agent when it needs it, then reads its models. The
+    /// models read there last time show meanwhile, unless the machine has setting up to do:
+    /// then the row says what it does, and nothing starts before it's done. A machine that
+    /// doesn't answer shows as unavailable, since nothing could start there.
     private func findModels() async {
-        models = nil
+        guard let agent, agent.launchModels != nil, let host = model.hosts.host(named: hostName) else {
+            models = nil
+            return
+        }
         settingUp = nil
-        guard let agent, agent.launchModels != nil, let host = model.hosts.host(named: hostName) else { return }
+        let remembered = UserDefaults.standard.string(forKey: DefaultsKey.newSessionModel(host: hostName, agent: agent.kind.rawValue))
+        let saved = AgentInstalls.savedModels(agent: agent.kind.rawValue, host: hostName)
+        models = saved.map { .ready($0) }
+        modelID = Self.modelChoice(in: saved ?? [], keeping: nil, remembered: remembered)
         var setUp = false
         let found = await AgentInstalls.models(of: agent, on: host) { step in
             settingUp = step
+            models = nil
             setUp = true
         }
         guard !Task.isCancelled else { return }
-        if case .ready(let list) = found {
-            let last = UserDefaults.standard.string(forKey: DefaultsKey.newSessionModel(host: hostName, agent: agent.kind.rawValue))
-            modelID = list.first { $0.id == last }?.id ?? list.first?.id ?? ""
-        }
         settingUp = nil
         models = found
+        // A choice made while the models were read again stays, if it's still there.
+        if case .ready(let list) = found { modelID = Self.modelChoice(in: list, keeping: modelID, remembered: remembered) }
         if setUp { await findAgents(on: hostName) }
+    }
+
+    /// The model the row picks: the one already picked when it's still listed, else the one
+    /// last started on this machine, else the first.
+    nonisolated static func modelChoice(in models: [AgentModel], keeping current: String?, remembered: String?) -> String {
+        if let current, models.contains(where: { $0.id == current }) { return current }
+        return models.first { $0.id == remembered }?.id ?? models.first?.id ?? ""
     }
 
     private var nameField: some View {

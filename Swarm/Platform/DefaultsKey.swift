@@ -44,6 +44,8 @@ enum DefaultsKey {
     static func newSessionRecentFolders(host: String) -> String { "newSession.recentFolders.\(host)" }
     static let newSessionInstalledAgents = "newSession.installedAgents"
     static func newSessionModel(host: String, agent: String) -> String { "newSession.model.\(agent).\(host)" }
+    /// The model list read for an agent on a machine last time, so the Model row shows it right away.
+    static func newSessionModels(host: String, agent: String) -> String { "newSession.models.\(agent).\(host)" }
 
     static let hosts = "hosts"
     static let defaultHost = "hosts.default"
