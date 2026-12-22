@@ -166,9 +166,15 @@ struct NewSessionView: View {
     @ViewBuilder
     private func modelSection(_ title: String, _ models: [AgentModel]) -> some View {
         if !models.isEmpty {
+            // A toggle per model, not a picker: an inline picker is a menu section of its own,
+            // and its untitled section took the place of this one's header. The size goes on a
+            // second, smaller line, so a long name doesn't push it onto a line by itself.
             Section(title) {
                 ForEach(models) { m in
-                    Text(m.detail.map { "\(m.name) · \($0)" } ?? m.name).tag(m.id)
+                    Toggle(isOn: Binding(get: { modelID == m.id }, set: { if $0 { modelID = m.id } })) {
+                        Text(m.name)
+                        if let detail = m.detail { Text(detail) }
+                    }
                 }
             }
         }
@@ -181,12 +187,8 @@ struct NewSessionView: View {
             switch models {
             case .ready(let list) where !list.isEmpty:
                 Menu {
-                    Picker("Model", selection: $modelID) {
-                        modelSection("On \(hostName)", list.filter(\.onMachine))
-                        modelSection("Download", list.filter { !$0.onMachine })
-                    }
-                    .pickerStyle(.inline)
-                    .labelsHidden()
+                    modelSection("Available", list.filter(\.onMachine))
+                    modelSection("Download", list.filter { !$0.onMachine })
                 } label: {
                     HStack(spacing: Space.s) {
                         Text(pickedModel?.name ?? "")
