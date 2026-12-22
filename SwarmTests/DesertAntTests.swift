@@ -30,8 +30,10 @@ struct DesertAntTests {
         let models = DesertAntPlugin.models(in: catalog + "\n@@doctor\n" + doctor + cards)
         #expect(models.map(\.id) == ["qwen3.5-4b", "inkling-2-mini", "qwen3.5-9b", "gemma-4-e2b"])
         #expect(models.map(\.onMachine) == [true, true, false, false])
-        let size = { ByteCountFormatter.string(fromByteCount: $0, countStyle: .file) }
+        // The unit against the number, in the formatter's own digits for the locale.
+        let size = { String(ByteCountFormatter.string(fromByteCount: $0, countStyle: .file).filter { !$0.isWhitespace }) }
         #expect(models.map(\.detail) == [nil, size(9_900_000_000), size(4_785_012_736), size(3_752_525_824)])
+        #expect(models.compactMap(\.detail).allSatisfy { $0.hasSuffix("GB") && !$0.contains(where: \.isWhitespace) })
         #expect(models.first?.name == "Qwen3.5 4B")
     }
 

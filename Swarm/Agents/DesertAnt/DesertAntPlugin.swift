@@ -262,7 +262,8 @@ struct DesertAntPlugin: AgentPlugin {
                   (entry["compatibility"] as? String)?.hasPrefix("supported") != false else { return nil }
             let local = entry["localPath"] is String || downloaded.contains(id)
             let size = ((entry["sizeBytes"] as? NSNumber)?.int64Value ?? bytes[id]).map {
-                ByteCountFormatter.string(fromByteCount: $0, countStyle: .file)
+                // "11.37GB": the unit against the number, as Desert Ant writes sizes.
+                String(ByteCountFormatter.string(fromByteCount: $0, countStyle: .file).filter { !$0.isWhitespace })
             }
             return AgentModel(id: id, name: entry["name"] as? String ?? id, detail: size, onMachine: local)
         }
