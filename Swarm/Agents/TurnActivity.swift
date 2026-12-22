@@ -13,10 +13,11 @@ struct TurnActivity: Equatable, Sendable {
         case writing
     }
 
-    /// A thought whole, and its start for a short look.
+    /// A thought whole, and its end for a short look, with whether there's more before it.
     struct Thought: Equatable, Sendable {
         var full: String
-        var preview: String
+        var latest: String
+        var cut = false
     }
 
     /// What goes under the title: the command a step runs.
@@ -75,8 +76,8 @@ struct TurnActivity: Equatable, Sendable {
         }
         // Counting needs the turn's start; a turn older than the thread's loaded tail has none.
         if start != nil { activity.steps = calls.filter { $0.category != .thinking }.count }
-        if let newest = calls.last(where: { $0.category == .thinking && !$0.detail.isEmpty }), let preview = Self.preview(of: newest.detail) {
-            activity.thought = Thought(full: newest.detail.trimmingCharacters(in: .whitespacesAndNewlines), preview: preview)
+        if let newest = calls.last(where: { $0.category == .thinking && !$0.detail.isEmpty }), let latest = Self.latest(of: newest.detail) {
+            activity.thought = Thought(full: newest.detail.trimmingCharacters(in: .whitespacesAndNewlines), latest: latest.text, cut: latest.cut)
         }
         guard let last = turn.last else { return named(activity, by: status, oneWord: oneWord) }
         switch last.content {
@@ -140,13 +141,31 @@ struct TurnActivity: Equatable, Sendable {
         return line.isEmpty ? nil : .command(line)
     }
 
-    /// The start of a thought for a short look: whole paragraphs from the first while they fit
-    /// in `limit`, or a first paragraph too long alone in its opening sentences, with "…" after
-    /// when there is more to open.
-    /// Lines join into their paragraph, except a list item and a heading, which keep their own
-    /// line; a heading reads in bold, since the row shows inline Markdown only.
-    static func preview(of thought: String, limit: Int = 600) -> String? {
-        let paragraphs = thought.components(separatedBy: "\n\n").map { paragraph in
+    /// The end of a thought for a short look: what the agent thinks now, as the thought grows.
+    /// Whole paragraphs from the last while they fit in `limit`, or the last paragraph's
+    /// closing sentences when it's too long alone. Paragraphs end in a line break rather than
+    /// a blank line, so a few lines hold more. `cut` says there's more before it to open.
+    static func latest(of thought: String, limit: Int = 480) -> (text: String, cut: Bool)? {
+        let paragraphs = paragraphs(of: thought)
+        guard let last = paragraphs.last else { return nil }
+        let kept = Array(fitting(Array(paragraphs.reversed()), in: limit, gap: 1).reversed())
+        if !kept.isEmpty { return (kept.joined(separator: "\n"), kept.count < paragraphs.count) }
+        var sentences: [String] = []
+        var start = last.startIndex
+        for end in sentenceEnds(in: last) {
+            sentences.append(last[start..<end.lowerBound] + last[end].trimmingCharacters(in: .whitespaces))
+            start = end.upperBound
+        }
+        if start < last.endIndex { sentences.append(String(last[start...])) }
+        let closing = Array(fitting(Array(sentences.reversed()), in: limit, gap: 1).reversed())
+        return (closing.isEmpty ? String(last.suffix(limit)) : closing.joined(separator: " "), true)
+    }
+
+    /// A thought's paragraphs, each on one line: its lines join, except a list item and a
+    /// heading, which keep their own line; a heading reads in bold, since the row shows
+    /// inline Markdown only.
+    nonisolated static func paragraphs(of thought: String) -> [String] {
+        thought.components(separatedBy: "\n\n").map { paragraph in
             paragraph.split(separator: "\n")
                 .map { $0.split(whereSeparator: \.isWhitespace).joined(separator: " ") }
                 .filter { !$0.isEmpty }
@@ -159,21 +178,6 @@ struct TurnActivity: Equatable, Sendable {
                 .text
         }
         .filter { !$0.isEmpty }
-        guard let first = paragraphs.first else { return nil }
-        let kept = fitting(paragraphs, in: limit, gap: 2)
-        if !kept.isEmpty {
-            let text = kept.joined(separator: "\n\n")
-            return kept.count < paragraphs.count ? text + " …" : text
-        }
-        var sentences: [String] = []
-        var start = first.startIndex
-        for end in sentenceEnds(in: first) {
-            sentences.append(first[start..<end.lowerBound] + first[end].trimmingCharacters(in: .whitespaces))
-            start = end.upperBound
-        }
-        if start < first.endIndex { sentences.append(String(first[start...])) }
-        let opening = fitting(sentences, in: limit, gap: 1)
-        return (opening.isEmpty ? String(first.prefix(limit)) : opening.joined(separator: " ")) + " …"
     }
 
     /// The start of a list item: "- ", "* ", "• ", "1. " or "1) ".
@@ -248,7 +252,7 @@ struct TurnActivity: Equatable, Sendable {
     }
 
     /// "36s", "1m 12s", "1h 4m".
-    static func elapsed(_ seconds: TimeInterval) -> String {
+    nonisolated static func elapsed(_ seconds: TimeInterval) -> String {
         let s = max(Int(seconds), 0)
         if s < 60 { return "\(s)s" }
         if s < 3600 { return "\(s / 60)m \(String(format: "%02d", s % 60))s" }

@@ -92,13 +92,19 @@ struct NowRow: View {
                             .background(Theme.surface, in: RoundedRectangle.rounded(8))
                     }
                     if let thought = activity.thought {
-                        InlineMarkdown(showsWholeThought ? thought.full : thought.preview)
-                            .font(ChatStyle.font(13))
-                            .foregroundStyle(.secondary)
-                            .lineLimit(showsWholeThought ? nil : 12)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .contentShape(Rectangle())
-                            .onTapGesture { withAnimation(Motion.quick) { showsWholeThought.toggle() } }
+                        Group {
+                            if showsWholeThought {
+                                InlineMarkdown(thought.full)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            } else {
+                                ThoughtWindow(text: thought.latest, cut: thought.cut)
+                            }
+                        }
+                        .font(ChatStyle.font(13))
+                        .foregroundStyle(.secondary)
+                        .contentShape(Rectangle())
+                        .onTapGesture { withAnimation(Motion.quick) { showsWholeThought.toggle() } }
+                        .accessibilityHint(showsWholeThought ? "Shows the newest lines" : "Shows the whole thought")
                     }
                 }
                 .padding(.leading, NowRow.indent)
@@ -109,6 +115,29 @@ struct NowRow: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityElement(children: .combine)
             .accessibilityLabel("\(agent): \(activity.title)\(elapsed.map { ", \($0)" } ?? "")")
+        }
+    }
+
+    /// The newest lines of a thought, as it grows: a window a few lines tall on the end of
+    /// it, the oldest line fading out at the top when there's more above.
+    private struct ThoughtWindow: View {
+        let text: String
+        let cut: Bool
+        @State private var height: CGFloat = 0
+        static var window: CGFloat { ChatStyle.size(74) }
+
+        var body: some View {
+            let overflows = cut || height > Self.window
+            InlineMarkdown(text)
+                .fixedSize(horizontal: false, vertical: true)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+                .frame(maxWidth: .infinity, maxHeight: Self.window, alignment: .bottomLeading)
+                .clipped()
+                .mask {
+                    LinearGradient(stops: [.init(color: overflows ? .clear : .black, location: 0),
+                                           .init(color: .black, location: overflows ? 0.45 : 0)],
+                                   startPoint: .top, endPoint: .bottom)
+                }
         }
     }
 

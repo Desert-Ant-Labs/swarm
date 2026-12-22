@@ -16,7 +16,7 @@ struct StepsRow: View {
                         .font(ChatStyle.font(12.5, weight: .regular))
                         .frame(width: ChatStyle.size(Size.stepIcon))
                     Self.headline(calls)
-                        .lineLimit(Self.thoughtSentence(calls) == nil ? 1 : 2)
+                        .lineLimit(Self.thoughtSentence(calls) == nil || Self.longThought(calls) != nil ? 1 : 2)
                         .fixedSize(horizontal: false, vertical: true)
                     if calls.contains(where: \.isError) {
                         Image(systemName: "exclamationmark.circle")
@@ -52,11 +52,22 @@ struct StepsRow: View {
         return actions.count == 1 ? actions[0].symbol : "list.bullet"
     }
 
-    /// The row's words: what the steps did, or a lone thought's first sentence.
+    /// The row's words: what the steps did, a long thought's length in time, or a short
+    /// thought's first sentence.
     static func headline(_ calls: [ToolCall]) -> Text {
-        // A lone thought reads as its first sentence; its icon says it's a thought.
+        if let took = longThought(calls) { return Text("Thought for \(took)") }
+        // A short thought reads as its first sentence; its icon says it's a thought.
         guard let sentence = thoughtSentence(calls) else { return Text(describe(calls)) }
         return Text(sentence).italic()
+    }
+
+    /// How long a lone thought of several paragraphs took, "3m 29s": its opening sentence
+    /// says little of where it went, and opening the row shows it all.
+    nonisolated static func longThought(_ calls: [ToolCall]) -> String? {
+        guard calls.count == 1, let thought = calls.first, thought.category == .thinking,
+              TurnActivity.paragraphs(of: thought.detail).count > 2 || thought.detail.count > 600,
+              let start = thought.startedAt, let end = thought.finishedAt, end.timeIntervalSince(start) >= 1 else { return nil }
+        return TurnActivity.elapsed(end.timeIntervalSince(start))
     }
 
     /// The first sentence of a run that is one thought with words, to show beside it: from its

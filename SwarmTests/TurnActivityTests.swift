@@ -92,18 +92,22 @@ struct TurnActivityTests {
         #expect(activity.detail == .command("ls -la results/"))
     }
 
-    @Test func aThoughtShowsItsStartWithMoreToOpen() throws {
-        let long = "The flags are missing. So run the suite first.\n\n" + String(repeating: "The kernel reads the cache in blocks. ", count: 40)
+    @Test func aThoughtShowsItsNewestLines() throws {
+        let long = String(repeating: "The kernel reads the cache in blocks. ", count: 40) + "\n\nThe flags are missing. So run the suite first."
         let blocks = [user(0), ChatBlock(id: "s", content: .tools([thought(long, at: 9)]), date: t0 + 9)]
         let activity = TurnActivity.make(blocks: blocks, status: nil)
         #expect(activity.phase == .thinking)
-        #expect(activity.thought?.preview == "The flags are missing. So run the suite first. …")
-        #expect(TurnActivity.preview(of: "First idea.\n\nSecond idea. Then a third.") == "First idea.\n\nSecond idea. Then a third.")
-        let paragraph = String(repeating: "Word word word. ", count: 100)
-        let cut = try #require(TurnActivity.preview(of: paragraph + "\n\nLater."))
-        #expect(cut.hasPrefix("Word word word."))
-        #expect(cut.hasSuffix("word. …"))
-        #expect(cut.count <= 602)
+        #expect(activity.thought?.latest == "The flags are missing. So run the suite first.")
+        #expect(activity.thought?.cut == true)
+        let short = try #require(TurnActivity.latest(of: "First idea.\n\nSecond idea. Then a third."))
+        #expect(short.text == "First idea.\nSecond idea. Then a third.")
+        #expect(short.cut == false)
+        // One paragraph too long alone: its closing sentences.
+        let paragraph = String(repeating: "Word word word. ", count: 100) + "Last one."
+        let end = try #require(TurnActivity.latest(of: paragraph))
+        #expect(end.text.hasSuffix("word. Last one."))
+        #expect(end.text.count <= 480)
+        #expect(end.cut)
         #expect(activity.since == t0 + 9)
     }
 
@@ -214,9 +218,22 @@ struct TurnActivityTests {
         #expect(sentence("Version 1.1.8 is out. Next.") == "Version 1.1.8 is out.")
     }
 
-    @Test func aThoughtsPreviewKeepsListsAndHeadings() {
-        #expect(TurnActivity.preview(of: "Now implement:\n\n**1. Cache.** Make it Codable.\nAnd store it.")
-                == "Now implement:\n\n**1. Cache.** Make it Codable. And store it.")
-        #expect(TurnActivity.preview(of: "## Plan\nSteps:\n- Read\n- Edit") == "**Plan**\nSteps:\n- Read\n- Edit")
+    @Test func aThoughtsNewestLinesKeepListsAndHeadings() {
+        #expect(TurnActivity.latest(of: "Now implement:\n\n**1. Cache.** Make it Codable.\nAnd store it.")?.text
+                == "Now implement:\n**1. Cache.** Make it Codable. And store it.")
+        #expect(TurnActivity.latest(of: "## Plan\nSteps:\n- Read\n- Edit")?.text == "**Plan**\nSteps:\n- Read\n- Edit")
+    }
+
+    @Test func aLongThoughtReadsAsTheTimeItTook() {
+        var long = thought(String(repeating: "A step in the reasoning. ", count: 40), at: 0)
+        long.startedAt = t0
+        long.finishedAt = t0 + 209
+        #expect(StepsRow.longThought([long]) == "3m 29s")
+        // A short one reads as its first sentence.
+        var short = thought("Check the cache. Then the flags.", at: 0)
+        short.startedAt = t0
+        short.finishedAt = t0 + 30
+        #expect(StepsRow.longThought([short]) == nil)
+        #expect(StepsRow.thoughtSentence([short]) == "Check the cache.")
     }
 }
