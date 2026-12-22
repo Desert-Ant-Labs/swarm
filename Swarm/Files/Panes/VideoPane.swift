@@ -14,7 +14,7 @@ struct VideoPane: View {
     var body: some View {
         Group {
             if let player {
-                VideoPlayer(player: player)
+                PlayerView(player: player)
                     .transition(.opacity)
             } else if let error {
                 LoadFailedState(name: doc.name, host: doc.host, symbol: "film", error: error) { await load() }
@@ -64,3 +64,29 @@ struct VideoPane: View {
         FileWindowMenu(doc: doc)
     }
 }
+
+#if os(macOS)
+/// AppKit's player view. SwiftUI's `VideoPlayer` crashes on macOS 27 as it's made: its AVKit
+/// overlay can't find a class it subclasses, so a session whose panel had a video open would
+/// take the app down on opening.
+private struct PlayerView: NSViewRepresentable {
+    let player: AVPlayer
+
+    func makeNSView(context: Context) -> AVPlayerView {
+        let view = AVPlayerView()
+        view.controlsStyle = .floating
+        view.showsFullScreenToggleButton = true
+        view.player = player
+        return view
+    }
+
+    func updateNSView(_ view: AVPlayerView, context: Context) {
+        if view.player !== player { view.player = player }
+    }
+}
+#else
+private struct PlayerView: View {
+    let player: AVPlayer
+    var body: some View { VideoPlayer(player: player) }
+}
+#endif
