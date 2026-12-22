@@ -16,6 +16,11 @@ final class AgentExtrasReader {
     }
 
     private(set) var usage: SessionUsage?
+
+    #if DEBUG
+    /// Demo mode's usage, which no machine reports.
+    func showDemo(_ usage: SessionUsage) { self.usage = usage }
+    #endif
     /// Read from the host's settings, so every session of this agent on the host shares it: a
     /// switch to another account shows in all of them at once, not in each on its own clock.
     var account: AgentAccount? { HostAccounts.shared.accounts[accountKey] }

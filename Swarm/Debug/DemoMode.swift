@@ -126,6 +126,17 @@ enum DemoMode {
 
     // MARK: - Conversation
 
+    /// The usage a demo chat shows under its composer: a Desert Ant chat's context, capped by
+    /// the Mac's memory.
+    static func usage(for agent: any AgentPlugin) -> SessionUsage? {
+        guard agent.kind == AgentKind("desert-ant") else { return nil }
+        var usage = SessionUsage(model: "Qwen4 35B-A3B", effort: "Silver", contextPercent: 9, limits: [], onAPIKey: false)
+        usage.contextTokens = "6.2K of 64K"
+        usage.contextNote = DesertAntTranscripts.contextNote(window: 65536, max: 262_144,
+            note: "At 256K tokens the model and its context cache need 30.1GB, more than the 26.8GB of available GPU memory.")
+        return usage
+    }
+
     /// The transcript a demo session shows, in Claude Code's format.
     static func transcript(for session: TmuxSession) -> String {
         if session.run?.kind == AgentKind("desert-ant") { return antChat }

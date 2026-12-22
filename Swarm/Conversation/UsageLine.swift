@@ -57,11 +57,16 @@ struct UsageLine: View {
             #if os(macOS)
             .onHover { over in withAnimation(Motion.quick) { hovering = over } }
             #endif
+            #if DEBUG
+            .task { if DebugFlag.usageOpen.isSet { try? await Task.sleep(for: .seconds(2)); showing = true } }
+            #endif
             .accessibilityLabel("Usage")
             .accessibilityValue("\(shown.label) \(shown.percent)%")
             .popover(isPresented: $showing) {
                 UsageDetail(usage: usage, account: account, apiKeyNote: apiKeyNote)
                     .presentationCompactAdaptation(.popover)
+                    // Solid: as glass, the composer's buttons showed through the numbers.
+                    .presentationBackground(Theme.elevated)
             }
         }
         .font(ChatStyle.font(13))
@@ -135,19 +140,9 @@ private struct UsageDetail: View {
                         percent: limit.percent)
                 }
             }
-            // Nothing counted yet, such as a chat before its first reply: say so rather than open empty.
-            if usage.limits.isEmpty, usage.contextPercent == nil {
-                Text("Context").font(.subheadline)
-                Text("Counted once the first reply is done.").font(.footnote).foregroundStyle(.secondary)
-            }
-            if let context = usage.contextPercent {
+            if usage.contextPercent != nil || usage.limits.isEmpty {
                 if !usage.limits.isEmpty { Divider() }
-                VStack(alignment: .leading, spacing: Space.s) {
-                    row("Context", detail: usage.contextTokens, percent: context)
-                    if let note = usage.contextNote {
-                        Text(note).font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                    }
-                }
+                ContextDetail(usage: usage)
             }
         }
         .padding(Space.l)
@@ -164,14 +159,72 @@ private struct UsageDetail: View {
                     .foregroundStyle(Theme.usage(percent) ?? .primary)
             }
             .font(.subheadline)
-            GeometryReader { geo in
-                ZStack(alignment: .leading) {
-                    Capsule().fill(Theme.track)
-                    Capsule().fill(Theme.usage(percent) ?? Theme.accent)
-                        .frame(width: geo.size.width * CGFloat(min(percent, 100)) / 100)
+            UsageBar(percent: percent, height: 4)
+        }
+    }
+}
+
+/// How much of the context the conversation takes: the tokens used, large, out of the
+/// window, a bar, and why the window is the size it is. Before the first reply is counted,
+/// it says so instead.
+private struct ContextDetail: View {
+    let usage: SessionUsage
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.s) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("Context").font(.subheadline.weight(.semibold))
+                Spacer()
+                if let percent = usage.contextPercent {
+                    Text("\(percent)%")
+                        .font(.subheadline)
+                        .monospacedDigit()
+                        .foregroundStyle(Theme.usage(percent) ?? .secondary)
                 }
             }
-            .frame(height: 4)
+            if let percent = usage.contextPercent {
+                if let (used, window) = tokens {
+                    HStack(alignment: .firstTextBaseline, spacing: Space.xs) {
+                        Text(used).font(.title2.weight(.semibold)).monospacedDigit()
+                        Text("of \(window) tokens").font(.subheadline).foregroundStyle(.secondary)
+                    }
+                }
+                UsageBar(percent: percent, height: 6)
+                    .padding(.top, Space.xxs)
+            } else {
+                Text("Counted once the first reply is done.")
+                    .font(.subheadline).foregroundStyle(.secondary)
+            }
+            if let note = usage.contextNote {
+                Text(note)
+                    .font(.footnote).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, Space.xxs)
+            }
         }
+    }
+
+    /// "12K" and "136K", from the usage's "12K of 136K".
+    private var tokens: (String, String)? {
+        guard let parts = usage.contextTokens?.components(separatedBy: " of "), parts.count == 2 else { return nil }
+        return (parts[0], parts[1])
+    }
+}
+
+/// A bar filled to the percentage, amber from 80% and red from 95%.
+private struct UsageBar: View {
+    let percent: Int
+    let height: CGFloat
+
+    var body: some View {
+        GeometryReader { geo in
+            ZStack(alignment: .leading) {
+                Capsule().fill(Theme.track)
+                Capsule().fill(Theme.usage(percent) ?? Theme.accent)
+                    .frame(width: max(geo.size.width * CGFloat(min(percent, 100)) / 100, percent > 0 ? height : 0))
+            }
+        }
+        .frame(height: height)
+        .animation(Motion.gentle, value: percent)
     }
 }

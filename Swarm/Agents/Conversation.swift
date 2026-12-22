@@ -197,7 +197,10 @@ final class Conversation: ScreenShowing {
     /// Follows the conversation while any view shows it.
     func start(for watcher: UUID) {
         #if DEBUG
-        if DemoMode.isOn { return }
+        if DemoMode.isOn {
+            if let usage = DemoMode.usage(for: agent) { extras.showDemo(usage) }
+            return
+        }
         #endif
         watchers.insert(watcher)
         resume()
