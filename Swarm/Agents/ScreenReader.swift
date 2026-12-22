@@ -29,11 +29,8 @@ struct ScreenState: Equatable, Sendable {
     /// The model and effort from the footer, for agents without a status line.
     var model: String?
     var effort: String?
-    /// Whether the agent may use the web; nil when the screen doesn't say.
-    var web: Bool?
-    var webAlways: Bool?
-    var autoEdit: Bool?
-    var allowRules: Int?
+    /// The chat's settings, each nil when the screen doesn't say.
+    var settings = ChatSettings()
 
     /// This screen read over `shown`. A modal menu or permission dialog takes the input box's place,
     /// its border read as the box's, so the footer, queued messages and mode stay as they were before it.
@@ -43,10 +40,7 @@ struct ScreenState: Equatable, Sendable {
         next.footer = shown.footer
         next.queued = shown.queued
         next.mode = shown.mode
-        next.web = shown.web
-        next.webAlways = shown.webAlways
-        next.autoEdit = shown.autoEdit
-        next.allowRules = shown.allowRules
+        next.settings = shown.settings.updated(with: settings)
         return next
     }
 }
@@ -125,6 +119,6 @@ struct ScreenReader: Sendable {
             suggestion: agent.suggestion(styled: styled), tail: Array(tail),
             activeAgents: screen.activeAgents, backgroundCount: screen.backgroundCount,
             footer: screen.footer, queued: screen.queued, mode: screen.mode, model: screen.model, effort: screen.effort,
-            web: screen.web, webAlways: screen.webAlways, autoEdit: screen.autoEdit, allowRules: screen.allowRules)
+            settings: screen.settings ?? ChatSettings())
     }
 }

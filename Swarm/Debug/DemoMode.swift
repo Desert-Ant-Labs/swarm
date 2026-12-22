@@ -33,7 +33,7 @@ enum DemoMode {
         }
         let sessions = [
             session("web-app", "claude", minutesAgo: 2, tail: DebugFlag.demoQuestions.isSet ? question : idle, branch: "dark-mode"),
-            antSession(session("launch-post", "desertant", minutesAgo: 5, tail: DebugFlag.demoQuestions.isSet ? antApproval : antIdle)),
+            antSession(session("launch-post", "desertant", minutesAgo: 5, tail: DebugFlag.demoQuestions.isSet || DebugFlag.demoApproval.isSet ? antApproval : antIdle)),
             session("api", "codex", on: mini, minutesAgo: 0, tail: working("Running the integration tests")),
             session("ios-app", "agy", minutesAgo: 1, tail: idle),
             session("paper-notes", "claude", minutesAgo: 40, tail: idle),
@@ -87,8 +87,19 @@ enum DemoMode {
         "inkling-2-mini": ModelDownload(model: "inkling-2-mini", state: .failed, error: "Not enough free space on mac: 12.37 GB needed, 8.2 GB free."),
     ]
 
-    /// `da chat` asking before an edit.
-    private static let antApproval = [
+    /// `da chat` asking before an edit: with v1.2's choices when `demoApproval` is set, or
+    /// "lock" for a locked line's, or "web" for a page read.
+    private static var antApproval: [String] {
+        switch DebugFlag.demoApproval.value {
+        case "lock": Array(antEdit.dropLast()) + ["  y override lock once  ·  d full diff  ·  n no (keep locked)  ›"]
+        case "web": ["  ● web_search(query=\"Desert Ant SDK docs\")  410ms", "? Fetch https://desertant.com/docs/",
+                     "  y yes  ·  a yes to desertant.com for this session  ·  p always allow in project  ·  w always allow web  ·  n no  ›"]
+        case .some: Array(antEdit.dropLast()) + ["  y yes  ·  a yes to post.md for this session  ·  p always allow in project  ·  d full diff  ·  n no  ›"]
+        case nil: antEdit
+        }
+    }
+
+    private static let antEdit = [
         "  ● workspace_read_file(path=\"post.md\")  2ms",
         "    └ post.md (3 KB)",
         "? Edit post.md (+3 -2 lines)",
@@ -135,6 +146,22 @@ enum DemoMode {
         usage.contextNote = DesertAntTranscripts.contextNote(window: 65536, max: 262_144,
             note: "At 256K tokens the model and its context cache need 30.1GB, more than the 26.8GB of available GPU memory.")
         return usage
+    }
+
+    /// The settings a demo Desert Ant chat reports: web on, two rules allowed, and auto-edit or
+    /// web without asking when their flags say.
+    static func chatSettings(for session: TmuxSession) -> ChatSettings? {
+        guard session.run?.kind == AgentKind("desert-ant") else { return nil }
+        var s = ChatSettings()
+        s.web = true
+        s.webAlways = DebugFlag.demoWebAlways.isSet
+        s.autoEdit = DebugFlag.demoAutoEdit.isSet ? .project : .off
+        s.allowRules = ["edit:docs/*.md", "git:stage", "web:docs.swift.org"]
+        s.contextMode = "auto"
+        s.tools = true
+        s.temperature = 0.6
+        s.writable = true
+        return s
     }
 
     /// The transcript a demo session shows, in Claude Code's format.

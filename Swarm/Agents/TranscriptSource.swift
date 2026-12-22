@@ -134,8 +134,8 @@ protocol TranscriptBuilder: AnyObject {
     func taskList(_ ids: Set<String>, at: Date?)
     /// The model, effort and permissions the transcript records, for agents whose screen doesn't show them.
     func settings(model: String?, effort: String?, permissions: String?)
-    /// Whether the agent may search the web and read pages, as the transcript records it.
-    func web(_ on: Bool)
+    /// Chat settings the transcript records, such as whether web is on.
+    func chatSettings(_ settings: ChatSettings)
 }
 
 extension TranscriptBuilder {
@@ -145,7 +145,7 @@ extension TranscriptBuilder {
     func backgroundTask(_ id: String, _ update: BackgroundTask.Update) {}
     func taskList(_ ids: Set<String>, at: Date?) {}
     func settings(model: String?, effort: String?, permissions: String?) {}
-    func web(_ on: Bool) {}
+    func chatSettings(_ settings: ChatSettings) {}
 }
 
 /// One call a parser made, recorded and then played into a `TranscriptThread`.
@@ -169,7 +169,7 @@ enum TranscriptEvent: Equatable, Sendable {
     case backgroundTask(String, BackgroundTask.Update)
     case taskList(Set<String>, at: Date?)
     case settings(model: String?, effort: String?, permissions: String?)
-    case web(Bool)
+    case chatSettings(ChatSettings)
 }
 
 /// A builder that only records, so the parser stays apart from the thread it feeds: earlier
@@ -204,5 +204,5 @@ final class TranscriptRecorder: TranscriptBuilder {
     func settings(model: String?, effort: String?, permissions: String?) {
         events.append(.settings(model: model, effort: effort, permissions: permissions))
     }
-    func web(_ on: Bool) { events.append(.web(on)) }
+    func chatSettings(_ settings: ChatSettings) { events.append(.chatSettings(settings)) }
 }

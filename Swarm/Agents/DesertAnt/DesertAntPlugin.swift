@@ -26,16 +26,28 @@ struct DesertAntPlugin: AgentPlugin {
     var namesStepsInOneWord: Bool { true }
     /// The chat's file tools reach one folder, and `/dir` moves them; the rest of the line is the path.
     func workingFolderCommand(_ path: String) -> String? { "/dir \(path)" }
-    func webCommand(on: Bool) -> String? { on ? "/web on" : "/web off" }
-    func webAlwaysCommand(_ always: Bool) -> String? { always ? "/web always" : "/web ask" }
-    func autoEditCommand(_ change: AutoEditChange) -> String? {
+    var hasChatSettings: Bool { true }
+    /// The chat's slash commands for a change. Ask Each Time from Off turns web on, and then
+    /// stops it going unasked, which `/web on` alone keeps when it was allowed for good.
+    func commands(for change: ChatSettingChange, from current: ChatSettings) -> [String] {
         switch change {
-        case .on: "/auto-edit on"
-        case .saveForProject: "/auto-edit save"
-        case .off: "/auto-edit off"
+        case .web(.off): ["/web off"]
+        case .web(.always): ["/web always"]
+        case .web(.ask):
+            current.web == true ? ["/web ask"] : current.webAlways == true ? ["/web on", "/web ask"] : ["/web on"]
+        case .autoEdit(.off): ["/auto-edit off"]
+        case .autoEdit(.chat): ["/auto-edit on"]
+        case .autoEdit(.project): ["/auto-edit save"]
+        case .allow(let rule): ["/allow \(rule)"]
+        case .disallow(let rule): ["/allow rm \(rule)"]
+        case .clearAllowList: ["/allow clear"]
+        case .context(let mode): ["/context \(mode)"]
+        case .compact: ["/compact"]
+        case .tools(let on): [on ? "/tools on" : "/tools off"]
+        case .replyLimit(let limit): ["/max-tokens \(limit.map(String.init) ?? "auto")"]
+        case .temperature(let t): ["/temp \(String(format: "%.1f", t))"]
         }
     }
-    var clearAllowListCommand: String? { "/allow clear" }
 
     var setup: AgentSetup? {
         // Each prints a line only when it has news, so a missing script reads as ready and the
@@ -126,7 +138,9 @@ struct DesertAntPlugin: AgentPlugin {
            let m = status.firstMatch(of: #/^\s*(.+?) \((Silver|Standard)\) · /#) {
             screen.model = String(m.output.1)
             screen.effort = String(m.output.2)
-            screen.web = Self.web(inStatusLine: status)
+            var settings = screen.settings ?? ChatSettings()
+            settings.web = Self.web(inStatusLine: status)
+            screen.settings = settings
         }
         return screen
     }
@@ -201,6 +215,7 @@ struct DesertAntPlugin: AgentPlugin {
         let file = question?.firstMatch(of: #/^\w+(?: to)? (\S+)/#).map { String($0.output.1) } ?? named.map(String.init)
         if question == nil { question = file.map { "Change \($0)" } ?? "Allow this?" }
         var prompt = AgentPrompt(question: question ?? "", options: options)
+        prompt.isScopedApproval = AgentPrompt.isScoped(options.map(\.key))
         if let changes = diff(in: shown), let file {
             prompt.edit = .init(file: file, changes: changes)
         } else {

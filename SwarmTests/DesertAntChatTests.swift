@@ -199,40 +199,101 @@ struct DesertAntChatTests {
         #expect(DesertAntPlugin.web(inStatusLine: off) == false)
         // A narrow line drops "web" first, so it says nothing.
         #expect(DesertAntPlugin.web(inStatusLine: narrow) == nil)
-        #expect(DesertAntPlugin().read(screen: ["  ❯ Message", on]).web == true)
-        let file = #"{"schema":1,"pid":7,"state":"idle","working":false,"web":false,"updatedAt":1}"#
-        #expect(DesertAntState.parse(file)?.applied(to: AgentScreen(web: true)).web == false)
-        #expect(DesertAntPlugin().webCommand(on: true) == "/web on")
-        #expect(DesertAntPlugin().webCommand(on: false) == "/web off")
+        #expect(DesertAntPlugin().read(screen: ["  ❯ Message", on]).settings?.web == true)
+        // The status file, read over the screen, has the last word.
+        let file = #"{"schema":1,"pid":7,"state":"idle","working":false,"webEnabled":false,"updatedAt":1}"#
+        var screen = AgentScreen()
+        screen.settings = ChatSettings(web: true)
+        #expect(DesertAntState.parse(file)?.applied(to: screen).settings?.web == false)
     }
 
-    @Test func theTranscriptSaysWhetherWebIsOn() {
-        let lines = [#"{"type":"session","sessionId":"s","cwd":"/w","model":"qwen4-35b-a3b","webEnabled":true}"#,
-                     #"{"type":"session_info","webEnabled":false}"#]
+    @Test func theTranscriptSaysWhetherWebIsOnAndTheFolderTakesEdits() {
+        let lines = [#"{"type":"session","sessionId":"s","cwd":"/w","model":"qwen4-35b-a3b","webEnabled":true,"toolsEnabled":true,"workspaceMode":"rw"}"#,
+                     #"{"type":"session_info","webEnabled":false,"workspaceMode":"ro"}"#]
         let events = TranscriptRecorder.events(of: Data(lines.joined(separator: "\n").utf8), with: DesertAntTranscriptParser())
-        #expect(events.filter { if case .web = $0 { true } else { false } } == [.web(true), .web(false)])
+        let reports = events.compactMap { if case .chatSettings(let s) = $0 { s } else { nil } }
+        #expect(reports == [ChatSettings(web: true, tools: true, writable: true), ChatSettings(web: false, writable: false)])
     }
 
-    @Test func v12ChatsSayWhetherEditsAndTheWebAsk() {
-        // As v1.2 writes them: auto-edit, web without asking, and the project's allowlist.
-        let file = #"{"schema":1,"pid":7,"state":"idle","working":false,"autoEdit":true,"webAlwaysAllow":false,"projectAllowCount":3,"updatedAt":1}"#
-        let screen = DesertAntState.parse(file)?.applied(to: AgentScreen())
-        #expect(screen?.autoEdit == true)
-        #expect(screen?.webAlways == false)
-        #expect(screen?.allowRules == 3)
-        // An older chat says nothing, so Swarm offers no switch.
+    @Test func v12StatusFileReportsEverySetting() throws {
+        let file = #"{"schema":1,"pid":7,"state":"idle","working":false,"updatedAt":1,"webEnabled":true,"webAlwaysAllow":true,"autoEdit":true,"autoEditScope":"project","projectAllowCount":2,"projectAllowRules":["edit:docs/*.md","git:stage"],"contextMode":"128k","toolsEnabled":true,"temperature":0.7}"#
+        let s = try #require(DesertAntState.parse(file)).settings
+        #expect(s.webAccess == .always)
+        #expect(s.autoEdit == .project)
+        #expect(s.allowRules == ["edit:docs/*.md", "git:stage"])
+        #expect(s.contextMode == "128k")
+        #expect(s.tools == true)
+        #expect(s.temperature == 0.7)
+        // No maxTokens in a complete report is Auto, and takes the place of a limit set before.
+        #expect(s.isComplete && s.replyLimit == nil)
+        #expect(ChatSettings(replyLimit: 4096).updated(with: s).replyLimit == nil)
+        // A chat with auto-edit's switch but not its scope has it on for the chat.
+        let early = #"{"schema":1,"pid":7,"state":"idle","working":false,"updatedAt":1,"autoEdit":true}"#
+        #expect(DesertAntState.parse(early)?.settings.autoEdit == .chat)
+        // An older chat says nothing, so Chat Settings offers none of it.
         let old = #"{"schema":1,"pid":7,"state":"idle","working":false,"updatedAt":1}"#
-        #expect(DesertAntState.parse(old)?.applied(to: AgentScreen()).autoEdit == nil)
+        #expect(DesertAntState.parse(old)?.settings == ChatSettings())
+        // A partial report keeps what's known.
+        #expect(ChatSettings(replyLimit: 4096, writable: true).updated(with: ChatSettings(web: true)) == ChatSettings(web: true, replyLimit: 4096, writable: true))
+    }
+
+    @Test func eachSettingGoesToTheChatAsItsCommand() {
         let plugin = DesertAntPlugin()
-        #expect(plugin.autoEditCommand(.on) == "/auto-edit on")
-        #expect(plugin.autoEditCommand(.saveForProject) == "/auto-edit save")
-        #expect(plugin.autoEditCommand(.off) == "/auto-edit off")
-        #expect(plugin.webAlwaysCommand(true) == "/web always")
-        #expect(plugin.webAlwaysCommand(false) == "/web ask")
-        #expect(plugin.clearAllowListCommand == "/allow clear")
-        // Its approvals add p, always in this project, and w, always for the web.
-        let choices = ["? Edit notes.md (+1 line)", "y yes  ·  a yes to notes.md for this session  ·  p always in this project  ·  w always allow web  ·  n no  ›"]
-        #expect(DesertAntPlugin.approval(in: choices)?.options.map(\.key) == ["y", "a", "p", "w", "n"])
+        let off = ChatSettings(web: false, webAlways: false)
+        let offButAllowed = ChatSettings(web: false, webAlways: true)
+        let always = ChatSettings(web: true, webAlways: true)
+        #expect(plugin.commands(for: .web(.off), from: always) == ["/web off"])
+        #expect(plugin.commands(for: .web(.always), from: off) == ["/web always"])
+        #expect(plugin.commands(for: .web(.ask), from: off) == ["/web on"])
+        // /web on alone would go on without asking, as it was allowed for good.
+        #expect(plugin.commands(for: .web(.ask), from: offButAllowed) == ["/web on", "/web ask"])
+        #expect(plugin.commands(for: .web(.ask), from: always) == ["/web ask"])
+        #expect(plugin.commands(for: .autoEdit(.off), from: off) == ["/auto-edit off"])
+        #expect(plugin.commands(for: .autoEdit(.chat), from: off) == ["/auto-edit on"])
+        #expect(plugin.commands(for: .autoEdit(.project), from: off) == ["/auto-edit save"])
+        #expect(plugin.commands(for: .allow("docs/*.md"), from: off) == ["/allow docs/*.md"])
+        #expect(plugin.commands(for: .disallow("edit:docs/*.md"), from: off) == ["/allow rm edit:docs/*.md"])
+        #expect(plugin.commands(for: .clearAllowList, from: off) == ["/allow clear"])
+        #expect(plugin.commands(for: .context("1m"), from: off) == ["/context 1m"])
+        #expect(plugin.commands(for: .compact, from: off) == ["/compact"])
+        #expect(plugin.commands(for: .tools(false), from: off) == ["/tools off"])
+        #expect(plugin.commands(for: .replyLimit(nil), from: off) == ["/max-tokens auto"])
+        #expect(plugin.commands(for: .replyLimit(8192), from: off) == ["/max-tokens 8192"])
+        #expect(plugin.commands(for: .temperature(0.6), from: off) == ["/temp 0.6"])
+        #expect(ClaudePlugin().commands(for: .web(.off), from: off).isEmpty)
+    }
+
+    @Test func aChangeShowsUntilTheChatReportsIt() {
+        let t0 = Date(timeIntervalSince1970: 1000)
+        let before = ChatSettings(web: true, webAlways: false, allowRules: [])
+        let always = PendingSetting(change: .web(.always), before: before, at: t0)
+        #expect(PendingSetting.shown(before, with: [always]).webAccess == .always)
+        // A report from before the chat took the command doesn't undo it.
+        #expect(PendingSetting.waiting([always], after: before, working: false, now: t0.addingTimeInterval(1)) == [always])
+        #expect(PendingSetting.waiting([always], after: ChatSettings(web: true, webAlways: true, allowRules: []), working: false, now: t0.addingTimeInterval(1)).isEmpty)
+        // One the chat never takes goes once it's idle a while, but waits out a reply.
+        #expect(PendingSetting.waiting([always], after: before, working: false, now: t0.addingTimeInterval(7)).isEmpty)
+        #expect(PendingSetting.waiting([always], after: before, working: true, now: t0.addingTimeInterval(30)) == [always])
+        // A rule is written the chat's way, so any move in the rules settles it.
+        let rule = PendingSetting(change: .allow("docs/*.md"), before: before, at: t0)
+        #expect(PendingSetting.shown(before, with: [rule]).allowRules == ["docs/*.md"])
+        #expect(PendingSetting.waiting([rule], after: ChatSettings(web: true, webAlways: false, allowRules: ["edit:docs/*.md"]), working: false, now: t0).isEmpty)
+    }
+
+    @Test func approvalsWithScopesAndLockedOnes() {
+        let edit = ["? Edit notes.md (+1 line)", "y yes  ·  a yes to notes.md for this session  ·  p always allow in project  ·  d full diff  ·  n no  ›"]
+        let card = DesertAntPlugin.approval(in: edit)
+        #expect(card?.options.map(\.key) == ["y", "a", "p", "d", "n"])
+        #expect(card?.isScopedApproval == true)
+        let locked = ["? Edit notes.md (+1 line)", "y override lock once  ·  d full diff  ·  n no (keep locked)  ›"]
+        #expect(DesertAntPlugin.approval(in: locked)?.isScopedApproval == true)
+        #expect(AgentPrompt.isScoped(["y", "a", "p", "w", "n"]))
+        #expect(!AgentPrompt.isScoped(["1", "2", "3"]))
+        #expect(!AgentPrompt.isScoped(["y", "n", "e"]))
+        #expect(ChatSettings.ruleProblem("git:commit") != nil)
+        #expect(ChatSettings.ruleProblem("git:push") != nil)
+        #expect(ChatSettings.ruleProblem("git:stage") == nil)
+        #expect(ChatSettings.ruleProblem("src/**") == nil)
     }
 
     @Test func aDownloadShowsItsPercentageAndSize() {

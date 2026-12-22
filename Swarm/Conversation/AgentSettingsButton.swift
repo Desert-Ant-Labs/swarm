@@ -24,39 +24,69 @@ struct AgentSettingsButton: View {
         .buttonStyle(.plain)
         .padding(.horizontal, -Self.reach.h)
         .padding(.vertical, -Self.reach.v)
-        .accessibilityLabel("Model and effort")
+        .accessibilityLabel(conversation.hasChatSettings ? "Chat settings" : "Model and effort")
         #else
         Button { showing = true } label: { label }
         .buttonStyle(.plain)
         .padding(.horizontal, -Self.reach.h)
         .padding(.vertical, -Self.reach.v)
-        .help(conversation.catalog == nil ? "Mode, model and effort" : "Models")
-        .popover(isPresented: Binding(get: { showing && conversation.catalog == nil }, set: { showing = $0 }),
+        .help(conversation.hasChatSettings ? "Chat settings" : conversation.catalog == nil ? "Mode, model and effort" : "Models")
+        .popover(isPresented: Binding(get: { showing && opens == .panel }, set: { showing = $0 }),
                  arrowEdge: .bottom) {
             AgentSettingsPanel(conversation: conversation)
                 .presentationCompactAdaptation(.popover)
         }
         // An agent that downloads its models lists them in a sheet, with room for each download.
-        .sheet(isPresented: Binding(get: { showing && conversation.catalog != nil }, set: { showing = $0 })) {
+        .sheet(isPresented: Binding(get: { showing && opens == .models }, set: { showing = $0 })) {
             ModelSheet(conversation: conversation)
         }
+        .sheet(isPresented: Binding(get: { showing && opens == .chatSettings }, set: { showing = $0 })) {
+            ChatSettingsSheet(conversation: conversation)
+        }
+        #if DEBUG
+        .task { if DebugFlag.agentSheet.isSet { try? await Task.sleep(for: .seconds(3)); showing = true } }
+        #endif
         #endif
     }
 
+    #if os(macOS)
+    private enum Opens { case panel, models, chatSettings }
+
+    /// Chat Settings for an agent that keeps them, else its models in a sheet for one that
+    /// downloads them, else the mode, model and effort in a popover.
+    private var opens: Opens {
+        conversation.hasChatSettings ? .chatSettings : conversation.catalog != nil ? .models : .panel
+    }
+    #endif
+
+    /// The model, then its effort or edition, then what a chat allows that it doesn't by
+    /// default: the web, and auto-edit in amber, since edits then go through unasked.
     private var label: some View {
-            HStack(spacing: Space.s) {
+            HStack(spacing: Space.xs) {
                 if let model = conversation.modelName { Text(model).foregroundStyle(.secondary) }
-                if let effort = conversation.effortName { Text(effort).foregroundStyle(.tertiary) }
+                if let effort = conversation.effortName { dot; Text(effort).foregroundStyle(.tertiary) }
+                if conversation.hasChatSettings {
+                    let settings = conversation.chatSettings
+                    if settings.web == true { dot; Text(settings.webAlways == true ? "Web Auto" : "Web").foregroundStyle(.tertiary) }
+                    if let scope = settings.autoEdit, scope != .off {
+                        dot
+                        // Never the part cut short: it says edits go through unasked.
+                        Text("Auto-edit").foregroundStyle(Theme.warning).fixedSize().layoutPriority(1)
+                    }
+                }
                 Image(systemName: "chevron.up.chevron.down")
                     .font(ChatStyle.font(9, weight: .semibold))
                     .foregroundStyle(.tertiary)
             }
             .font(ChatStyle.font(13))
+            .lineLimit(1)
             .padding(.vertical, Space.xs)
             .padding(.horizontal, Self.reach.h)
             .padding(.vertical, Self.reach.v)
             .contentShape(Rectangle())
     }
+
+    private var dot: some View { Text("·").foregroundStyle(.tertiary) }
 }
 
 #if os(iOS)

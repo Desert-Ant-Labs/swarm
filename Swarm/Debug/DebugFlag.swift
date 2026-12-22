@@ -47,6 +47,21 @@ enum DebugFlag: String, CaseIterable {
     case usageOpen = "SWARM_USAGE_OPEN"
     /// Opens the Files pane's Working Folder sheet, for a chat that has one.
     case workingFolderSheet = "SWARM_WORKING_FOLDER_SHEET"
+    /// Demo mode: the Desert Ant chat edits without asking, saved for its project.
+    case demoAutoEdit = "SWARM_DEMO_AUTO_EDIT"
+    /// Demo mode: the Desert Ant chat's web goes without asking.
+    case demoWebAlways = "SWARM_DEMO_WEB_ALWAYS"
+    /// Opens Chat Settings' Advanced section.
+    case chatAdvanced = "SWARM_CHAT_ADVANCED"
+    /// Scrolls Chat Settings to a section: allow, context or advanced.
+    case chatScroll = "SWARM_CHAT_SCROLL"
+    /// Mac: draws each window, sheets included, to `window-<n>.png` after 12s, in a folder of
+    /// this name in the sandbox's tmp (`~/Library/Containers/<bundle id>/Data/tmp/<name>`), for a
+    /// check where screencapture lacks Screen Recording, such as from a launchd job.
+    case snapshot = "SWARM_SNAPSHOT"
+    /// Demo mode: the Desert Ant chat asks to edit a file, with the choices v1.2 offers, or
+    /// with "lock" only yes and no, as for a locked line.
+    case demoApproval = "SWARM_DEMO_APPROVAL"
     /// Opens text files in the editor.
     case fileEdit = "SWARM_FILE_EDIT"
     /// Made-up sessions and a conversation for screenshots, with no SSH (see DemoMode).

@@ -91,7 +91,9 @@ struct ConversationView: View {
                 Group {
                     switch sheet {
                     case .settings:
-                        if conversation.catalog != nil {
+                        if conversation.hasChatSettings {
+                            ChatSettingsSheet(conversation: conversation)
+                        } else if conversation.catalog != nil {
                             ModelSheet(conversation: conversation)
                         } else {
                             AgentSettingsSheet(conversation: conversation)

@@ -167,13 +167,14 @@ private struct UsageDetail: View {
 /// How much of the context the conversation takes: the tokens used, large, out of the
 /// window, a bar, and why the window is the size it is. Before the first reply is counted,
 /// it says so instead.
-private struct ContextDetail: View {
+struct ContextDetail: View {
     let usage: SessionUsage
+    var title = "Context"
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.s) {
             HStack(alignment: .firstTextBaseline) {
-                Text("Context").font(.subheadline.weight(.semibold))
+                Text(title).font(.subheadline.weight(.semibold))
                 Spacer()
                 if let percent = usage.contextPercent {
                     Text("\(percent)%")
@@ -212,7 +213,7 @@ private struct ContextDetail: View {
 }
 
 /// A bar filled to the percentage, amber from 80% and red from 95%.
-private struct UsageBar: View {
+struct UsageBar: View {
     let percent: Int
     let height: CGFloat
 

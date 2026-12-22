@@ -69,6 +69,9 @@ struct PromptCard: View {
                 review
             }
 
+            if prompt.isScopedApproval {
+                ScopedApprovalChoices(options: prompt.options, choose: choose)
+            } else {
             VStack(spacing: ChatStyle.space(Space.s)) {
                 ForEach(Array(prompt.options.enumerated()), id: \.offset) { index, option in
                     if option.isFreeText, answer != nil {
@@ -82,8 +85,10 @@ struct PromptCard: View {
                     }
                 }
             }
+            }
 
-            if prompt.canCancel || (prompt.canGoBack && back != nil) {
+            // A scoped approval's Decline is its Escape.
+            if (prompt.canCancel && !prompt.isScopedApproval) || (prompt.canGoBack && back != nil) {
                 HStack(spacing: ChatStyle.space(Space.xl)) {
                     if prompt.canGoBack, let back {
                         Button("Back", systemImage: "chevron.left") {
@@ -91,7 +96,7 @@ struct PromptCard: View {
                             back()
                         }
                     }
-                    if prompt.canCancel {
+                    if prompt.canCancel, !prompt.isScopedApproval {
                         Button("Cancel") {
                             Haptics.tap()
                             cancel()
@@ -227,5 +232,140 @@ struct PromptCard: View {
                               lineWidth: recommended ? 1 : 0.5)
         }
         .contentShape(RoundedRectangle.card)
+    }
+}
+
+/// A scoped approval's choices with their weight: Allow Once first and filled; the ways to stop
+/// asking, for the session, the project or the web, as quiet pills under it; then the whole
+/// diff and Decline, kept small. One that can't be allowed for longer, such as a locked line or
+/// a Git commit, says it needs your yes and offers no scopes.
+struct ScopedApprovalChoices: View {
+    let options: [AgentPrompt.Option]
+    let choose: (AgentPrompt.Option) -> Void
+
+    private func option(_ key: String) -> AgentPrompt.Option? { options.first { $0.key == key } }
+    private var scopes: [AgentPrompt.Option] { ["a", "p", "w"].compactMap(option) }
+    /// A locked line's approval, which the chat words as overriding the lock.
+    private var locked: Bool { option("y")?.label.localizedCaseInsensitiveContains("lock") == true }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: ChatStyle.space(Space.m)) {
+            if scopes.isEmpty {
+                Label("Requires confirmation", systemImage: "lock.fill")
+                    .font(ChatStyle.font(.footnote, weight: .semibold))
+                    .foregroundStyle(Theme.warning)
+                    .padding(.horizontal, ChatStyle.space(Space.s))
+                    .padding(.vertical, ChatStyle.space(Space.xs))
+                    .background(Theme.warning.opacity(0.12), in: Capsule())
+            }
+            if let yes = option("y") {
+                Button { pick(yes) } label: {
+                    HStack(spacing: ChatStyle.space(Space.s)) {
+                        Text(locked ? "Override Lock Once" : "Allow Once").font(ChatStyle.font(16, weight: .semibold))
+                        KeyCap(key: "y", onAccent: true)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .frame(minHeight: ChatStyle.size(44))
+                    .foregroundStyle(Theme.onAccent)
+                    .background(Theme.accent, in: RoundedRectangle.card)
+                    .contentShape(RoundedRectangle.card)
+                }
+                .buttonStyle(RowPressStyle())
+                .help(yes.label)
+            }
+            if !scopes.isEmpty {
+                VStack(alignment: .leading, spacing: ChatStyle.space(Space.s)) {
+                    Text("Or stop asking")
+                        .font(ChatStyle.font(.footnote))
+                        .foregroundStyle(.secondary)
+                    WrappingRow(spacing: ChatStyle.space(Space.s)) {
+                        ForEach(scopes, id: \.key) { scope in
+                            Button { pick(scope) } label: {
+                                HStack(spacing: ChatStyle.space(Space.xs + Space.xxs)) {
+                                    Image(systemName: Self.symbol(scope.key))
+                                        .font(ChatStyle.font(13))
+                                        .foregroundStyle(.secondary)
+                                    Text(Self.title(scope))
+                                        .font(ChatStyle.font(14, weight: .medium))
+                                    KeyCap(key: scope.key)
+                                }
+                                .padding(.leading, ChatStyle.space(Space.m))
+                                .padding(.trailing, ChatStyle.space(Space.s))
+                                .frame(minHeight: ChatStyle.size(34))
+                                .background(Theme.elevated, in: Capsule())
+                                .overlay { Capsule().strokeBorder(Theme.hairline, lineWidth: 0.5) }
+                                .contentShape(Capsule())
+                            }
+                            .buttonStyle(RowPressStyle())
+                            .help(scope.label)
+                        }
+                    }
+                }
+            }
+            HStack(spacing: ChatStyle.space(Space.l)) {
+                if let diff = option("d") {
+                    Button { pick(diff) } label: { quiet("Full Diff", key: "d") }
+                        .buttonStyle(.plain)
+                        .help(diff.label)
+                }
+                Spacer(minLength: 0)
+                if let no = option("n") {
+                    Button { pick(no) } label: { quiet(locked ? "Keep Locked" : "Decline", key: "n") }
+                        .buttonStyle(.plain)
+                        .help(no.label)
+                }
+            }
+            .padding(.top, -ChatStyle.space(Space.xxs))
+        }
+    }
+
+    private func pick(_ option: AgentPrompt.Option) {
+        option.key == "n" ? Haptics.tap() : Haptics.confirm()
+        choose(option)
+    }
+
+    private func quiet(_ title: String, key: String) -> some View {
+        HStack(spacing: ChatStyle.space(Space.xs + Space.xxs)) {
+            Text(title).font(ChatStyle.font(14, weight: .medium))
+            KeyCap(key: key)
+        }
+        .foregroundStyle(.secondary)
+        .padding(.vertical, ChatStyle.space(Space.xs))
+        .contentShape(Rectangle())
+    }
+
+    /// The scope in a few words; the chat's own label, such as "Yes to notes.md for this
+    /// session", shows as help.
+    static func title(_ option: AgentPrompt.Option) -> String {
+        switch option.key {
+        case "a": "This Session"
+        case "p": "This Project"
+        case "w": "All Sites"
+        default: option.label
+        }
+    }
+
+    static func symbol(_ key: String) -> String {
+        switch key {
+        case "a": "clock"
+        case "p": "folder"
+        default: "globe"
+        }
+    }
+}
+
+/// The key that answers in the terminal, as a small cap beside a choice.
+private struct KeyCap: View {
+    let key: String
+    var onAccent = false
+
+    var body: some View {
+        Text(key)
+            .font(ChatStyle.font(11, weight: .semibold, design: .rounded))
+            .foregroundStyle(onAccent ? AnyShapeStyle(Theme.onAccent.opacity(0.75)) : AnyShapeStyle(.tertiary))
+            .frame(minWidth: ChatStyle.size(18), minHeight: ChatStyle.size(18))
+            .background(onAccent ? AnyShapeStyle(Theme.onAccent.opacity(0.16)) : AnyShapeStyle(Theme.fill),
+                        in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+            .accessibilityHidden(true)
     }
 }

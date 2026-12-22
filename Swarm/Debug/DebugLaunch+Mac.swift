@@ -26,6 +26,21 @@ enum DebugLaunch {
                 }
             }
         }
+        if let folder = DebugFlag.snapshot.value {
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(12))
+                let dir = FileManager.default.temporaryDirectory.appendingPathComponent(folder)
+                try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+                for (n, window) in NSApp.windows.enumerated() where window.isVisible && window.frame.width > 300 {
+                    // The frame view draws the title bar and toolbar too.
+                    guard let view = window.contentView?.superview ?? window.contentView,
+                          let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { continue }
+                    view.cacheDisplay(in: view.bounds, to: rep)
+                    let url = dir.appendingPathComponent("window-\(n).png")
+                    try? rep.representation(using: .png, properties: [:])?.write(to: url)
+                }
+            }
+        }
         if DebugFlag.activate.isSet {
             Task { @MainActor in
                 try? await Task.sleep(for: .seconds(1))

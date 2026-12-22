@@ -30,15 +30,9 @@ struct AgentScreen: Hashable, Codable, Sendable {
     /// The model and effort the footer shows, for agents without a status line.
     var model: String?
     var effort: String?
-    /// Whether the agent may search the web and read pages, for one that can be switched;
-    /// nil when the screen doesn't say.
-    var web: Bool?
-    /// Whether web requests go without asking, for an agent that can allow them for good.
-    var webAlways: Bool?
-    /// Whether the agent edits files without asking, for an agent with the switch.
-    var autoEdit: Bool?
-    /// How many kinds of action the project allows without asking.
-    var allowRules: Int?
+    /// The chat's settings, for an agent that reports them. Optional, so a screen saved before
+    /// they were read still decodes.
+    var settings: ChatSettings?
 }
 
 /// How freely an agent acts, as Claude Code cycles through with Shift-Tab.
@@ -114,6 +108,10 @@ struct AgentPrompt: Hashable, Codable, Sendable {
     var allowsTyping = false
     /// The edit a permission prompt asks to make, shown as a diff instead of the screen's lines.
     var edit: Edit?
+    /// A single-key approval with scopes, as Desert Ant asks: y once, a for the session, p for
+    /// the project, w for the web for good, d for the whole diff, n no. One with only y, n and d
+    /// can't be allowed for longer, such as a locked line or a Git commit.
+    var isScopedApproval = false
 
     struct Edit: Hashable, Codable, Sendable {
         var file: String
@@ -123,6 +121,11 @@ struct AgentPrompt: Hashable, Codable, Sendable {
     struct Answer: Hashable, Codable, Sendable {
         var question: String
         var answer: String
+    }
+
+    /// Whether these keys are a scoped approval's: yes and no, and nothing but its own.
+    static func isScoped(_ keys: [String]) -> Bool {
+        keys.contains("y") && keys.contains("n") && Set(keys).isSubset(of: ["y", "a", "p", "w", "n", "d"])
     }
 
     /// The same choice in this prompt, found by key and label, or nil when the screen moved on.

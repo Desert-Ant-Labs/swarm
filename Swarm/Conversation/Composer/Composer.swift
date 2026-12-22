@@ -50,9 +50,6 @@ struct Composer: View {
             if compact {
                 HStack(alignment: .bottom, spacing: Space.s) {
                     attachButton
-                    if conversation.canSwitchWeb { ComposerWebToggle(conversation: conversation, compact: true) }
-                    // Tight: auto-edit shows only while on, so it can be turned off.
-                    if conversation.autoEdit == true { ComposerAutoEditToggle(conversation: conversation, compact: true) }
                     field
                         .padding(.vertical, Space.s)
                         .frame(minHeight: control)
@@ -65,8 +62,6 @@ struct Composer: View {
                     .padding(.bottom, Space.xs)
                 HStack(spacing: Space.s) {
                     attachButton
-                    if conversation.canSwitchWeb { ComposerWebToggle(conversation: conversation) }
-                    if conversation.autoEdit != nil { ComposerAutoEditToggle(conversation: conversation) }
                     Spacer(minLength: 0)
                     trailingControls
                 }

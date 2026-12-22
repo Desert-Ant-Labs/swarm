@@ -69,14 +69,11 @@ final class Conversation: ScreenShowing {
     /// The model and effort from the agent's screen or transcript, for agents without a status line.
     private(set) var screenModel: String?
     private(set) var screenEffort: String?
-    /// Whether the agent may use the web, as its screen last said, or as it was just switched.
-    private(set) var webOn: Bool?
-    /// Whether web requests go without asking; nil for an agent that can't allow them for good.
-    private(set) var webAlways: Bool?
-    /// Whether the agent edits files without asking; nil for an agent without the switch.
-    private(set) var autoEdit: Bool?
-    /// How many rules the project's allowlist holds, for an agent that keeps one.
-    private(set) var allowRules: Int?
+    /// The chat's settings as it last reported them, on its screen, in its status file or its
+    /// transcript, for an agent that keeps them.
+    private(set) var reportedSettings = ChatSettings()
+    /// Changes made here that the chat hasn't reported yet.
+    private var pendingSettings: [PendingSetting] = []
     /// A model or effort just picked here, shown until the agent's own report moves: Claude's
     /// status line only catches up after its next reply, and its transcript doesn't record it.
     private var pickedModel: Picked?
@@ -207,7 +204,7 @@ final class Conversation: ScreenShowing {
         #if DEBUG
         if DemoMode.isOn {
             if let usage = DemoMode.usage(for: agent) { extras.showDemo(usage) }
-            if let web = session.screen.web { set(\.webOn, web) }
+            report(DemoMode.chatSettings(for: session) ?? session.screen.settings ?? ChatSettings())
             return
         }
         #endif
@@ -341,7 +338,7 @@ final class Conversation: ScreenShowing {
             if let model = settings.model { set(\.screenModel, model) }
             if let effort = settings.effort { set(\.screenEffort, effort) }
             if let permissions = settings.permissions { set(\.permissions, permissions) }
-            if let web = settings.web { set(\.webOn, web) }
+            report(settings.chat)
             settlePicks()
         }
         var addedSplit = false
@@ -453,10 +450,7 @@ final class Conversation: ScreenShowing {
         set(\.waiting, state.prompt == nil ? state.waiting : nil)
         // A sign-in that ended may have changed the account, and with it the plan.
         if signedIn { extras.signInEnded(conversationID: conversationID) }
-        if let web = state.web { set(\.webOn, web) }
-        if let always = state.webAlways { set(\.webAlways, always) }
-        set(\.autoEdit, state.autoEdit)
-        set(\.allowRules, state.allowRules)
+        report(state.settings, working: state.working)
         set(\.suggestion, state.suggestion)
         set(\.screenTail, state.tail)
         set(\.activeAgents, state.activeAgents)
@@ -498,38 +492,38 @@ final class Conversation: ScreenShowing {
         try? await send(command)
     }
 
-    /// Whether the composer offers the web switch: the agent has one.
-    var canSwitchWeb: Bool { agent.webCommand(on: true) != nil }
+    // MARK: - Chat settings
 
-    /// Lets the agent use the web, or stops it. Shown at once; the screen confirms it.
-    func setWeb(_ on: Bool) async {
-        guard let command = agent.webCommand(on: on) else { return }
-        set(\.webOn, on)
-        try? await send(command)
+    /// Whether the model line opens Chat Settings: the agent keeps settings Swarm can change.
+    var hasChatSettings: Bool { agent.hasChatSettings }
+
+    /// The chat's settings as shown: its report, with the changes made here that it hasn't
+    /// reported yet over it, so a tap shows at once and the next report doesn't undo it.
+    var chatSettings: ChatSettings { PendingSetting.shown(reportedSettings, with: pendingSettings) }
+
+    /// Makes a change in the chat with its command, showing it at once.
+    func change(_ change: ChatSettingChange) async {
+        let commands = agent.commands(for: change, from: chatSettings)
+        guard !commands.isEmpty else { return }
+        #if DEBUG
+        if DemoMode.isOn {
+            var next = reportedSettings
+            change.apply(to: &next)
+            set(\.reportedSettings, next)
+            return
+        }
+        #endif
+        if change != .compact {
+            set(\.pendingSettings, pendingSettings + [PendingSetting(change: change, before: reportedSettings, at: .now)])
+        }
+        for command in commands { try? await send(command) }
     }
 
-    /// Lets web requests go without asking, or makes each ask again; on either way.
-    func setWebAlways(_ always: Bool) async {
-        guard let command = agent.webAlwaysCommand(always) else { return }
-        if webOn != true, !always { await setWeb(true) }
-        set(\.webOn, true)
-        set(\.webAlways, always)
-        try? await send(command)
-    }
-
-    /// Lets the agent edit files without asking, for this chat or saved for the project, or
-    /// makes each edit ask again.
-    func setAutoEdit(_ change: AutoEditChange) async {
-        guard let command = agent.autoEditCommand(change) else { return }
-        set(\.autoEdit, change != .off)
-        try? await send(command)
-    }
-
-    /// Empties the project's allowlist, so each action asks again.
-    func clearAllowList() async {
-        guard let command = agent.clearAllowListCommand else { return }
-        set(\.allowRules, 0)
-        try? await send(command)
+    /// Takes the chat's report of its settings, and lets go of the changes it shows made.
+    private func report(_ settings: ChatSettings, working: Bool? = nil) {
+        set(\.reportedSettings, reportedSettings.updated(with: settings))
+        guard !pendingSettings.isEmpty else { return }
+        set(\.pendingSettings, PendingSetting.waiting(pendingSettings, after: reportedSettings, working: working ?? self.working))
     }
     func enterCode(_ code: String) async { await input.enterCode(code) }
     /// When the user last interrupted the agent, so stopping manually doesn't trigger a finished haptic.

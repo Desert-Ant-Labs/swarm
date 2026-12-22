@@ -150,8 +150,8 @@ struct TranscriptThread: Sendable {
                 news.settings.model = model ?? news.settings.model
                 news.settings.effort = effort ?? news.settings.effort
                 news.settings.permissions = permissions ?? news.settings.permissions
-            case .web(let on):
-                news.settings.web = on
+            case .chatSettings(let report):
+                news.settings.chat = news.settings.chat.updated(with: report)
             }
         }
         return news
@@ -251,6 +251,6 @@ struct TranscriptSettings: Equatable, Sendable {
     var model: String?
     var effort: String?
     var permissions: String?
-    /// Whether the agent may use the web.
-    var web: Bool?
+    /// Chat settings, such as whether web is on and the folder takes edits.
+    var chat = ChatSettings()
 }

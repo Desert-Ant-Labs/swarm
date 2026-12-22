@@ -1,0 +1,150 @@
+import Foundation
+
+/// The settings a chat reports and takes by command, for an agent that keeps them (Desert Ant):
+/// the web, editing without asking, the project's allowlist, the context window and the reply's
+/// limits. Each is nil while the chat doesn't say, so an older version offers only what it reports.
+struct ChatSettings: Hashable, Codable, Sendable {
+    var web: Bool?
+    /// Web requests go without asking (from v1.2).
+    var webAlways: Bool?
+    var autoEdit: AutoEdit?
+    /// The project's allowlist as the chat writes it: "edit:docs/*.md", "git:stage". Nil while no
+    /// folder is connected, or for a chat that keeps none.
+    var allowRules: [String]?
+    /// The context window asked for: "auto", "32k" up to "1m", or "max".
+    var contextMode: String?
+    /// Whether the model may use its local tools: files, Git and the web.
+    var tools: Bool?
+    /// The reply's token limit: nil is Auto in a chat that reports its settings (`isComplete`).
+    var replyLimit: Int?
+    var temperature: Double?
+    /// Whether the working folder takes edits: false for one connected read-only.
+    var writable: Bool?
+
+    enum Web: String, Hashable, Codable, Sendable { case off, ask, always }
+
+    enum AutoEdit: String, Hashable, Codable, Sendable {
+        case off, chat = "session", project
+    }
+
+    /// The web as one choice: off, asking before each request, or not asking.
+    var webAccess: Web? {
+        guard let web else { return nil }
+        return !web ? .off : webAlways == true ? .always : .ask
+    }
+
+    /// Whether the chat reports all its settings (v1.2): then a missing reply limit means Auto,
+    /// and missing rules mean no folder.
+    var isComplete: Bool { contextMode != nil }
+
+    /// `report`'s values over these where it has them. A complete report's limit and rules count
+    /// even when missing, since then that's what they say.
+    func updated(with report: ChatSettings) -> ChatSettings {
+        var next = self
+        next.web = report.web ?? web
+        next.webAlways = report.webAlways ?? webAlways
+        next.autoEdit = report.autoEdit ?? autoEdit
+        next.contextMode = report.contextMode ?? contextMode
+        next.tools = report.tools ?? tools
+        next.temperature = report.temperature ?? temperature
+        next.writable = report.writable ?? writable
+        next.allowRules = report.isComplete ? report.allowRules : report.allowRules ?? allowRules
+        next.replyLimit = report.isComplete ? report.replyLimit : report.replyLimit ?? replyLimit
+        return next
+    }
+
+    /// The context sizes a chat takes, as `/context` names them, with their labels.
+    static let contextModes: [(mode: String, label: String)] = [
+        ("auto", "Auto"), ("32k", "32K"), ("64k", "64K"), ("128k", "128K"),
+        ("256k", "256K"), ("1m", "1M"), ("max", "Max"),
+    ]
+
+    /// Reply limits to pick from; others are typed.
+    static let replyLimits = [2048, 4096, 8192, 16384]
+
+    /// "4K" for 4096, "1.5K" for 1536, "900" under a thousand.
+    static func tokens(_ n: Int) -> String {
+        guard n >= 1000 else { return "\(n)" }
+        let k = Double(n) / 1024
+        return k == k.rounded() ? "\(Int(k))K" : String(format: "%.1fK", k)
+    }
+
+    /// Why a typed rule can't go on the allowlist, as the chat would say it, before sending it.
+    static func ruleProblem(_ rule: String) -> String? {
+        let lower = rule.trimmingCharacters(in: .whitespaces).lowercased()
+        guard lower.hasPrefix("git:") else { return nil }
+        if ["git:commit", "git:checkout", "git:discard", "git:stash"].contains(lower) {
+            return "\(lower) always asks, so it can't be allowed."
+        }
+        return ["git:stage", "git:unstage", "git:*"].contains(lower) ? nil : "Git rules are git:stage, git:unstage and git:*."
+    }
+}
+
+/// A setting changed from Swarm: shown at once, then sent as the chat's command.
+enum ChatSettingChange: Equatable, Sendable {
+    case web(ChatSettings.Web)
+    case autoEdit(ChatSettings.AutoEdit)
+    case allow(String)
+    case disallow(String)
+    case clearAllowList
+    case context(String)
+    case compact
+    case tools(Bool)
+    case replyLimit(Int?)
+    case temperature(Double)
+
+    /// The settings as they read once the chat has made the change.
+    func apply(to s: inout ChatSettings) {
+        switch self {
+        case .web(let access):
+            s.web = access != .off
+            if access != .off || s.webAlways != nil { s.webAlways = access == .always }
+        case .autoEdit(let scope): s.autoEdit = scope
+        case .allow(let rule): s.allowRules = (s.allowRules ?? []) + [rule]
+        case .disallow(let rule): s.allowRules = s.allowRules?.filter { $0 != rule }
+        case .clearAllowList: s.allowRules = s.allowRules.map { _ in [] }
+        case .context(let mode): s.contextMode = mode
+        case .compact: break
+        case .tools(let on): s.tools = on
+        case .replyLimit(let limit): s.replyLimit = limit
+        case .temperature(let t): s.temperature = t
+        }
+    }
+
+    /// Whether `report` shows the change made, given what the chat reported when it was asked:
+    /// it reads as the change would have it, or, for a rule, which the chat writes its own way
+    /// ("docs/*.md" as "edit:docs/*.md"), the rules moved.
+    func isMade(in report: ChatSettings, before: ChatSettings) -> Bool {
+        if case .allow = self { return report.allowRules != before.allowRules }
+        var made = report
+        apply(to: &made)
+        return made == report
+    }
+}
+
+/// A change shown ahead of the chat's report of it, until the report agrees or it's clear the
+/// chat won't, so a tap shows at once and the next report doesn't flick it back.
+struct PendingSetting: Equatable, Sendable {
+    let id = UUID()
+    let change: ChatSettingChange
+    /// What the chat reported when the change was asked for.
+    let before: ChatSettings
+    let at: Date
+
+    /// How long a change waits for the chat once it's idle: a command sent mid-reply waits for
+    /// the reply to end.
+    static let patience: TimeInterval = 6
+
+    /// The reported settings with `pending` over them, in order.
+    static func shown(_ reported: ChatSettings, with pending: [PendingSetting]) -> ChatSettings {
+        pending.reduce(into: reported) { $1.change.apply(to: &$0) }
+    }
+
+    /// The changes still waiting once the chat reports `report`.
+    static func waiting(_ pending: [PendingSetting], after report: ChatSettings, working: Bool,
+                        now: Date = .now) -> [PendingSetting] {
+        pending.filter { p in
+            !p.change.isMade(in: report, before: p.before) && (working || now.timeIntervalSince(p.at) < patience)
+        }
+    }
+}

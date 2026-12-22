@@ -47,13 +47,18 @@ struct DesertAntState: Decodable, Equatable, Sendable {
     var displayName: String?
     var edition: String?
     var queued: [String]?
-    /// Whether the chat may search the web and read pages.
-    var web: Bool?
-    /// From v1.2: web requests go without asking; file edits go without asking; and how many
-    /// rules the project's allowlist holds.
+    /// From v1.2, its settings: the web, editing without asking and for how long, the project's
+    /// allowlist, the context size asked for, local tools, and the reply's limits. A missing
+    /// `maxTokens` is Auto.
+    var webEnabled: Bool?
     var webAlwaysAllow: Bool?
     var autoEdit: Bool?
-    var projectAllowCount: Int?
+    var autoEditScope: String?
+    var projectAllowRules: [String]?
+    var contextMode: String?
+    var toolsEnabled: Bool?
+    var maxTokens: Int?
+    var temperature: Double?
     var tool: Tool?
     var prompt: Prompt?
     var notice: String?
@@ -98,6 +103,7 @@ struct DesertAntState: Decodable, Equatable, Sendable {
         let question = prompt.question.hasPrefix("? ") ? String(prompt.question.dropFirst(2)) : prompt.question
         var card = AgentPrompt(question: question.trimmingCharacters(in: .whitespaces),
                                options: prompt.options.map { AgentPrompt.Option(key: $0.key, label: $0.label.prefix(1).uppercased() + $0.label.dropFirst()) })
+        card.isScopedApproval = prompt.kind == "approval" && AgentPrompt.isScoped(prompt.options.map(\.key))
         let unified = (prompt.diff ?? []).compactMap { line -> String? in
             switch line.op {
             case "gap": "..."
@@ -124,12 +130,24 @@ struct DesertAntState: Decodable, Equatable, Sendable {
         next.queued = queued ?? []
         if let displayName { next.model = displayName }
         if let edition { next.effort = edition }
-        if let web { next.web = web }
-        if let webAlwaysAllow { next.webAlways = webAlwaysAllow }
-        if let autoEdit { next.autoEdit = autoEdit }
-        if let projectAllowCount { next.allowRules = projectAllowCount }
+        next.settings = (next.settings ?? ChatSettings()).updated(with: settings)
         next.notice = isWorking ? nil : notice
         return next
+    }
+
+    /// The settings the file reports. Auto-edit's scope came after its switch: a chat with only
+    /// the switch has it on for this chat.
+    var settings: ChatSettings {
+        var s = ChatSettings()
+        s.web = webEnabled
+        s.webAlways = webAlwaysAllow
+        s.autoEdit = autoEditScope.flatMap(ChatSettings.AutoEdit.init) ?? autoEdit.map { $0 ? .chat : .off }
+        s.allowRules = projectAllowRules
+        s.contextMode = contextMode
+        s.tools = toolsEnabled
+        s.replyLimit = maxTokens
+        s.temperature = temperature
+        return s
     }
 
     /// The scan's status for a chat by its pid: the state alone, read without a JSON parser.
