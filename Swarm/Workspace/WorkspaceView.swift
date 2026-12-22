@@ -24,6 +24,7 @@ struct WorkspaceView: View {
     private var keyboardUp: Bool { chrome.keyboardUp }
     #endif
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
 
     /// Which session the id is, not what it's doing: reading the session itself would redraw
     /// this on every scan that changes its screen.
@@ -131,6 +132,9 @@ struct WorkspaceView: View {
         .onGeometryChange(for: Bool.self) { $0.size.width < 520 } action: { isNarrow = $0 }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in chrome.keyboardUp = true }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in chrome.keyboardUp = false }
+        // Left up when the keyboard went away while this session wasn't shown, the rail lost every button.
+        .onAppear { chrome.keyboardUp = Keyboard.hasFocus }
+        .onChange(of: scenePhase) { _, phase in if phase == .active { chrome.keyboardUp = Keyboard.hasFocus } }
         #endif
         .onChange(of: model.files.topDocuments[id]?.id) { _, new in
             if new != nil { _ = terminal.view.resignFirstResponder() }

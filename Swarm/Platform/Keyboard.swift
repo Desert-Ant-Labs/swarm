@@ -17,6 +17,15 @@ enum Keyboard {
         firstResponder = nil
     }
 
+    /// Whether something that types has the focus, so the keyboard is up: for a view that
+    /// missed the keyboard's notes while it was away or the app was in the background.
+    @MainActor static var hasFocus: Bool {
+        firstResponder = nil
+        UIApplication.shared.sendAction(#selector(UIResponder.swarmNoteFirstResponder), to: nil, from: nil, for: nil)
+        defer { firstResponder = nil }
+        return firstResponder is UIKeyInput
+    }
+
     @MainActor fileprivate static weak var firstResponder: UIResponder?
     #endif
 }
