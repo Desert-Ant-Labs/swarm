@@ -203,6 +203,7 @@ final class DesertAntTranscriptParser: TranscriptParser {
         // The chat's name is the session's, which Swarm gave it, so it isn't shown as a title.
         case "session", "session_info":
             if let cwd = d["cwd"] as? String { c.workingDirectory(cwd) }
+            if let web = d["webEnabled"] as? Bool { c.web(web) }
             if type == "session" { settings(d, into: c) }
         case "model_change":
             settings(d, into: c)

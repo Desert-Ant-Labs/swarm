@@ -206,6 +206,35 @@ struct DesertAntChatTests {
         #expect(DesertAntPlugin().webCommand(on: false) == "/web off")
     }
 
+    @Test func theTranscriptSaysWhetherWebIsOn() {
+        let lines = [#"{"type":"session","sessionId":"s","cwd":"/w","model":"qwen4-35b-a3b","webEnabled":true}"#,
+                     #"{"type":"session_info","webEnabled":false}"#]
+        let events = TranscriptRecorder.events(of: Data(lines.joined(separator: "\n").utf8), with: DesertAntTranscriptParser())
+        #expect(events.filter { if case .web = $0 { true } else { false } } == [.web(true), .web(false)])
+    }
+
+    @Test func v12ChatsSayWhetherEditsAndTheWebAsk() {
+        // As v1.2 writes them: auto-edit, web without asking, and the project's allowlist.
+        let file = #"{"schema":1,"pid":7,"state":"idle","working":false,"autoEdit":true,"webAlwaysAllow":false,"projectAllowCount":3,"updatedAt":1}"#
+        let screen = DesertAntState.parse(file)?.applied(to: AgentScreen())
+        #expect(screen?.autoEdit == true)
+        #expect(screen?.webAlways == false)
+        #expect(screen?.allowRules == 3)
+        // An older chat says nothing, so Swarm offers no switch.
+        let old = #"{"schema":1,"pid":7,"state":"idle","working":false,"updatedAt":1}"#
+        #expect(DesertAntState.parse(old)?.applied(to: AgentScreen()).autoEdit == nil)
+        let plugin = DesertAntPlugin()
+        #expect(plugin.autoEditCommand(.on) == "/auto-edit on")
+        #expect(plugin.autoEditCommand(.saveForProject) == "/auto-edit save")
+        #expect(plugin.autoEditCommand(.off) == "/auto-edit off")
+        #expect(plugin.webAlwaysCommand(true) == "/web always")
+        #expect(plugin.webAlwaysCommand(false) == "/web ask")
+        #expect(plugin.clearAllowListCommand == "/allow clear")
+        // Its approvals add p, always in this project, and w, always for the web.
+        let choices = ["? Edit notes.md (+1 line)", "y yes  ·  a yes to notes.md for this session  ·  p always in this project  ·  w always allow web  ·  n no  ›"]
+        #expect(DesertAntPlugin.approval(in: choices)?.options.map(\.key) == ["y", "a", "p", "w", "n"])
+    }
+
     @Test func aDownloadShowsItsPercentageAndSize() {
         // As v1.1.8 writes it while `da chat` downloads the model it starts on.
         let file = #"{"detail":"8.3GB of 16.2GB","displayName":"Muse Glimmer 1.5","label":"Downloading Muse Glimmer 1.5","model":"muse-glimmer-1.5","pid":45636,"progress":0.5081373018116425,"queued":[],"schema":1,"server":"local","state":"downloading","tokens":0,"working":true}"#

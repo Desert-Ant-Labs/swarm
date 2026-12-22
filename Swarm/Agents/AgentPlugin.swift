@@ -49,6 +49,12 @@ protocol AgentPlugin: Sendable {
     /// The command that lets the agent use the web, or stops it, mid-conversation, such as
     /// Desert Ant's `/web on`. Nil for an agent without the switch.
     func webCommand(on: Bool) -> String?
+    /// The command that lets web requests go without asking, or makes each ask, e.g. `/web always`.
+    func webAlwaysCommand(_ always: Bool) -> String?
+    /// The command that switches editing without asking, e.g. `/auto-edit save`.
+    func autoEditCommand(_ change: AutoEditChange) -> String?
+    /// The command that empties the project's allowlist, e.g. `/allow clear`.
+    var clearAllowListCommand: String? { get }
     /// The slash command that names the conversation once the agent is up, for an agent with no
     /// flag for it, e.g. `/rename`.
     var renameCommand: String? { get }
@@ -95,6 +101,9 @@ protocol AgentPlugin: Sendable {
     var transcripts: (any TranscriptSource)? { get }
 }
 
+/// Editing without asking: on for this chat, on and saved for the project, or off.
+enum AutoEditChange: Sendable { case on, saveForProject, off }
+
 /// A model an agent can start on, as New Session lists it.
 struct AgentModel: Identifiable, Equatable, Sendable, Codable {
     let id: String
@@ -140,6 +149,9 @@ extension AgentPlugin {
     var namesStepsInOneWord: Bool { false }
     func workingFolderCommand(_ path: String) -> String? { nil }
     func webCommand(on: Bool) -> String? { nil }
+    func webAlwaysCommand(_ always: Bool) -> String? { nil }
+    func autoEditCommand(_ change: AutoEditChange) -> String? { nil }
+    var clearAllowListCommand: String? { nil }
 
     /// Starts the agent, on `model` when given, installing it first when `installIfMissing` is true
     /// and the plugin provides an installer. Adds `~/.local/bin` to PATH so a freshly installed

@@ -71,6 +71,12 @@ final class Conversation: ScreenShowing {
     private(set) var screenEffort: String?
     /// Whether the agent may use the web, as its screen last said, or as it was just switched.
     private(set) var webOn: Bool?
+    /// Whether web requests go without asking; nil for an agent that can't allow them for good.
+    private(set) var webAlways: Bool?
+    /// Whether the agent edits files without asking; nil for an agent without the switch.
+    private(set) var autoEdit: Bool?
+    /// How many rules the project's allowlist holds, for an agent that keeps one.
+    private(set) var allowRules: Int?
     /// A model or effort just picked here, shown until the agent's own report moves: Claude's
     /// status line only catches up after its next reply, and its transcript doesn't record it.
     private var pickedModel: Picked?
@@ -335,6 +341,7 @@ final class Conversation: ScreenShowing {
             if let model = settings.model { set(\.screenModel, model) }
             if let effort = settings.effort { set(\.screenEffort, effort) }
             if let permissions = settings.permissions { set(\.permissions, permissions) }
+            if let web = settings.web { set(\.webOn, web) }
             settlePicks()
         }
         var addedSplit = false
@@ -447,6 +454,9 @@ final class Conversation: ScreenShowing {
         // A sign-in that ended may have changed the account, and with it the plan.
         if signedIn { extras.signInEnded(conversationID: conversationID) }
         if let web = state.web { set(\.webOn, web) }
+        if let always = state.webAlways { set(\.webAlways, always) }
+        set(\.autoEdit, state.autoEdit)
+        set(\.allowRules, state.allowRules)
         set(\.suggestion, state.suggestion)
         set(\.screenTail, state.tail)
         set(\.activeAgents, state.activeAgents)
@@ -495,6 +505,30 @@ final class Conversation: ScreenShowing {
     func setWeb(_ on: Bool) async {
         guard let command = agent.webCommand(on: on) else { return }
         set(\.webOn, on)
+        try? await send(command)
+    }
+
+    /// Lets web requests go without asking, or makes each ask again; on either way.
+    func setWebAlways(_ always: Bool) async {
+        guard let command = agent.webAlwaysCommand(always) else { return }
+        if webOn != true, !always { await setWeb(true) }
+        set(\.webOn, true)
+        set(\.webAlways, always)
+        try? await send(command)
+    }
+
+    /// Lets the agent edit files without asking, for this chat or saved for the project, or
+    /// makes each edit ask again.
+    func setAutoEdit(_ change: AutoEditChange) async {
+        guard let command = agent.autoEditCommand(change) else { return }
+        set(\.autoEdit, change != .off)
+        try? await send(command)
+    }
+
+    /// Empties the project's allowlist, so each action asks again.
+    func clearAllowList() async {
+        guard let command = agent.clearAllowListCommand else { return }
+        set(\.allowRules, 0)
         try? await send(command)
     }
     func enterCode(_ code: String) async { await input.enterCode(code) }

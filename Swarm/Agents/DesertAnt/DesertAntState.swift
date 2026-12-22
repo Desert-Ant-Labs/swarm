@@ -49,6 +49,11 @@ struct DesertAntState: Decodable, Equatable, Sendable {
     var queued: [String]?
     /// Whether the chat may search the web and read pages.
     var web: Bool?
+    /// From v1.2: web requests go without asking; file edits go without asking; and how many
+    /// rules the project's allowlist holds.
+    var webAlwaysAllow: Bool?
+    var autoEdit: Bool?
+    var projectAllowCount: Int?
     var tool: Tool?
     var prompt: Prompt?
     var notice: String?
@@ -120,6 +125,9 @@ struct DesertAntState: Decodable, Equatable, Sendable {
         if let displayName { next.model = displayName }
         if let edition { next.effort = edition }
         if let web { next.web = web }
+        if let webAlwaysAllow { next.webAlways = webAlwaysAllow }
+        if let autoEdit { next.autoEdit = autoEdit }
+        if let projectAllowCount { next.allowRules = projectAllowCount }
         next.notice = isWorking ? nil : notice
         return next
     }

@@ -27,6 +27,15 @@ struct DesertAntPlugin: AgentPlugin {
     /// The chat's file tools reach one folder, and `/dir` moves them; the rest of the line is the path.
     func workingFolderCommand(_ path: String) -> String? { "/dir \(path)" }
     func webCommand(on: Bool) -> String? { on ? "/web on" : "/web off" }
+    func webAlwaysCommand(_ always: Bool) -> String? { always ? "/web always" : "/web ask" }
+    func autoEditCommand(_ change: AutoEditChange) -> String? {
+        switch change {
+        case .on: "/auto-edit on"
+        case .saveForProject: "/auto-edit save"
+        case .off: "/auto-edit off"
+        }
+    }
+    var clearAllowListCommand: String? { "/allow clear" }
 
     var setup: AgentSetup? {
         // Each prints a line only when it has news, so a missing script reads as ready and the

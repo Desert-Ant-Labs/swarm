@@ -33,6 +33,12 @@ struct AgentScreen: Hashable, Codable, Sendable {
     /// Whether the agent may search the web and read pages, for one that can be switched;
     /// nil when the screen doesn't say.
     var web: Bool?
+    /// Whether web requests go without asking, for an agent that can allow them for good.
+    var webAlways: Bool?
+    /// Whether the agent edits files without asking, for an agent with the switch.
+    var autoEdit: Bool?
+    /// How many kinds of action the project allows without asking.
+    var allowRules: Int?
 }
 
 /// How freely an agent acts, as Claude Code cycles through with Shift-Tab.
