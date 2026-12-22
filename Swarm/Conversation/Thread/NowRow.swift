@@ -9,7 +9,9 @@ struct NowRow: View {
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
-            let activity = TurnActivity.make(blocks: conversation.blocks, status: conversation.status)
+            let activity = TurnActivity.make(blocks: conversation.blocks, status: conversation.status,
+                                             sentAt: conversation.pending.last { !$0.queued }?.sentAt,
+                                             oneWord: conversation.agent.namesStepsInOneWord)
             let quiet = context.date.timeIntervalSince(max(conversation.movedAt, activity.since ?? .distantPast))
             if !activity.isStep, quiet >= (activity.named ? TurnActivity.quietAfterNamed : TurnActivity.quietAfter) {
                 QuietCard(activity: activity, quiet: quiet, now: context.date, agent: conversation.agent.shortName,

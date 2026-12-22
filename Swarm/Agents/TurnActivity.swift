@@ -52,9 +52,19 @@ struct TurnActivity: Equatable, Sendable {
     /// long prompt, which shows nothing until it's done.
     static let quietAfterNamed: TimeInterval = 300
 
-    /// The activity at the end of `blocks`, read back to the message the turn answers.
-    static func make(blocks: [ChatBlock], status: String?) -> TurnActivity {
+    /// The activity at the end of `blocks`, read back to the message the turn answers. `sentAt`
+    /// is when a message the agent works on was sent, while its transcript doesn't have it yet,
+    /// such as a Desert Ant chat compacting first: the turn starts there, with nothing done yet,
+    /// rather than going on from the one before.
+    static func make(blocks: [ChatBlock], status: String?, sentAt: Date? = nil, oneWord: Bool = false) -> TurnActivity {
         let start = blocks.lastIndex { if case .user = $0.content { true } else { false } }
+        if let sentAt, sentAt > (start.flatMap { blocks[$0].date } ?? .distantPast) {
+            var activity = TurnActivity(phase: .thinking, title: "Thinking")
+            activity.turnStart = sentAt
+            activity.since = sentAt
+            activity.tokens = status.flatMap(Self.tokens)
+            return named(activity, by: status, oneWord: oneWord)
+        }
         let turn = blocks[((start.map { $0 + 1 }) ?? max(blocks.count - 40, 0))...]
         var activity = TurnActivity(phase: .thinking, title: "Thinking")
         activity.turnStart = start.flatMap { blocks[$0].date }
@@ -68,7 +78,7 @@ struct TurnActivity: Equatable, Sendable {
         if let newest = calls.last(where: { $0.category == .thinking && !$0.detail.isEmpty }), let preview = Self.preview(of: newest.detail) {
             activity.thought = Thought(full: newest.detail.trimmingCharacters(in: .whitespacesAndNewlines), preview: preview)
         }
-        guard let last = turn.last else { return named(activity, by: status) }
+        guard let last = turn.last else { return named(activity, by: status, oneWord: oneWord) }
         switch last.content {
         case .tools(let calls):
             guard let call = calls.last else { break }
@@ -89,14 +99,14 @@ struct TurnActivity: Equatable, Sendable {
         default:
             break
         }
-        return named(activity, by: status)
+        return named(activity, by: status, oneWord: oneWord)
     }
 
     /// Titled by the step the status line names, while nothing recorded says what's going on:
     /// agy names the step it takes before its transcript records it, and Desert Ant the prompt
     /// it reads before its first token.
-    private static func named(_ activity: TurnActivity, by status: String?) -> TurnActivity {
-        guard activity.phase == .thinking, let action = status.flatMap(Self.action) else { return activity }
+    private static func named(_ activity: TurnActivity, by status: String?, oneWord: Bool) -> TurnActivity {
+        guard activity.phase == .thinking, let action = status.flatMap({ Self.action(in: $0, oneWord: oneWord) }) else { return activity }
         var named = activity
         named.title = action
         named.named = true
@@ -168,11 +178,12 @@ struct TurnActivity: Equatable, Sendable {
 
     /// The step a status line names, as agy's "Reading file…" or "Running command… 19s": two
     /// words or more before the ellipsis, the first a verb in -ing. Claude's one-word spinner
-    /// ("Flummoxing…") and plain "Thinking…" name none.
-    static func action(in status: String) -> String? {
+    /// ("Flummoxing…") and plain "Thinking…" name none. With `oneWord`, for an agent whose
+    /// one word names a phase, such as Desert Ant's "Scouting…", one word is enough.
+    static func action(in status: String, oneWord: Bool = false) -> String? {
         let head = status.components(separatedBy: "…").first ?? ""
         let words = head.split(whereSeparator: \.isWhitespace)
-        guard words.count >= 2, words.count <= 5, let verb = words.first, verb.hasSuffix("ing"),
+        guard words.count >= (oneWord ? 1 : 2), words.count <= 5, let verb = words.first, verb.hasSuffix("ing"),
               verb.first?.isUppercase == true, !["Thinking", "Generating", "Working"].contains(String(verb)) else { return nil }
         return words.joined(separator: " ")
     }

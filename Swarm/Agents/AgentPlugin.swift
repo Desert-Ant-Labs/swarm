@@ -40,6 +40,9 @@ protocol AgentPlugin: Sendable {
     func resumeCommand(conversation id: String) -> String?
     /// Whether `read(screen:)` fills in `AgentScreen.input`, so typing into the box can be checked.
     var readsInputBox: Bool { get }
+    /// Whether its status names the step in one word, such as Desert Ant's "Scouting". Claude
+    /// Code's one-word spinner verbs only fill time, so by default a step takes two words.
+    var namesStepsInOneWord: Bool { get }
     /// The slash command that names the conversation once the agent is up, for an agent with no
     /// flag for it, e.g. `/rename`.
     var renameCommand: String? { get }
@@ -128,6 +131,7 @@ extension AgentPlugin {
     func command(named name: String, model: String) -> String { command(named: name) }
     func resumeCommand(conversation id: String) -> String? { nil }
     var readsInputBox: Bool { false }
+    var namesStepsInOneWord: Bool { false }
 
     /// Starts the agent, on `model` when given, installing it first when `installIfMissing` is true
     /// and the plugin provides an installer. Adds `~/.local/bin` to PATH so a freshly installed

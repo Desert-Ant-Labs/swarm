@@ -22,6 +22,8 @@ struct DesertAntPlugin: AgentPlugin {
 
     /// Installs the CLI, or updates one too old to write the conversation as it goes.
     var installCommand: String? { "\(Self.ant) --prepare" }
+    /// The chat's status file names each phase, in ant words such as "Scouting" or "Sifting sand".
+    var namesStepsInOneWord: Bool { true }
 
     var setup: AgentSetup? {
         // Each prints a line only when it has news, so a missing script reads as ready and the

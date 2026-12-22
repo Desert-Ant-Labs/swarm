@@ -146,6 +146,68 @@ struct DesertAntChatTests {
         #expect(DesertAntPlugin.status(ofWorking: "── ⠸ Working · 1m 12s · 1.4k tokens ──") == "⠸ Working · 1m 12s · 1.4k tokens")
     }
 
+    @Test func aMessageTheTranscriptLacksStartsAFreshTurn() {
+        // The chat compacts before it records the new message: the row mustn't go on from the
+        // turn before, with its steps, its thought and its start hours ago.
+        let old = Date(timeIntervalSinceNow: -3 * 3600)
+        var asked = ChatBlock(id: "u", content: .user("Summarize the press release.", []))
+        asked.date = old
+        let thought = ToolCall(id: "t", name: "thinking", category: .thinking, summary: "", detail: "Please summarize the press release.")
+        let read = ToolCall(id: "r", name: "workspace_read_file", category: .read, summary: "Read press.md", detail: "press.md", result: "ok")
+        let blocks = [asked, ChatBlock(id: "s", content: .tools([thought, read])), ChatBlock(id: "a", content: .assistant("Here's a summary."))]
+        let sent = Date(timeIntervalSinceNow: -60)
+        let fresh = TurnActivity.make(blocks: blocks, status: "Compacting context… 55s", sentAt: sent)
+        #expect(fresh.title == "Compacting context")
+        #expect(fresh.turnStart == sent)
+        #expect(fresh.steps == 0)
+        #expect(fresh.thought == nil)
+        // Once the transcript has it, the turn reads from there as before.
+        #expect(TurnActivity.make(blocks: blocks, status: nil, sentAt: old.addingTimeInterval(-60)).title == "Writing")
+    }
+
+    @Test func aReplyCutShortSaysWhetherTheContextFilled() {
+        // As da-marketing's turn ended: a 424-line file read filled the 32K window.
+        #expect(DesertAntTranscripts.lengthStop(["contextUsed": 32980, "contextWindow": 32768, "promptTokens": 32507])
+                == "The reply stopped: the conversation filled the 32K context")
+        #expect(DesertAntTranscripts.lengthStop(["contextUsed": 9000, "contextWindow": 32768]) == "The reply reached its token limit")
+        #expect(DesertAntTranscripts.lengthStop(nil) == "The reply reached its token limit")
+        #expect(DesertAntTranscripts.lengthStop(["contextUsed": 1_048_000, "contextWindow": 1_048_576])
+                == "The reply stopped: the conversation filled the 1M context")
+    }
+
+    @Test func theUsagePopoverSaysWhyTheContextIsCapped() {
+        let model = #"{"type":"session","model":"qwen4-35b-a3b","displayName":"Qwen4 35B-A3B","edition":"silver","contextWindow":32768}"#
+        let end = #"{"type":"turn_end","usage":{"contextUsed":9000,"contextWindow":32768}}"#
+        let state = #"{"schema":1,"pid":7,"state":"idle","working":false,"contextUsed":12000,"contextWindow":139264,"maxContextWindow":1048576,"contextNote":"At 1M tokens the model and its context cache need 36.8GB, more than the 26.8GB of available GPU memory."}"#
+        let capped = DesertAntTranscripts.usage(fromChat: [model, end, state].joined(separator: "\n@@\n"))
+        #expect(capped?.contextTokens == "12K of 136K")
+        #expect(capped?.contextPercent == 9)
+        #expect(capped?.contextNote == "Capped at 136K of the model's 1M. At 1M tokens the model and its context cache need 36.8GB, more than the 26.8GB of available GPU memory.")
+        // An older chat writes no state file: the transcript's last turn counts.
+        let old = DesertAntTranscripts.usage(fromChat: [model, end].joined(separator: "\n@@\n"))
+        #expect(old?.contextTokens == "8.8K of 32K")
+        #expect(old?.contextNote == nil)
+        #expect(DesertAntTranscripts.contextNote(window: 32768, max: 32768, note: nil) == nil)
+        #expect(DesertAntTranscripts.tokens(1_572_864) == "1.5M")
+    }
+
+    @Test func antWordsAndAWaitForTheServerNameTheStep() {
+        // v1.1.8's chat names its phases in ant words, some of them one word long.
+        let scouting = #"{"schema":1,"pid":7,"state":"reading_prompt","working":true,"label":"Scouting","updatedAt":1}"#
+        let status = DesertAntState.parse(scouting)?.status
+        #expect(status == "Scouting…")
+        let turn = [ChatBlock(id: "u", content: .user("Write 10 posts.", []))]
+        #expect(TurnActivity.make(blocks: turn, status: status, oneWord: true).title == "Scouting")
+        #expect(TurnActivity.make(blocks: turn, status: "Sifting sand…", oneWord: true).title == "Sifting sand")
+        // Claude Code's one-word spinner still names nothing.
+        #expect(TurnActivity.make(blocks: turn, status: "Flummoxing…").title == "Thinking")
+        #expect(TurnActivity.make(blocks: turn, status: "Thinking…", oneWord: true).title == "Thinking")
+        let waiting = #"{"schema":1,"pid":7,"state":"waiting_for_server","working":true,"label":"Waiting for server","detail":"14s","updatedAt":1}"#
+        let state = DesertAntState.parse(waiting)
+        #expect(state?.isWorking == true)
+        #expect(TurnActivity.make(blocks: turn, status: state?.status, oneWord: true).title == "Waiting for server")
+    }
+
     @Test func aStartingChatNamesTheModelItLoads() {
         let loading = DesertAntPlugin().read(screen: ["", "✱  Loading Qwen4 35B-A3B  45% "])
         #expect(loading.working)
