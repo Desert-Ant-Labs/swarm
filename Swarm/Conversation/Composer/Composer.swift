@@ -50,6 +50,7 @@ struct Composer: View {
             if compact {
                 HStack(alignment: .bottom, spacing: Space.s) {
                     attachButton
+                    if conversation.canSwitchWeb { ComposerWebToggle(conversation: conversation, compact: true) }
                     field
                         .padding(.vertical, Space.s)
                         .frame(minHeight: control)
@@ -62,6 +63,7 @@ struct Composer: View {
                     .padding(.bottom, Space.xs)
                 HStack(spacing: Space.s) {
                     attachButton
+                    if conversation.canSwitchWeb { ComposerWebToggle(conversation: conversation) }
                     Spacer(minLength: 0)
                     trailingControls
                 }

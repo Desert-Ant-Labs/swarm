@@ -26,6 +26,7 @@ struct DesertAntPlugin: AgentPlugin {
     var namesStepsInOneWord: Bool { true }
     /// The chat's file tools reach one folder, and `/dir` moves them; the rest of the line is the path.
     func workingFolderCommand(_ path: String) -> String? { "/dir \(path)" }
+    func webCommand(on: Bool) -> String? { on ? "/web on" : "/web off" }
 
     var setup: AgentSetup? {
         // Each prints a line only when it has news, so a missing script reads as ready and the
@@ -116,8 +117,18 @@ struct DesertAntPlugin: AgentPlugin {
            let m = status.firstMatch(of: #/^\s*(.+?) \((Silver|Standard)\) · /#) {
             screen.model = String(m.output.1)
             screen.effort = String(m.output.2)
+            screen.web = Self.web(inStatusLine: status)
         }
         return screen
+    }
+
+    /// Whether the chat's status line says web is on: it lists "web" among its parts. At full
+    /// width, with the shortcuts on its right, a line without it says web is off; a narrower
+    /// line drops it first, and then says nothing.
+    static func web(inStatusLine line: String) -> Bool? {
+        let parts = line.components(separatedBy: "·").map { $0.trimmingCharacters(in: .whitespaces) }
+        if parts.contains("web") { return true }
+        return line.contains("/help") ? false : nil
     }
 
     /// The working line as the live row reads a status: its tokens as they count, and a phase

@@ -66,7 +66,7 @@ enum DemoMode {
         "  ────────────────────────────────────────────────────────────",
         "  ❯ Message Qwen4 35B-A3B, or / for commands...",
         "  ────────────────────────────────────────────────────────────",
-        "  Qwen4 35B-A3B (Silver) · launch-post (rw) · 6.2K/64K ctx",
+        "  Qwen4 35B-A3B (Silver) · launch-post (rw) · web · 6.2K/64K ctx",
     ]
 
     /// The models the demo Mac fits, two on it, as `da models` lists them.

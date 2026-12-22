@@ -1,7 +1,8 @@
 #!/bin/sh
 # Opens the Desert Ant CLI's chat for a Swarm session, installing or updating the CLI first.
 #   swarm-ant <model> [session name]  opens a chat on the model in this folder, named after the
-#                                     session; the CLI downloads the model first when it must
+#                                     session, with web on; the CLI downloads the model first
+#                                     when it must
 #   swarm-ant --resume <chat id>      opens that chat again, on its model and folder
 #   swarm-ant --status                prints what --prepare would do, or nothing when ready
 #   swarm-ant --prepare               installs the CLI, or updates one whose chat doesn't write its
@@ -48,6 +49,10 @@ prepare() {
   cli_current || touch "$dir/updated"
 }
 
+# Web search and pages, on from the start in Swarm, which has a switch for them under the
+# chat: each request still asks first. A CLI without the flag opens without it.
+web() { da chat --help 2>/dev/null | grep -q -- '--web' && echo --web; }
+
 case ${1:-} in
   --status) needs; exit 0 ;;
   --prepare)
@@ -56,13 +61,13 @@ case ${1:-} in
     exit 1 ;;
   --resume)
     [ -n "${2:-}" ] || { echo "Usage: swarm-ant --resume <chat id>" >&2; exit 2; }
-    exec da chat --resume "$2" ;;
+    exec da chat --resume "$2" $(web) ;;
   ""|-*) echo "Usage: swarm-ant <model> [session name]" >&2; exit 2 ;;
 esac
 
 prepare || exit 1
 # A CLI whose chat can't name itself or write its conversation still opens, as a terminal.
 if cli_ready && [ -n "${2:-}" ]; then
-  exec da chat "$1" --dir "$PWD" --name "$2"
+  exec da chat "$1" --dir "$PWD" --name "$2" $(web)
 fi
-exec da chat "$1" --dir "$PWD"
+exec da chat "$1" --dir "$PWD" $(web)

@@ -16,6 +16,42 @@ struct ComposerCircle<Content: View>: View {
     }
 }
 
+/// Lets the agent search the web and read pages, or stops it, for an agent with the switch:
+/// a chip beside the plus button, in the accent like Send while web is on; a globe alone where
+/// the row is tight.
+struct ComposerWebToggle: View {
+    let conversation: Conversation
+    var compact = false
+
+    var body: some View {
+        let on = conversation.webOn == true
+        Button {
+            Haptics.selection()
+            Task { await conversation.setWeb(!on) }
+        } label: {
+            if compact {
+                ComposerCircle(fill: on ? Theme.accent : Theme.fill) {
+                    Image(systemName: "globe").font(ChatStyle.font(17, weight: .regular))
+                }
+            } else {
+                Label("Web", systemImage: "globe")
+                    .font(ChatStyle.font(14, weight: .medium))
+                    .padding(.horizontal, Space.m)
+                    .frame(height: ChatStyle.control)
+                    .background(on ? Theme.accent : Theme.fill, in: Capsule())
+                    .contentShape(Capsule())
+            }
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(on ? Theme.onAccent : .secondary)
+        .animation(Motion.quick, value: on)
+        .help(on ? "Web on: it can search and read pages, asking you first" : "Web off")
+        .accessibilityLabel("Web")
+        .accessibilityValue(on ? "On" : "Off")
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+}
+
 struct ComposerSendButton: View {
     let canSend: Bool
     let send: () -> Void

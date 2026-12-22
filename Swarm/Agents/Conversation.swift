@@ -69,6 +69,8 @@ final class Conversation: ScreenShowing {
     /// The model and effort from the agent's screen or transcript, for agents without a status line.
     private(set) var screenModel: String?
     private(set) var screenEffort: String?
+    /// Whether the agent may use the web, as its screen last said, or as it was just switched.
+    private(set) var webOn: Bool?
     /// A model or effort just picked here, shown until the agent's own report moves: Claude's
     /// status line only catches up after its next reply, and its transcript doesn't record it.
     private var pickedModel: Picked?
@@ -199,6 +201,7 @@ final class Conversation: ScreenShowing {
         #if DEBUG
         if DemoMode.isOn {
             if let usage = DemoMode.usage(for: agent) { extras.showDemo(usage) }
+            if let web = session.screen.web { set(\.webOn, web) }
             return
         }
         #endif
@@ -443,6 +446,7 @@ final class Conversation: ScreenShowing {
         set(\.waiting, state.prompt == nil ? state.waiting : nil)
         // A sign-in that ended may have changed the account, and with it the plan.
         if signedIn { extras.signInEnded(conversationID: conversationID) }
+        if let web = state.web { set(\.webOn, web) }
         set(\.suggestion, state.suggestion)
         set(\.screenTail, state.tail)
         set(\.activeAgents, state.activeAgents)
@@ -481,6 +485,16 @@ final class Conversation: ScreenShowing {
     /// Moves the agent's file tools to `path`, for an agent that can.
     func useWorkingFolder(_ path: String) async {
         guard let command = agent.workingFolderCommand(path) else { return }
+        try? await send(command)
+    }
+
+    /// Whether the composer offers the web switch: the agent has one.
+    var canSwitchWeb: Bool { agent.webCommand(on: true) != nil }
+
+    /// Lets the agent use the web, or stops it. Shown at once; the screen confirms it.
+    func setWeb(_ on: Bool) async {
+        guard let command = agent.webCommand(on: on) else { return }
+        set(\.webOn, on)
         try? await send(command)
     }
     func enterCode(_ code: String) async { await input.enterCode(code) }

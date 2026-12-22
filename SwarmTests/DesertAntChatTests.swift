@@ -191,6 +191,21 @@ struct DesertAntChatTests {
         #expect(DesertAntTranscripts.tokens(1_572_864) == "1.5M")
     }
 
+    @Test func theStatusLineAndFileSayWhetherWebIsOn() {
+        let on = "  Qwen4 35B-A3B (Silver) · swarm (rw) · web · 70K/1M ctx        /help · /model · /edition"
+        let off = "  Qwen4 35B-A3B (Silver) · swarm (rw) · 70K/1M ctx        /help · /model · /edition"
+        let narrow = "  Qwen4 35B-A3B (Silver) · 70K/1M ctx"
+        #expect(DesertAntPlugin.web(inStatusLine: on) == true)
+        #expect(DesertAntPlugin.web(inStatusLine: off) == false)
+        // A narrow line drops "web" first, so it says nothing.
+        #expect(DesertAntPlugin.web(inStatusLine: narrow) == nil)
+        #expect(DesertAntPlugin().read(screen: ["  ❯ Message", on]).web == true)
+        let file = #"{"schema":1,"pid":7,"state":"idle","working":false,"web":false,"updatedAt":1}"#
+        #expect(DesertAntState.parse(file)?.applied(to: AgentScreen(web: true)).web == false)
+        #expect(DesertAntPlugin().webCommand(on: true) == "/web on")
+        #expect(DesertAntPlugin().webCommand(on: false) == "/web off")
+    }
+
     @Test func aDownloadShowsItsPercentageAndSize() {
         // As v1.1.8 writes it while `da chat` downloads the model it starts on.
         let file = #"{"detail":"8.3GB of 16.2GB","displayName":"Muse Glimmer 1.5","label":"Downloading Muse Glimmer 1.5","model":"muse-glimmer-1.5","pid":45636,"progress":0.5081373018116425,"queued":[],"schema":1,"server":"local","state":"downloading","tokens":0,"working":true}"#

@@ -47,6 +47,8 @@ struct DesertAntState: Decodable, Equatable, Sendable {
     var displayName: String?
     var edition: String?
     var queued: [String]?
+    /// Whether the chat may search the web and read pages.
+    var web: Bool?
     var tool: Tool?
     var prompt: Prompt?
     var notice: String?
@@ -117,6 +119,7 @@ struct DesertAntState: Decodable, Equatable, Sendable {
         next.queued = queued ?? []
         if let displayName { next.model = displayName }
         if let edition { next.effort = edition }
+        if let web { next.web = web }
         next.notice = isWorking ? nil : notice
         return next
     }
