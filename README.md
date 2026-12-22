@@ -1,12 +1,12 @@
 # Swarm
 
-One workspace on Mac, iPhone, and iPad for the coding agents on your machines. Control Antigravity, Claude Code, Codex, and Pi agents in one place, and switch between each agent's chat and its terminal, with images and files in both. Browse and preview the files on your machines, read and edit Markdown, and follow changes with git. Share a Mac's screen to take over the desktop or check what's on it, with the clipboard shared both ways.
+One workspace on Mac, iPhone, and iPad for the coding agents on your machines. Chat with Desert Ant models that run on your own Mac, control Antigravity, Claude Code, Codex, and Pi agents in the same list, and switch between each agent's chat and its terminal, with images and files in both. Browse and preview the files on your machines, read and edit Markdown, and follow changes with git. Share a Mac's screen to take over the desktop or check what's on it, with the clipboard shared both ways.
 
 Every agent runs in a tmux session on your machines, so an agent keeps working when you close the app or switch devices. Swarm connects over SSH through Tailscale, and your machines run only tmux, your agents, and a few shell commands for Swarm.
 
 Swarm runs on iOS 26 and macOS 26 or later.
 
-**Get started:** [Requirements](#requirements) · [Installation](#installation) · [Push notifications](#push-notifications) · [Troubleshooting](#troubleshooting)
+**Get started:** [Desert Ant models](#desert-ant-models) · [Requirements](#requirements) · [Installation](#installation) · [Push notifications](#push-notifications) · [Troubleshooting](#troubleshooting)
 
 **Using Swarm:** [Sessions and agents](#sessions-and-agents) · [Agent commands](#agent-commands) · [Keyboard shortcuts](#keyboard-shortcuts) · [Keys](#keys) · [Machines](#machines)
 
@@ -18,18 +18,50 @@ Swarm runs on iOS 26 and macOS 26 or later.
 
 ### iPad
 
-<a href="design/readme/full/ipad.png"><img src="design/readme/ipad.png" alt="Sessions, a Claude Code conversation, and a Markdown file side by side on iPad"></a>
+<a href="design/readme/full/ipad.png"><img src="design/readme/ipad.png" alt="Sessions, a Desert Ant chat, and the post.md it edited, side by side on iPad"></a>
 
 ### iPhone
 
 <p>
-  <a href="design/readme/full/iphone-sessions.png"><img src="design/readme/iphone-sessions.png" width="24%" alt="Sessions on one Mac, with tags, icons, and a group"></a>
+  <a href="design/readme/full/iphone-sessions.png"><img src="design/readme/iphone-sessions.png" width="24%" alt="Sessions on two Macs, with tags, icons, and a group"></a>
+  <a href="design/readme/full/iphone-desert-ant.png"><img src="design/readme/iphone-desert-ant.png" width="24%" alt="A Desert Ant chat"></a>
   <a href="design/readme/full/iphone.png"><img src="design/readme/iphone.png" width="24%" alt="A Claude Code conversation"></a>
   <a href="design/readme/full/iphone-files.png"><img src="design/readme/iphone-files.png" width="24%" alt="The session's folder"></a>
-  <a href="design/readme/full/iphone-markdown.png"><img src="design/readme/iphone-markdown.png" width="24%" alt="A Markdown file"></a>
 </p>
 
 The screenshots come from the app's demo mode, with made-up sessions and files: run `scripts/screenshots.sh`.
+
+## Desert Ant models
+
+Chat with a [Desert Ant](https://desertant.com) model that runs on your own Mac. The model works in the session's folder: it reads, searches, and edits the files there, and asks you before each change. You need no API key, you pay nothing per token, and your files and the chat stay on your machines.
+
+<p>
+  <a href="design/readme/full/iphone-desert-ant-approval.png"><img src="design/readme/iphone-desert-ant-approval.png" width="32%" alt="An edit to post.md waiting for approval, with its diff"></a>
+  <a href="design/readme/full/iphone-desert-ant-post.png"><img src="design/readme/iphone-desert-ant-post.png" width="32%" alt="The post.md the model edited, open over the chat"></a>
+</p>
+
+### Starting a Desert Ant session
+
+1. Tap + and pick the Mac under Machine.
+2. Under Run, pick Desert Ant.
+3. Under Model, pick a model on the Mac, or one under Download.
+4. Under Directory, pick the folder the model works in, and tap Start.
+
+The first time, Swarm installs the Desert Ant CLI (`da`) on the Mac with its official installer, into `~/.local/bin`. A copy from Homebrew updates through Homebrew. A model you pick under Download downloads before the chat opens.
+
+### Desert Ant chats
+
+- Each step the model takes shows as a line, such as "Read bench.md and post.md, edited post.md". Tap the line to see what the model read and changed. A step that read or edited one file has an arrow at the end of its line that opens the file in Files.
+- An edit waits for your answer, with its diff: Yes, Yes to that file for the rest of the session, or No.
+- The line under the chat says what the model does now, such as Loading model, Reading prompt, or Thinking, with the tokens so far.
+- The ring next to the model's name shows how full the context is. When the context fills up, the CLI summarizes the earlier turns, and the chat shows a line such as "Compacted from 27K to 3.4K tokens". Tap the line to read the summary. Type `/compact` to summarize the earlier turns yourself, or `/` for the CLI's other commands.
+
+### Models and downloads
+
+- Tap the model's name under the message field to switch to another model or download one. A download shows its progress, keeps going when you close the sheet, and stops when you tap its ring.
+- Models download to the Mac the session runs on. Pick the edition before you download: Silver is the faster one, and Standard is the 4-bit one.
+- A model needs room in the Mac's memory. On a 32GB Mac, Qwen4 35B-A3B takes 22.6GB. macOS then pushes part of the model out of memory when other apps need it, and the next message waits while the model loads again. Gemma 4 E4B takes 5.2GB.
+- When `da serve` runs on the Mac, every chat on that Mac uses the server, and the model loads once for all of them.
 
 ## Requirements
 
@@ -39,7 +71,7 @@ Before you run the installer, have these ready:
 
 1. A Mac on macOS 26 or later with Xcode 27 or later from the Mac App Store. Open Xcode once to finish its first-launch setup, and sign in with a paid Apple Developer account under Xcode › Settings › Accounts. Free Apple accounts can't use iCloud sync, a shared keychain, Live Activities, or push notifications.
 2. [Tailscale](https://tailscale.com/download) installed and signed in to the same account on your Mac and your iPhone or iPad. Turn on MagicDNS in the Tailscale admin console so machines answer to short names like `my-mac`.
-3. At least one coding agent on the machine that runs your sessions: Antigravity (`agy`), Claude Code (`claude`), Codex (`codex`), or Pi (`pi`). If Antigravity isn't installed on a machine yet, Swarm can install it when you start a new session.
+3. At least one coding agent on the machine that runs your sessions: a Desert Ant model, Antigravity (`agy`), Claude Code (`claude`), Codex (`codex`), or Pi (`pi`). Desert Ant models need a Mac with Apple silicon and enough memory for the model. If the Desert Ant CLI or Antigravity isn't installed on a machine yet, Swarm installs it when you start a new session.
 4. Your iPhone or iPad (optional, iOS 26 or later) with a cable for the first install, and Developer Mode turned on under Settings › Privacy & Security › Developer Mode.
 
 ## Installation
@@ -127,7 +159,7 @@ Each session is a tmux session on one of your machines. Start one in the app, or
 
 ### Chat
 
-- A session running Antigravity, Claude Code, Codex, or Pi shows as a chat.
+- A session running Antigravity, Claude Code, Codex, Desert Ant, or Pi shows as a chat. See [Desert Ant chats](#desert-ant-chats) for what a Desert Ant chat adds.
 - Send messages and images, and queue messages while the agent works.
 - Claude Code's suggested reply shows in the empty field. Send it as it is, or press Tab or Space, or swipe right on iPhone and iPad, to edit it first.
 - On iPhone and iPad, pull down at the top of a chat to load earlier messages.

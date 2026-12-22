@@ -48,9 +48,12 @@ extension Conversation {
         demo = DemoTranscript(source: source)
         demoRead(Data(transcript.utf8), animated: false)
         let read = agent.read(screen: lines)
+        // An approval covers Desert Ant's status line, which names the model; its state file
+        // still does, so the demo keeps the model too.
+        let (model, effort) = agent is DesertAntPlugin ? ("Qwen4 35B-A3B", "Silver") : ("Opus 5.5", "Medium")
         assume {
             $0 = ScreenState(working: read.working, status: read.status, prompt: read.prompt, suggestion: DebugFlag.demoSuggestion.value,
-                             footer: read.footer, mode: read.mode, model: read.model ?? "Opus 5.5", effort: read.effort ?? "Medium")
+                             footer: read.footer, mode: read.mode, model: read.model ?? model, effort: read.effort ?? effort)
         }
         show(TranscriptStatus(loading: false))
     }

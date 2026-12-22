@@ -33,18 +33,18 @@ enum DemoMode {
         }
         let sessions = [
             session("web-app", "claude", minutesAgo: 2, tail: DebugFlag.demoQuestions.isSet ? question : idle, branch: "dark-mode"),
+            antSession(session("launch-post", "desertant", minutesAgo: 5, tail: DebugFlag.demoQuestions.isSet ? antApproval : antIdle)),
             session("api", "codex", on: mini, minutesAgo: 0, tail: working("Running the integration tests")),
             session("ios-app", "agy", minutesAgo: 1, tail: idle),
             session("paper-notes", "claude", minutesAgo: 40, tail: idle),
             session("benchmarks", "zsh", on: mini, minutesAgo: 12, tail: ["$ "]),
             session("docs", "claude", minutesAgo: 180, tail: idle),
-            antSession(session("launch-post", "desertant", minutesAgo: 5, tail: DebugFlag.demoQuestions.isSet ? antApproval : antIdle)),
         ]
         let marks = model.sessions.marks
         marks.showDemo(order: sessions.map(\.id),
-                       tags: [sessions[0].id: .blue, sessions[1].id: .blue, sessions[2].id: .blue, sessions[5].id: .blue],
-                       icons: [sessions[0].id: "globe", sessions[1].id: "server.rack", sessions[2].id: "iphone"],
-                       groups: [sessions[3].id: "Research", sessions[4].id: "Research"])
+                       tags: [sessions[0].id: .blue, sessions[2].id: .blue, sessions[3].id: .blue, sessions[6].id: .blue],
+                       icons: [sessions[0].id: "globe", sessions[1].id: "megaphone", sessions[2].id: "server.rack", sessions[3].id: "iphone"],
+                       groups: [sessions[4].id: "Research", sessions[5].id: "Research"])
         model.sessions.showDemo(sessions)
         // Selected, the session covers the list on iPhone; the list shot asks for the list instead.
         if !DebugFlag.listOpen.isSet { model.selectedID = mainSession }
@@ -341,9 +341,10 @@ enum DemoMode {
 #endif
 
 #if DEBUG
-/// The demo's files: the web-app folder, read by the file browser and panes in demo mode.
+/// The demo's files: the web-app and launch-post folders, read by the file browser and panes in demo mode.
 enum DemoFiles {
     static let root = "/Users/you/Developer/web-app"
+    static let launchPost = "/Users/you/Developer/launch-post"
 
     private static let folders: [String: [String]] = [
         root: ["docs/", "src/", "tests/", "package.json", "README.md", "tsconfig.json"],
@@ -352,6 +353,7 @@ enum DemoFiles {
         root + "/src/settings": ["SettingsPage.tsx", "ThemePicker.tsx"],
         root + "/src/theme": ["tokens.css"],
         root + "/tests": ["ThemePicker.test.tsx"],
+        launchPost: ["post.md", "bench.md"],
     ]
 
     static func list(_ path: String) -> [RemoteEntry] {
@@ -382,6 +384,8 @@ enum DemoFiles {
         case "design.md": design
         case "package.json": #"{ "name": "web-app", "version": "2.4.0", "scripts": { "dev": "vite", "test": "vitest" } }"#
         case "ThemePicker.tsx": themePicker
+        case "post.md": post
+        case "bench.md": bench
         default: "// \((path as NSString).lastPathComponent)\n"
         }
     }
@@ -416,6 +420,33 @@ enum DemoFiles {
     | Language | account | English |
 
     > Run `npm test` before every pull request. The settings tests take 3s.
+    """
+
+    /// The post as Desert Ant left it in the demo chat.
+    private static let post = """
+    # Small models, fast
+
+    Our 18 specialized models run up to 3x faster than generic runtimes, on the device.
+
+    A €2,000 Mac mini runs Qwen4 at 689 tok/s, 1.7x llama.cpp.
+
+    ## Models to try
+
+    - **Voz** transcribes a recording on the device.
+    - **Redact** replaces names, emails, and numbers with placeholders.
+
+    Every model runs offline, with no API key and no cost per token.
+    """
+
+    private static let bench = """
+    # Benchmarks
+
+    Qwen4 35B-A3B, 512 tokens out, on the same Mac mini.
+
+    | Runtime | Tokens per second |
+    | --- | --- |
+    | Desert Ant | 689 |
+    | llama.cpp | 405 |
     """
 
     private static let design = """

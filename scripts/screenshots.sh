@@ -3,9 +3,10 @@
 # files on one Mac, no SSH, nothing of yours. iPhone and iPad come from Simulator devices this
 # script makes and erases, so no permission prompt or old state shows.
 # Usage: scripts/screenshots.sh [--interactive]
-#   Without the flag: the iPhone shots only, with nothing on your screen.
-#   --interactive: also the iPad in landscape (rotate it in DeviceHub when asked) and the
-#   Mac app in focus (its window comes to the front for a few seconds; the display must be awake).
+#   Without the flag: the iPhone shots, then the iPad in landscape. DeviceHub rotates the iPad
+#   when it has a window for it; otherwise the script asks you to rotate it.
+#   --interactive: also the Mac app in focus (its window comes to the front for a few seconds;
+#   the display must be awake).
 set -e
 cd "${0:A:h}/.."
 [[ -f .env ]] && { set -a; . ./.env; set +a }
@@ -13,7 +14,8 @@ out=design/readme
 mkdir -p $out/full
 app=${SWARM_BUNDLE_PREFIX:-com.desertant}.swarm
 session="mac//web-app"
-readme=/Users/you/Developer/web-app/README.md
+ant="mac//launch-post"
+post=/Users/you/Developer/launch-post/post.md
 
 # A clean Simulator device named "Swarm Shots <model>", made once from an existing one and erased each run.
 device() {
@@ -63,23 +65,44 @@ shoot() {  # device id, file, then SWARM_ settings as NAME=value
 print "Building for the Simulator…"
 DERIVED=.build/dd-shots scripts/build.sh sim | grep -E "error|FAILED" && exit 1
 iphone=$(device "${SWARM_SIMULATOR:-iPhone 18 Pro}" | tail -1)
-wait=20 shoot $iphone iphone.png SWARM_OPEN=$session
+wait=20 shoot $iphone iphone-desert-ant.png SWARM_OPEN=$ant
 shoot $iphone iphone-sessions.png SWARM_LIST_OPEN=1 SWARM_NO_RESTORE=1
+shoot $iphone iphone.png SWARM_OPEN=$session
 shoot $iphone iphone-files.png SWARM_OPEN=$session SWARM_FILES=/Users/you/Developer/web-app
-shoot $iphone iphone-markdown.png SWARM_OPEN=$session SWARM_OPEN_FILE=$readme
+shoot $iphone iphone-desert-ant-approval.png SWARM_OPEN=$ant SWARM_DEMO_QUESTIONS=1
+shoot $iphone iphone-desert-ant-post.png SWARM_OPEN=$ant SWARM_OPEN_FILE=$post
 xcrun simctl shutdown $iphone 2>/dev/null || true
-[[ $1 == --interactive ]] || exit 0
+
+# Landscape: the Simulator has no command to rotate and iPadOS ignores the app's own request,
+# so DeviceHub's Controls › Rotate Left turns the iPad, which only works while DeviceHub has a
+# window for it. The screenshot's shape says whether it turned.
+landscape() {  # device id
+  local id=$1 probe=$out/full/.probe.png w h
+  xcrun simctl io $id screenshot $probe >/dev/null 2>&1
+  w=$(sips -g pixelWidth $probe | awk '/pixelWidth/ { print $2 }'); h=$(sips -g pixelHeight $probe | awk '/pixelHeight/ { print $2 }')
+  rm -f $probe
+  (( w > h ))
+}
+rotate() {  # device id
+  local id=$1
+  open -a DeviceHub 2>/dev/null || true
+  sleep 4
+  osascript -e 'tell application "System Events" to tell process "DeviceHub" to click menu item "Rotate Left" of menu 1 of menu bar item "Controls" of menu bar 1' >/dev/null 2>&1 || true
+  sleep 3
+  landscape $id && return
+  print "In DeviceHub, show \"Swarm Shots\" iPad and rotate it to landscape (⌘→). Then press Return."
+  read -r _
+}
 
 ipad=$(device "${SWARM_IPAD_SIMULATOR:-iPad Pro 13-inch (M5)}" | tail -1)
-open -a DeviceHub 2>/dev/null || true
-print "In DeviceHub, show \"Swarm Shots\" iPad and rotate it to landscape (⌘→). Then press Return."
-read -r _
-wait=20 shoot $ipad ipad.png SWARM_OPEN=$session SWARM_OPEN_FILE=$readme
+rotate $ipad
+wait=20 shoot $ipad ipad.png SWARM_OPEN=$ant SWARM_OPEN_FILE=$post
 xcrun simctl shutdown $ipad 2>/dev/null || true
+[[ $1 == --interactive ]] || exit 0
 
 print "Building for the Mac…"
 DERIVED=.build/dd-shots-mac scripts/build.sh mac | grep -E "error|FAILED" && exit 1
-SWARM_DEMO=1 SWARM_OFFSCREEN=1 SWARM_X=80 SWARM_W=1600 SWARM_H=1000 SWARM_OPEN=$session SWARM_OPEN_FILE=$readme \
+SWARM_DEMO=1 SWARM_OFFSCREEN=1 SWARM_X=80 SWARM_W=1600 SWARM_H=1000 SWARM_OPEN=$ant SWARM_OPEN_FILE=$post \
   .build/dd-shots-mac/Build/Products/Debug/Swarm.app/Contents/MacOS/Swarm -ApplePersistenceIgnoreState YES >/dev/null 2>&1 &
 rm -f $out/full/mac.png $out/mac.png
 pid=$!
