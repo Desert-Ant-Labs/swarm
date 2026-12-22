@@ -10,11 +10,15 @@ extension TerminalSession {
         }
     }
 
-    var isDark: Bool {
+    var isDark: Bool { isDark(in: view.traitCollection) }
+
+    /// Dark or light by the given traits: a view's own, since a trait change reaches the
+    /// terminal's container before the terminal.
+    func isDark(in traits: UITraitCollection) -> Bool {
         switch appearanceOverride {
         case .dark: true
         case .light: false
-        case .matchApp: view.traitCollection.userInterfaceStyle == .dark
+        case .matchApp: traits.userInterfaceStyle == .dark
         }
     }
 

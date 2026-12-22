@@ -49,7 +49,9 @@ final class TerminalContainer: UIView {
 
     func updateBackground() {
         if let session {
-            backgroundColor = Theme.terminalPalette(dark: session.isDark).background
+            // By its own traits: the terminal's still had the snapshot's light style when the app came
+            // back from the background, which left a white border round the terminal.
+            backgroundColor = Theme.terminalPalette(dark: session.isDark(in: traitCollection)).background
         } else {
             backgroundColor = UIColor(Theme.terminal)
         }
