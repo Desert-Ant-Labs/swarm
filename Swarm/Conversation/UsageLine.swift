@@ -135,9 +135,19 @@ private struct UsageDetail: View {
                         percent: limit.percent)
                 }
             }
+            // Nothing counted yet, such as a chat before its first reply: say so rather than open empty.
+            if usage.limits.isEmpty, usage.contextPercent == nil {
+                Text("Context").font(.subheadline)
+                Text("Counted once the first reply is done.").font(.footnote).foregroundStyle(.secondary)
+            }
             if let context = usage.contextPercent {
                 if !usage.limits.isEmpty { Divider() }
-                row("Context", detail: nil, percent: context)
+                VStack(alignment: .leading, spacing: Space.s) {
+                    row("Context", detail: usage.contextTokens, percent: context)
+                    if let note = usage.contextNote {
+                        Text(note).font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    }
+                }
             }
         }
         .padding(Space.l)

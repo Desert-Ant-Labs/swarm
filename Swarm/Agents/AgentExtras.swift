@@ -30,6 +30,10 @@ struct SessionUsage: Equatable {
     let model: String?
     let effort: String?
     let contextPercent: Int?
+    /// The context in tokens, "8.8K of 32K", for an agent that counts them.
+    var contextTokens: String?
+    /// Why the context is smaller than the model allows, such as a Mac's memory capping it.
+    var contextNote: String?
     private(set) var limits: [Limit]
     let reportedAt: Date
     /// Billed to an API key rather than the plan: a reply came without plan limits, on a host
@@ -62,7 +66,7 @@ struct SessionUsage: Equatable {
 
     static func == (a: SessionUsage, b: SessionUsage) -> Bool {
         a.model == b.model && a.effort == b.effort && a.contextPercent == b.contextPercent && a.limits == b.limits
-            && a.onAPIKey == b.onAPIKey
+            && a.onAPIKey == b.onAPIKey && a.contextTokens == b.contextTokens && a.contextNote == b.contextNote
     }
 }
 

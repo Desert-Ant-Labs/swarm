@@ -60,7 +60,12 @@ struct DesertAntTranscripts: TranscriptSource {
         f=$(ls "$HOME"/.cache/desert-ant/sessions/*/*_\(conversation).jsonl 2>/dev/null | head -n 1)
         [ -n "$f" ] || exit 0
         grep -E '"type":"(session|model_change)"' "$f" | tail -n 1; echo @@
-        tail -c 400000 "$f" | grep -E '"type":"(turn_end|context_compaction)"' | tail -n 1
+        tail -c 400000 "$f" | grep -E '"type":"(turn_end|context_compaction)"' | tail -n 1; echo @@
+        # The newest state file of a live chat on this conversation: a crash can leave an old one.
+        for s in $(ls -t \(DesertAntState.folder)/*.json 2>/dev/null); do
+          p=${s##*/}; p=${p%.json}
+          kill -0 "$p" 2>/dev/null && grep -q '_\(conversation)[.]jsonl"' "$s" && { tr -d '\\n' < "$s"; break; }
+        done; true
         """
         let read = RemoteCommand(.script(cmd), timeout: 8, retry: .idempotent, parse: Self.usage(fromChat:))
         return try? await ConnectionPool.shared.run(read, on: host)
@@ -81,13 +86,54 @@ struct DesertAntTranscripts: TranscriptSource {
         let usage = compacted ? last : last?["usage"] as? [String: Any]
         let used = ((compacted ? usage?["tokensAfter"] : usage?["contextUsed"]) as? NSNumber)?.doubleValue
         let window = ((usage?["contextWindow"] ?? model["contextWindow"]) as? NSNumber)?.doubleValue
-        let context = used.flatMap { u in window.flatMap { $0 > 0 ? min(Int((u / $0 * 100).rounded()), 100) : nil } }
-        return SessionUsage(model: model["displayName"] as? String ?? model["model"] as? String,
-                            effort: (model["edition"] as? String)?.capitalized,
-                            contextPercent: context, limits: [], onAPIKey: false)
+        // The chat's state file, from v1.1.6, counts the context live and says why it's capped.
+        let state = json(2)
+        func number(_ key: String) -> Double? { (state?[key] as? NSNumber)?.doubleValue }
+        let liveUsed = number("contextUsed") ?? used, liveWindow = number("contextWindow") ?? window
+        let context = liveUsed.flatMap { u in liveWindow.flatMap { $0 > 0 ? min(Int((u / $0 * 100).rounded()), 100) : nil } }
+        var result = SessionUsage(model: state?["displayName"] as? String ?? model["displayName"] as? String ?? model["model"] as? String,
+                                 effort: ((state?["edition"] ?? model["edition"]) as? String)?.capitalized,
+                                 contextPercent: context, limits: [], onAPIKey: false)
+        if let liveUsed, let liveWindow, liveWindow > 0 { result.contextTokens = "\(tokens(liveUsed)) of \(tokens(liveWindow))" }
+        result.contextNote = contextNote(window: liveWindow, max: number("maxContextWindow"),
+                                        note: state?["contextNote"] as? String)
+        return result
+    }
+
+    /// "Capped at 136K of the model's 1M. …", when the chat runs the model with less context than
+    /// it allows.
+    static func contextNote(window: Double?, max: Double?, note: String?) -> String? {
+        let trimmed = note?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let note: String? = trimmed.isEmpty ? nil : trimmed
+        guard let window, let max, max > window else { return note }
+        return ["Capped at \(tokens(window)) of the model's \(tokens(max)).", note].compactMap { $0 }.joined(separator: " ")
+    }
+
+    /// Tokens the way the chat counts them: "8.8K", "32K", "136K", "1M".
+    static func tokens(_ count: Double) -> String {
+        if count >= 1_048_576 {
+            let m = count / 1_048_576
+            return m.rounded() == m || m >= 10 ? "\(Int(m.rounded()))M" : String(format: "%.1fM", m)
+        }
+        if count >= 1024 {
+            let k = count / 1024
+            return k >= 10 ? "\(Int(k.rounded()))K" : String(format: "%.1fK", k)
+        }
+        return "\(Int(count))"
     }
 
     /// "Compacted from 27K to 3.4K tokens", or plainer from a `da` that didn't count.
+    /// Why a reply stopped short: the conversation filled the model's context, often with a file
+    /// it read, or the reply reached the most it may write.
+    static func lengthStop(_ usage: [String: Any]?) -> String {
+        func number(_ key: String) -> Int? { (usage?[key] as? NSNumber)?.intValue }
+        if let used = number("contextUsed") ?? number("promptTokens"), let window = number("contextWindow"),
+           window > 0, used + 1024 >= window {
+            return "The reply stopped: the conversation filled the \(tokens(Double(window))) context"
+        }
+        return "The reply reached its token limit"
+    }
+
     static func compactionTitle(_ d: [String: Any]) -> String {
         let manual = d["reason"] as? String == "manual"
         guard let before = (d["tokensBefore"] as? NSNumber)?.intValue, let after = (d["tokensAfter"] as? NSNumber)?.intValue else {
@@ -202,7 +248,7 @@ final class DesertAntTranscriptParser: TranscriptParser {
             switch d["stopReason"] as? String {
             case "stopped": c.event("Interrupted", id: id)
             case "error": c.event(text("error").isEmpty ? "Error" : "Error: \(text("error"))", id: id)
-            case "length": c.event("The reply reached its token limit", id: id)
+            case "length": c.event(DesertAntTranscripts.lengthStop(d["usage"] as? [String: Any]), id: id)
             default: break
             }
         case "context_compaction":
