@@ -18,7 +18,9 @@ struct NowRow: View {
                           showTerminal: { withAnimation(Motion.gentle) { model.chosenModes[conversation.session.id] = .terminal } },
                           interrupt: { Task { await conversation.press("Escape") } })
             } else {
-                Live(activity: activity, now: context.date, agent: conversation.agent.shortName)
+                Live(activity: activity, now: context.date, agent: conversation.agent.shortName,
+                     progress: conversation.status.flatMap(TurnActivity.fraction),
+                     progressDetail: conversation.status.flatMap(TurnActivity.progressDetail))
             }
         }
     }
@@ -42,6 +44,10 @@ struct NowRow: View {
         let activity: TurnActivity
         let now: Date
         let agent: String
+        /// How far a step with a known end has come, such as a download, and its percentage
+        /// and size in words: the ring fills, and the facts say it.
+        var progress: Double?
+        var progressDetail: String?
         /// The newest thought shows its last sentences; a tap shows all of it.
         @State private var showsWholeThought = false
         /// The least room under the facts for the command and the thought: the command over
@@ -57,7 +63,7 @@ struct NowRow: View {
             let elapsed = (activity.turnStart ?? activity.since).map { TurnActivity.elapsed(now.timeIntervalSince($0)) }
             VStack(alignment: .leading, spacing: ChatStyle.space(5)) {
                 HStack(spacing: ChatStyle.space(Space.s)) {
-                    StatusIndicator(state: .working, size: ChatStyle.size(13), running: true)
+                    StatusIndicator(state: .working, size: ChatStyle.size(13), running: true, progress: progress)
                         .frame(width: NowRow.iconWidth)
                     Text(activity.title)
                         .font(ChatStyle.font(14, weight: .medium))
@@ -69,7 +75,7 @@ struct NowRow: View {
                 }
                 // The facts sit above what changes, and what changes keeps at least one height, so the
                 // row doesn't jump as steps come and go. A tap on the thought opens it whole.
-                Text(([elapsed].compactMap { $0 } + NowRow.facts(activity, now: now)).joined(separator: "  ·  "))
+                Text(([elapsed, progressDetail].compactMap { $0 } + NowRow.facts(activity, now: now)).joined(separator: "  ·  "))
                     .font(ChatStyle.font(11.5))
                     .monospacedDigit()
                     .foregroundStyle(.secondary)

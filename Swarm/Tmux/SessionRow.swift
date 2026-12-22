@@ -61,7 +61,8 @@ struct SessionRow: View, Equatable {
                     }
 
                     Spacer(minLength: Space.s)
-                    RowStateOrAge(state: state, lastActive: lastActive, shortcut: shortcut)
+                    RowStateOrAge(state: state, lastActive: lastActive, shortcut: shortcut,
+                                  progress: session.screen.status.flatMap(TurnActivity.fraction))
                 }
 
 
@@ -131,12 +132,14 @@ private struct RowStateOrAge: View {
     let state: AgentState
     let lastActive: Date
     let shortcut: Int?
+    /// How far a download or another step with a known end has come.
+    var progress: Double?
 
     var body: some View {
         let key = shortcut != nil && model.commandHeld ? shortcut : nil
         Group {
             if state == .working || state == .needsYou {
-                StatusIndicator(state: state, running: sidebarVisible)
+                StatusIndicator(state: state, running: sidebarVisible, progress: progress)
                     .transition(.opacity.combined(with: .scale(scale: 0.6)))
             } else {
                 AgeText(date: lastActive)

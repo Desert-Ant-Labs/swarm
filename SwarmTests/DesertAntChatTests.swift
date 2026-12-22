@@ -191,6 +191,23 @@ struct DesertAntChatTests {
         #expect(DesertAntTranscripts.tokens(1_572_864) == "1.5M")
     }
 
+    @Test func aDownloadShowsItsPercentageAndSize() {
+        // As v1.1.8 writes it while `da chat` downloads the model it starts on.
+        let file = #"{"detail":"8.3GB of 16.2GB","displayName":"Muse Glimmer 1.5","label":"Downloading Muse Glimmer 1.5","model":"muse-glimmer-1.5","pid":45636,"progress":0.5081373018116425,"queued":[],"schema":1,"server":"local","state":"downloading","tokens":0,"working":true}"#
+        let status = DesertAntState.parse(file)?.status
+        #expect(status == "Downloading Muse Glimmer 1.5… 50% · 8.3GB of 16.2GB")
+        #expect(status.flatMap(TurnActivity.fraction) == 0.5)
+        #expect(status.flatMap(TurnActivity.progressDetail) == "50% · 8.3GB of 16.2GB")
+        let turn = [ChatBlock(id: "u", content: .user("Hi", []))]
+        #expect(TurnActivity.make(blocks: turn, status: status, oneWord: true).title == "Downloading Muse Glimmer 1.5")
+        // A progress left over from the download counts for nothing once it thinks.
+        let thinking = #"{"schema":1,"pid":7,"state":"thinking","working":true,"label":"Foraging","progress":1,"updatedAt":1}"#
+        #expect(DesertAntState.parse(thinking)?.status == "Foraging…")
+        // Without a percentage after the words, there's no fraction.
+        #expect(TurnActivity.fraction(in: "Thinking… 412 tokens") == nil)
+        #expect(TurnActivity.fraction(in: "Raising 100% of the bar…") == nil)
+    }
+
     @Test func antWordsAndAWaitForTheServerNameTheStep() {
         // v1.1.8's chat names its phases in ant words, some of them one word long.
         let scouting = #"{"schema":1,"pid":7,"state":"reading_prompt","working":true,"label":"Scouting","updatedAt":1}"#

@@ -41,6 +41,8 @@ struct DesertAntState: Decodable, Equatable, Sendable {
     var working: Bool
     var label: String?
     var detail: String?
+    /// How far a download or a model load has come, 0 to 1.
+    var progress: Double?
     var tokens: Int?
     var displayName: String?
     var edition: String?
@@ -56,19 +58,27 @@ struct DesertAntState: Decodable, Equatable, Sendable {
         return state
     }
 
-    /// What the chat does as a status line, the step it names first: "Loading the model… 45%",
-    /// "Reading the prompt…", "Thinking… 412 tokens". Nil while it waits.
+    /// What the chat does as a status line, the step it names first: "Downloading Muse
+    /// Glimmer 1.5… 51% · 8.3GB of 16.2GB", "Reading the prompt…", "Thinking… 412 tokens".
+    /// Nil while it waits.
     var status: String? {
         guard isWorking else { return nil }
         let words = { () -> String in
             if let label = label?.trimmingCharacters(in: .whitespaces), !label.isEmpty { return label }
             return state.replacingOccurrences(of: "_", with: " ").capitalized
         }()
-        var parts = [words + "…"]
-        if let detail = detail?.trimmingCharacters(in: .whitespaces), !detail.isEmpty { parts.append(detail) }
-        if let tokens, tokens > 0 { parts.append("\(tokens) tokens") }
-        return parts.joined(separator: " ")
+        var facts: [String] = []
+        let detail = detail?.trimmingCharacters(in: .whitespaces) ?? ""
+        if let progress, Self.measured.contains(state), !detail.contains("%") { facts.append("\(Int((min(max(progress, 0), 1) * 100).rounded(.down)))%") }
+        if !detail.isEmpty { facts.append(detail) }
+        var line = words + "…"
+        if !facts.isEmpty { line += " " + facts.joined(separator: " · ") }
+        if let tokens, tokens > 0 { line += " \(tokens) tokens" }
+        return line
     }
+
+    /// The states whose progress counts: a step with a known end.
+    private static let measured: Set = ["downloading", "verifying", "loading_model"]
 
     /// Working, but not while it waits for an answer, which v1.1.7 also counts as working.
     var isWorking: Bool { working && state != "awaiting_approval" }

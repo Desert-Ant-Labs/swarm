@@ -1,19 +1,28 @@
 import SwiftUI
 
-/// The small mark next to a session: a thin spinning ring while working, a pulsing dot when it needs you, nothing when idle.
+/// The small mark next to a session: a thin spinning ring while working, a ring that fills
+/// for a step with a known end such as a download, a pulsing dot when it needs you, nothing
+/// when idle.
 struct StatusIndicator: View {
     let state: AgentState
     var size: CGFloat = 14
     /// False while laid out but hidden, so nothing animates out of sight.
     var running = true
+    /// How far the step has come, 0 to 1, when it knows.
+    var progress: Double? = nil
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         ZStack {
             switch state {
             case .working:
-                WorkingRing(size: size, running: running)
-                    .transition(.opacity.combined(with: .scale(scale: 0.6)))
+                if let progress {
+                    ProgressRing(size: size, progress: progress)
+                        .transition(.opacity)
+                } else {
+                    WorkingRing(size: size, running: running)
+                        .transition(.opacity.combined(with: .scale(scale: 0.6)))
+                }
             case .needsYou:
                 if running && !reduceMotion {
                     Circle()
@@ -59,6 +68,25 @@ private struct WorkingRing: View {
             }
         }
         .frame(width: size, height: size)
+    }
+}
+
+/// The working ring filled as far as the step has come, from the top, clockwise.
+private struct ProgressRing: View {
+    let size: CGFloat
+    let progress: Double
+
+    var body: some View {
+        ZStack {
+            Circle().stroke(Color.secondary.opacity(0.18), lineWidth: 1.6)
+            Circle()
+                .trim(from: 0, to: min(max(progress, 0.02), 1))
+                .stroke(Color.secondary, style: StrokeStyle(lineWidth: 1.6, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+                .animation(Motion.quick, value: progress)
+        }
+        .frame(width: size, height: size)
+        .accessibilityValue("\(Int(progress * 100)) percent")
     }
 }
 

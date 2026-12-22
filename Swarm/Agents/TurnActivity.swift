@@ -218,6 +218,20 @@ struct TurnActivity: Equatable, Sendable {
         return words.joined(separator: " ")
     }
 
+    /// How far a step with a known end has come, 0 to 1, from the percentage after its
+    /// words in a status line: 0.51 for "Downloading Muse Glimmer 1.5… 51% · 8.3GB of 16.2GB".
+    static func fraction(in status: String) -> Double? {
+        guard let after = status.split(separator: "…", maxSplits: 1).dropFirst().first,
+              let match = after.firstMatch(of: #/(?:^|\s)(\d{1,3})%/#), let percent = Double(match.output.1) else { return nil }
+        return min(percent, 100) / 100
+    }
+
+    /// What a status line with a percentage says after its words: "51% · 8.3GB of 16.2GB".
+    static func progressDetail(in status: String) -> String? {
+        guard fraction(in: status) != nil, let after = status.split(separator: "…", maxSplits: 1).dropFirst().first else { return nil }
+        return after.trimmingCharacters(in: .whitespaces)
+    }
+
     /// "2.7k tokens" in a status line such as "Hatching… 42s · ↓ 2.7k tokens" or
     /// "Thinking… (4s, 241 tokens)".
     static func tokens(in status: String) -> String? {
