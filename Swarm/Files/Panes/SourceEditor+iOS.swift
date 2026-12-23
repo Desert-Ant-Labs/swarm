@@ -2,10 +2,13 @@ import SwiftUI
 import UIKit
 
 /// A text file's editor: colored as it's typed, with completions and the keys code needs
-/// in a bar over the keyboard.
+/// in a bar over the keyboard. Markdown is written instead: the preview's type in a reading
+/// column, live-rendered by `ProseStyler`, with spelling checked.
 struct SourceEditor: UIViewRepresentable {
     @Binding var text: String
     let fileName: String
+    /// Markdown at this body size, written as prose rather than edited as code.
+    var proseSize: CGFloat? = nil
     /// A line (from 1) to put the cursor on and show.
     var focusLine: Int? = nil
     /// Raised to show the find bar: each new value opens it once.
@@ -14,27 +17,37 @@ struct SourceEditor: UIViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
     func makeUIView(context: Context) -> UITextView {
-        let view = UITextView()
-        view.font = Theme.gridFont(Theme.monoUI(CodeView.fontSize))
+        let view = ColumnTextView()
         view.backgroundColor = .clear
-        view.autocorrectionType = .no
-        view.autocapitalizationType = .none
-        view.spellCheckingType = .no
+        // Quotes and dashes stay straight in both, so the file keeps the characters typed.
         view.smartQuotesType = .no
         view.smartDashesType = .no
-        view.smartInsertDeleteType = .no
-        view.inlinePredictionType = .no
+        if let look = context.coordinator.look {
+            view.font = look.font
+            view.column = Space.readable
+            view.textContainerInset = UIEdgeInsets(top: Space.l, left: Space.gutter, bottom: Space.xxl * 2, right: Space.gutter)
+            view.textContainer.lineFragmentPadding = 0
+        } else {
+            view.font = Theme.gridFont(Theme.monoUI(CodeView.fontSize))
+            view.autocorrectionType = .no
+            view.autocapitalizationType = .none
+            view.spellCheckingType = .no
+            view.smartInsertDeleteType = .no
+            view.inlinePredictionType = .no
+            view.textContainerInset = UIEdgeInsets(top: Space.m, left: Space.m, bottom: Space.m, right: Space.m)
+        }
         view.keyboardDismissMode = .interactive
         view.alwaysBounceVertical = true
         view.isFindInteractionEnabled = true
-        view.textContainerInset = UIEdgeInsets(top: Space.m, left: Space.m, bottom: Space.m, right: Space.m)
         view.delegate = context.coordinator
         view.text = text
-        context.coordinator.bar.onInsert = { [weak view, weak coordinator = context.coordinator] in
-            guard let view else { return }
-            coordinator?.insert($0, in: view)
+        if context.coordinator.look == nil {
+            context.coordinator.bar.onInsert = { [weak view, weak coordinator = context.coordinator] in
+                guard let view else { return }
+                coordinator?.insert($0, in: view)
+            }
+            view.inputAccessoryView = context.coordinator.bar
         }
-        view.inputAccessoryView = context.coordinator.bar
         context.coordinator.highlight(view)
         return view
     }
@@ -68,7 +81,20 @@ struct SourceEditor: UIViewRepresentable {
         private var completions = Completions()
         private var pending: Task<Void, Never>?
 
-        init(_ parent: SourceEditor) { self.parent = parent }
+        /// Markdown's look, or nil for code.
+        let look: ProseLook?
+        /// The text as last styled, so a keystroke restyles only its paragraph.
+        private var styled = ""
+        /// The paragraph whose marks show, the one with the cursor.
+        private var shownParagraph: NSRange?
+
+        init(_ parent: SourceEditor) {
+            self.parent = parent
+            look = parent.proseSize.map {
+                ProseLook(body: $0, text: .label, dim: .tertiaryLabel, secondary: .secondaryLabel,
+                          link: Theme.platformColor(Theme.palette.link), codeGround: Theme.platformColor(Theme.palette.surface))
+            }
+        }
 
         static let paragraph: NSParagraphStyle = {
             let style = NSMutableParagraphStyle()
@@ -78,6 +104,17 @@ struct SourceEditor: UIViewRepresentable {
 
         func textViewDidChange(_ view: UITextView) {
             parent.text = view.text
+            if let look {
+                // Styled at once, so a heading or a bold word takes its look as the mark is typed.
+                guard view.markedTextRange == nil else { return }
+                let text = view.text ?? ""
+                ProseStyler.style(view.textStorage, range: ProseStyler.restyleRange(from: styled, to: text),
+                                  active: view.selectedRange, look: look)
+                styled = text
+                shownParagraph = (text as NSString).paragraphRange(for: view.selectedRange)
+                typing(view, look)
+                return
+            }
             pending?.cancel()
             pending = Task { @MainActor [weak self, weak view] in
                 try? await Task.sleep(for: .milliseconds(120))
@@ -87,9 +124,38 @@ struct SourceEditor: UIViewRepresentable {
             suggest(view)
         }
 
-        func textViewDidChangeSelection(_ view: UITextView) { suggest(view) }
+        func textViewDidChangeSelection(_ view: UITextView) {
+            guard let look else { return suggest(view) }
+            showMarks(view, look)
+        }
+
+        /// Shows the marks of the paragraph the cursor moved to and folds the last one's away.
+        private func showMarks(_ view: UITextView, _ look: ProseLook) {
+            let ns = view.text as NSString
+            guard view.markedTextRange == nil, (view.text ?? "") == styled, view.selectedRange.location <= ns.length else { return }
+            let now = ns.paragraphRange(for: view.selectedRange)
+            guard now != shownParagraph else { return }
+            let before = shownParagraph.flatMap { NSMaxRange($0) <= ns.length ? $0 : nil }
+            shownParagraph = now
+            let range = before.map { NSUnionRange($0, now) } ?? now
+            ProseStyler.style(view.textStorage, range: range, active: view.selectedRange, look: look)
+        }
+
+        private func typing(_ view: UITextView, _ look: ProseLook) {
+            let para = NSMutableParagraphStyle()
+            para.lineSpacing = look.lineSpacing
+            view.typingAttributes = [.font: look.font, .foregroundColor: look.text, .paragraphStyle: para]
+        }
 
         func highlight(_ view: UITextView) {
+            if let look {
+                let text = view.text ?? ""
+                ProseStyler.style(view.textStorage, active: view.isFirstResponder ? view.selectedRange : nil, look: look)
+                styled = text
+                shownParagraph = view.isFirstResponder ? (text as NSString).paragraphRange(for: view.selectedRange) : nil
+                typing(view, look)
+                return
+            }
             let storage = view.textStorage
             let text = view.text ?? ""
             let full = NSRange(location: 0, length: storage.length)
@@ -205,5 +271,21 @@ enum EditorFind {
         guard let view = Keyboard.focused as? UITextView, view.isFindInteractionEnabled else { return false }
         show(in: view)
         return true
+    }
+}
+
+/// A text view that keeps its lines to a reading column, centered when the view is wider.
+final class ColumnTextView: UITextView {
+    /// The widest a line gets, or nil for the full width.
+    var column: CGFloat?
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        guard let column else { return }
+        let side = max(Space.gutter, ((bounds.width - column) / 2).rounded())
+        if textContainerInset.left != side {
+            textContainerInset.left = side
+            textContainerInset.right = side
+        }
     }
 }

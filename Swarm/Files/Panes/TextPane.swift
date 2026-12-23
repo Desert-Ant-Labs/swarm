@@ -294,7 +294,8 @@ struct TextPane: View {
     }
 
     private var editor: some View {
-        SourceEditor(text: $doc.text, fileName: doc.name, focusLine: editLine, findRequest: findRequest)
+        SourceEditor(text: $doc.text, fileName: doc.name, proseSize: doc.isMarkdown ? Self.baseSize : nil,
+                     focusLine: editLine, findRequest: findRequest)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
