@@ -1,7 +1,8 @@
 import SwiftUI
 
 extension View {
-    /// The one action a screen leads with: an accent capsule with `onAccent` text. The system's
+    /// The one action a screen's content leads with, not a toolbar's, whose buttons keep the
+    /// system's own style: an accent capsule with `onAccent` text. The system's
     /// prominent styles draw white text, which on the light accent of dark mode is about 2:1.
     func primaryAction() -> some View {
         modifier(PrimaryAction())

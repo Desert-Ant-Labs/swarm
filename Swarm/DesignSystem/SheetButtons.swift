@@ -12,7 +12,8 @@ struct CancelButton: View {
     }
 }
 
-/// Finishes a sheet: a checkmark on iPhone and iPad, the word on the Mac, in the primary style.
+/// Finishes a sheet: a checkmark on iPhone and iPad, the word on the Mac. The toolbar styles it,
+/// as it does every button in one, by its `.confirmationAction` place.
 /// No Return shortcut built in, since a sheet with a text editor needs Return for new lines.
 struct ConfirmButton: View {
     let title: LocalizedStringKey
@@ -26,7 +27,6 @@ struct ConfirmButton: View {
     var body: some View {
         Button(title, systemImage: "checkmark", action: action)
             .labelStyle(.sheetAction)
-            .primaryAction()
     }
 }
 

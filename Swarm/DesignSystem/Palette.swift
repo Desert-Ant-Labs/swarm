@@ -146,8 +146,8 @@ extension Palette {
             attribute: Pair(light: 0x815F03, dark: 0xD0A8FF),
             punctuation: Pair(light: 0x8A8D90, dark: 0x8A8F96)),
         diff: Diff(
-            added: Pair(light: 0xC41A16, dark: 0xFC6A5D),
-            removed: Pair(light: 0x1C00CF, dark: 0xD0BF69),
+            added: Pair(light: 0x2F7A45, dark: 0x7CC48D),
+            removed: Pair(light: 0xB5402A, dark: 0xF08F78),
             addedLine: Pair(light: 0xE4EFE6, dark: 0x1F3326),
             removedLine: Pair(light: 0xF6E3DB, dark: 0x3A2420),
             addedWord: Pair(light: 0xBFDDC6, dark: 0x2F5A3B),

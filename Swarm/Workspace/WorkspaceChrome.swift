@@ -42,7 +42,7 @@ struct RailSessionToolbar: ToolbarContent {
         // ••• beside the panel's made two.
         if let terminal = model.terminals.existing(id), !model.chrome(id).keyboardUp {
             let chrome = model.chrome(id)
-            WorkspaceToolbar(id: id, terminal: terminal, isToolbarCrowded: chrome.keyboardUp, isMinimal: chrome.keyboardUp,
+            WorkspaceToolbar(id: id, terminal: terminal, isToolbarCrowded: chrome.keyboardUp, foldsPins: chrome.keyboardUp, isMinimal: chrome.keyboardUp,
                              includeMenu: includeMenu,
                              transcriptBlocked: model.existingConversation(id: id, identity: model.sessions.identity(of: id))?.blocked == true,
                              photos: Bindable(chrome).photos, uploading: Bindable(chrome).uploading,

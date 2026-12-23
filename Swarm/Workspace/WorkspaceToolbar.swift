@@ -8,6 +8,8 @@ struct WorkspaceToolbar: ToolbarContent {
     let id: String
     let terminal: TerminalSession
     let isToolbarCrowded: Bool
+    /// Pinned sits in the ••• menu, as it does on a crowded toolbar.
+    let foldsPins: Bool
     /// Only the ••• menu, which then holds the sessions and mode buttons too.
     var isMinimal = false
     /// Set false when the side panel already provides the rail's single `•••` menu.
@@ -104,7 +106,7 @@ struct WorkspaceToolbar: ToolbarContent {
             .toolbarPriority(high: false)
         }
 
-        if !isToolbarCrowded || pinsOpen {
+        if !foldsPins || pinsOpen {
             ToolbarItem(placement: .primaryAction) {
                 Button {
                     Keyboard.dismiss()
@@ -138,13 +140,11 @@ struct WorkspaceToolbar: ToolbarContent {
                         Divider()
                     }
                     #endif
-                    if isToolbarCrowded {
-                        if !filesShown {
-                            Button(filesTitle, systemImage: "folder") { toggleFiles(terminal) }
-                        }
-                        if !pinsOpen {
-                            Button("Pinned", systemImage: "pin") { togglePins() }
-                        }
+                    if isToolbarCrowded, !filesShown {
+                        Button(filesTitle, systemImage: "folder") { toggleFiles(terminal) }
+                    }
+                    if foldsPins, !pinsOpen {
+                        Button("Pinned", systemImage: "pin") { togglePins() }
                     }
                     Button("Screen", systemImage: "display") { showScreen(terminal.host) }
                     Divider()

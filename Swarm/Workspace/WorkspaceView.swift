@@ -13,7 +13,7 @@ struct WorkspaceView: View {
     #if os(iOS)
     /// The toolbar is the Duo's vertical rail, detected as a trailing inset much larger than the leading one.
     @State private var onRail = false
-    /// Narrow column beside the sidebar, where Files and Screen fold into the ••• menu.
+    /// A phone, or a narrow column beside the sidebar.
     @State private var isNarrow = false
     @AppStorage(DefaultsKey.swipeBetweenSessions) private var swipeBetweenSessions = false
     #endif
@@ -35,6 +35,14 @@ struct WorkspaceView: View {
     private var isToolbarCrowded: Bool {
         #if os(iOS)
         onRail ? keyboardUp : (!listFillsWindow && isNarrow)
+        #else
+        false
+        #endif
+    }
+    /// On a narrow bar Pinned moves into the ••• menu, so the session's name has room.
+    private var foldsPins: Bool {
+        #if os(iOS)
+        isToolbarCrowded || (isNarrow && !onRail)
         #else
         false
         #endif
@@ -120,7 +128,7 @@ struct WorkspaceView: View {
         .toolbar {
             // On the Duo with files or pins open, the panel stands at the rail and carries these.
             if !model.panelHasRail(id, in: window, regular: isRegularWidth) {
-                WorkspaceToolbar(id: id, terminal: terminal, isToolbarCrowded: isToolbarCrowded, isMinimal: isToolbarMinimal, transcriptBlocked: transcriptBlocked,
+                WorkspaceToolbar(id: id, terminal: terminal, isToolbarCrowded: isToolbarCrowded, foldsPins: foldsPins, isMinimal: isToolbarMinimal, transcriptBlocked: transcriptBlocked,
                                  photos: Bindable(chrome).photos, uploading: Bindable(chrome).uploading,
                                  newTerminalName: Bindable(chrome).newTerminalName)
             }

@@ -38,7 +38,6 @@ struct ExpandedEditor<Attach: View, Attachments: View>: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Send", systemImage: "arrow.up", action: onSend)
-                        .primaryAction()
                         .disabled(!canSend)
                         .keyboardShortcut(.return, modifiers: .command)
                 }
