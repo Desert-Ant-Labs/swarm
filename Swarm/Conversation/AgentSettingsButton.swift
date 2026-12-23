@@ -59,19 +59,18 @@ struct AgentSettingsButton: View {
     }
     #endif
 
-    /// The model, then its effort or edition, then what a chat allows that it doesn't by
-    /// default: the web, and auto-edit in amber, since edits then go through unasked.
+    /// The model, then its effort or edition, then for a chat with auto-edit whether it edits
+    /// files unasked (Edit) or asks first (View). The web and the rest are in Chat Settings.
     private var label: some View {
             HStack(spacing: Space.xs) {
                 if let model = conversation.modelName { Text(model).foregroundStyle(.secondary) }
                 if let effort = conversation.effortName { dot; Text(effort).foregroundStyle(.tertiary) }
                 if conversation.hasChatSettings {
                     let settings = conversation.chatSettings
-                    if settings.web == true { dot; Text(settings.webAlways == true ? "Web Auto" : "Web").foregroundStyle(.tertiary) }
-                    if let scope = settings.autoEdit, scope != .off {
+                    if let scope = settings.autoEdit {
                         dot
-                        // Never the part cut short: it says edits go through unasked.
-                        Text("Auto-edit").foregroundStyle(Theme.warning).fixedSize().layoutPriority(1)
+                        // Never the part cut short: it says whether edits go through unasked.
+                        Text(scope == .off ? "View" : "Edit").foregroundStyle(.secondary).fixedSize().layoutPriority(1)
                     }
                 }
                 Image(systemName: "chevron.up.chevron.down")
