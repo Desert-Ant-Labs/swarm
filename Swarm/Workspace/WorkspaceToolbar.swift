@@ -87,8 +87,24 @@ struct WorkspaceToolbar: ToolbarContent {
                 }
                 .accessibilityLabel(mode == .conversation ? "Show Terminal" : "Show Conversation")
             }
-            .toolbarPriority(high: true)
+            .toolbarPriority(.high)
         }
+
+        #if os(macOS)
+        // A Mac's toolbar has the room, and folds these away first when it doesn't.
+        if hasConversation, mode == .conversation {
+            ToolbarItem(placement: .primaryAction) {
+                Button("Find", systemImage: "magnifyingglass") { window.findInConversation += 1 }
+                    .help("Find (⌘F)")
+            }
+            .toolbarPriority(.low)
+        }
+        ToolbarItem(placement: .primaryAction) {
+            Button("Screen", systemImage: "display") { showScreen(terminal.host) }
+                .help("Screen (⇧⌘S)")
+        }
+        .toolbarPriority(.low)
+        #endif
 
         if !isToolbarCrowded || filesShown {
             ToolbarItem(placement: .primaryAction) {
@@ -103,7 +119,6 @@ struct WorkspaceToolbar: ToolbarContent {
                 .keyboardShortcut("o", modifiers: .command)
                 .accessibilityLabel(filesTitle)
             }
-            .toolbarPriority(high: false)
         }
 
         if !foldsPins || pinsOpen {
@@ -118,7 +133,6 @@ struct WorkspaceToolbar: ToolbarContent {
                 }
                 .accessibilityLabel(pinsOpen ? "Close Pinned" : "Pinned")
             }
-            .toolbarPriority(high: false)
         }
 
         if includeMenu, !isMinimal {
@@ -213,7 +227,7 @@ struct WorkspaceToolbar: ToolbarContent {
                     Task { for item in items { await attach(item, to: terminal) } }
                 }
             }
-            .toolbarPriority(high: true)
+            .toolbarPriority(.high)
         }
     }
 
@@ -366,17 +380,5 @@ struct ScreenShortcut: View {
         .keyboardShortcut("s", modifiers: [.command, .shift])
         .opacity(0)
         .accessibilityHidden(true)
-    }
-}
-
-private extension ToolbarContent {
-    /// Which items stay on a short toolbar and which fold into its overflow first (iOS 27 and later).
-    @ToolbarContentBuilder
-    func toolbarPriority(high: Bool) -> some ToolbarContent {
-        if #available(iOS 27, macOS 27, *) {
-            visibilityPriority(high ? .high : .low)
-        } else {
-            self
-        }
     }
 }

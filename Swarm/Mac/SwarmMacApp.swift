@@ -61,6 +61,7 @@ struct SwarmMacApp: App {
         .windowResizability(.contentMinSize)
         .commands {
             SwarmCommands(model: model)
+            FormatCommands()
             AppearanceCommands(model: model)
             TextZoomCommands()
             PersonalDataCommands()

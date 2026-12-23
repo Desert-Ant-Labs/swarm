@@ -203,6 +203,7 @@ struct FileWindow: View {
                 open: { openParentFolder(of: doc) }
             ))
             .environment(\.fileWindowActions, nil)
+            .environment(\.fileChat, model.conversation(workingOn: doc.path, host: doc.host))
     }
 
     private func browser(_ dir: String, isRoot: Bool) -> some View {

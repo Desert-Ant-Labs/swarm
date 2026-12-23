@@ -8,7 +8,7 @@ import UIKit
 @MainActor
 struct ProseStylerTests {
     let look = ProseLook(body: 16, text: .label, dim: .tertiaryLabel, secondary: .secondaryLabel,
-                         link: .link, codeGround: .systemGray6)
+                         link: .link, codeGround: .systemGray6, rule: .separator, accent: .tintColor)
 
     func styled(_ text: String, active: NSRange? = nil) -> NSTextStorage {
         let storage = NSTextStorage(string: text)

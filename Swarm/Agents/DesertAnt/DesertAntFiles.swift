@@ -37,6 +37,8 @@ enum DesertAntFiles {
         case remove(String, Any)
         /// Takes the entries whose fields all equal `match` out of the list at `key`.
         case removeMatching(String, [String: Any])
+        /// Sets fields of the entries whose fields all equal the first dictionary's.
+        case update(String, [String: Any], [String: Any])
 
         var json: [String: Any] {
             switch self {
@@ -45,6 +47,7 @@ enum DesertAntFiles {
             case .append(let k, let v, let m): ["op": "append", "key": k, "value": v, "match": m ?? NSNull()]
             case .remove(let k, let v): ["op": "remove", "key": k, "value": v]
             case .removeMatching(let k, let m): ["op": "removeMatching", "key": k, "match": m]
+            case .update(let k, let m, let fields): ["op": "update", "key": k, "match": m, "value": fields]
             }
         }
     }
@@ -94,6 +97,8 @@ enum DesertAntFiles {
             $doc->{$k} = [ grep { $same->encode($_) ne $v } @{ $doc->{$k} } ];
         } elsif ($op eq 'removeMatching') {
             $doc->{$k} = [ grep { !matches($_, $o->{match}) } @{ $doc->{$k} } ];
+        } elsif ($op eq 'update') {
+            for my $e (@{ $doc->{$k} }) { next unless matches($e, $o->{match}); $e->{$_} = $o->{value}{$_} for keys %{ $o->{value} }; }
         } else { die "unknown change $op\n"; }
     }
     my $tmp = "$file.swarm.$$";

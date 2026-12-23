@@ -8,7 +8,9 @@ final class RemoteDocument: Identifiable {
     let id = UUID()
     let host: Host
     let path: String
-    var text: String = ""
+    var text: String = "" {
+        didSet { if savesItself, text != oldValue { scheduleSave() } }
+    }
     private(set) var savedText: String = ""
     /// The bytes of a non-text file.
     private(set) var data: Data?
@@ -33,11 +35,24 @@ final class RemoteDocument: Identifiable {
     private(set) var version = 0
     /// A host version that clashed with unsaved edits, so it isn't merged again on every check.
     private var clashed: Date?
+    /// What changed the file on the host while it was open here, such as a chat's edit, until
+    /// it's undone or kept.
+    private(set) var hostChange: HostChange?
+    /// Told of each save, with the text before and after, by what keeps something about the file
+    /// in step, such as a chat's locks.
+    @ObservationIgnored var onSave: ((_ before: String, _ after: String) -> Void)?
+    /// Waits for a pause in the typing before saving.
+    @ObservationIgnored private var pendingSave: Task<Void, Never>?
+    /// When the oldest edit not saved yet was made, so long typing without a pause is saved too.
+    @ObservationIgnored private var unsavedSince: Date?
 
     var name: String { (path as NSString).lastPathComponent }
     var isDirty: Bool { text != savedText }
     let kind: FileKind
     var isMarkdown: Bool { kind == .markdown }
+    /// Writing saves itself as it's typed. Code waits for Save, so a half-typed line doesn't
+    /// reach a server or an agent that reads the file.
+    var savesItself: Bool { isMarkdown || ["txt", "text"].contains((name as NSString).pathExtension.lowercased()) }
 
     var isHTML: Bool { ["html", "htm"].contains((name as NSString).pathExtension.lowercased()) }
 
@@ -81,6 +96,8 @@ final class RemoteDocument: Identifiable {
     /// Reloads the file from the host, bumping `version` even when its own bytes are unchanged
     /// so views that load linked resources (HTML pages, 3MF models, videos) refresh too.
     func reload() async {
+        // Unsaved edits are merged with the host's version, not thrown away.
+        if isDirty { return await refresh() }
         if kind == .video || (name as NSString).pathExtension.lowercased() == "3mf" {
             await watch()
             version += 1
@@ -104,8 +121,10 @@ final class RemoteDocument: Identifiable {
                 return
             }
             let (contents, mod) = try await RemoteFiles.read(path, on: host)
-            text = contents
             savedText = contents
+            text = contents
+            hostChange = nil
+            clashed = nil
             diskModified = mod
             diskSize = UInt64(contents.utf8.count)
             error = nil
@@ -116,35 +135,82 @@ final class RemoteDocument: Identifiable {
         }
     }
 
-    /// Saves, unless the file changed on the host; then sets `conflict`, and `force`
-    /// overwrites.
+    /// Saves. A change made on the host meanwhile is merged in first; when both changed the same
+    /// lines it sets `conflict` instead, and `force` overwrites the host's.
     func save(force: Bool = false) async {
-        guard isDirty || force else { return }
+        guard isDirty || force, !saving else { return }
+        pendingSave?.cancel()
         saving = true
         defer { saving = false }
         do {
-            if !force, let known = diskModified,
-               let current = try await RemoteFiles.modified(path, on: host),
-               current.timeIntervalSince(known) > 0.5 {
-                conflict = true
-                return
+            if !force {
+                // Not knowing what's on the host stops the save, rather than writing over it.
+                try await pull()
+                guard clashed == nil else {
+                    conflict = true
+                    return
+                }
+                guard isDirty else { return }
             }
             let snapshot = text
-            diskModified = try await RemoteFiles.write(snapshot, to: path, on: host)
+            let modified = try await RemoteFiles.write(snapshot, to: path, on: host)
+            diskModified = modified
             diskSize = UInt64(snapshot.utf8.count)
+            let before = savedText
             savedText = snapshot
+            onSave?(before, snapshot)
+            clashed = nil
             conflict = false
+            unsavedSince = text == snapshot ? nil : .now
             error = nil
         } catch {
             self.error = error.localizedDescription
         }
+        // Typed while it saved, or a save that failed: goes with the next one.
+        if savesItself, isDirty { scheduleSave(after: error == nil ? .seconds(1) : .seconds(10)) }
+    }
+
+    /// Saves a second after the typing pauses, and at least every ten while it doesn't. The task
+    /// keeps the document, so a file closed right after an edit is still saved.
+    private func scheduleSave(after delay: Duration = .seconds(1)) {
+        pendingSave?.cancel()
+        guard isDirty else { unsavedSince = nil; return }
+        guard !conflict else { return }
+        let since = unsavedSince ?? .now
+        unsavedSince = since
+        let wait = Date.now.timeIntervalSince(since) > 10 && error == nil ? .zero : delay
+        pendingSave = Task {
+            try? await Task.sleep(for: wait)
+            guard !Task.isCancelled else { return }
+            // On its own, so typing on doesn't cancel a write halfway.
+            Task { await self.save() }
+        }
+    }
+
+    /// Saves now what was waiting, when the app leaves the screen or the file closes.
+    func saveNow() async {
+        guard savesItself, isDirty, !conflict else { return }
+        await save()
+    }
+
+    /// Settles a conflict with the host's version, dropping the edits made here.
+    func takeTheirs() async {
+        pendingSave?.cancel()
+        clashed = nil
+        await load()
     }
 
     /// Picks up a change made on the host. Unsaved edits stay: the host's changes are merged
     /// in line by line, unless both changed the same lines; then saving asks which to keep.
     func refresh() async {
-        guard !loading, !saving, let known = diskModified,
-              let stamp = try? await RemoteFiles.stamp(path, on: host), let current = stamp.modified,
+        guard !loading, !saving else { return }
+        try? await pull()
+    }
+
+    private func pull() async throws {
+        guard let known = diskModified else { return }
+        let stamp = try await RemoteFiles.stamp(path, on: host)
+        guard let current = stamp.modified,
               stamp.differs(from: FileStamp(modified: known, size: diskSize)), current != clashed else { return }
         if kind != .markdown, kind != .text, kind != .scad {
             // Read by its view in its own way: noted, and the view reads it again.
@@ -162,8 +228,8 @@ final class RemoteDocument: Identifiable {
             version += 1
             return
         }
-        guard let (theirs, modified) = try? await RemoteFiles.read(path, on: host),
-              !saving, diskModified == known else { return }
+        let (theirs, modified) = try await RemoteFiles.read(path, on: host)
+        guard diskModified == known else { return }
         diskSize = UInt64(theirs.utf8.count)
         guard theirs != savedText else {
             diskModified = modified
@@ -173,11 +239,85 @@ final class RemoteDocument: Identifiable {
             clashed = current
             return
         }
-        text = merged
+        // Several edits in a row, as in one reply, are one change to undo.
+        let before = hostChange.flatMap { $0.after == savedText ? $0.before : nil } ?? savedText
+        hostChange = before == theirs ? nil : HostChange(before: before, after: theirs)
         savedText = theirs
+        text = merged
         diskModified = modified
         clashed = nil
+        conflict = false
         version += 1
+    }
+
+    // MARK: The host's change
+
+    /// Takes the host's change back out, keeping what was typed since; false when that changed
+    /// the same lines.
+    @discardableResult
+    func undoHostChange() async -> Bool {
+        guard let change = hostChange,
+              let undone = TextMerge.merge(base: change.after, ours: text, theirs: change.before) else { return false }
+        hostChange = nil
+        text = undone
+        version += 1
+        await save()
+        return true
+    }
+
+    func keepHostChange() { hostChange = nil }
+
+    #if DEBUG
+    /// The demo's chat editing the open file.
+    func demoHostChange(_ edit: (String) -> String) {
+        let before = text, after = edit(text)
+        guard before != after else { return }
+        hostChange = HostChange(before: before, after: after)
+        savedText = after
+        text = after
+        version += 1
+    }
+    #endif
+}
+
+/// What changed a file on the host while it was open: the text before and after.
+struct HostChange: Equatable, Sendable {
+    let before: String
+    let after: String
+
+    /// Lines added and taken out.
+    var counts: (added: Int, removed: Int) {
+        let diff = after.components(separatedBy: "\n").difference(from: before.components(separatedBy: "\n"))
+        return (diff.insertions.count, diff.removals.count)
+    }
+
+    /// "Claude changed 3 lines", or "3 lines changed on studio" when it wasn't the chat's doing.
+    func summary(by who: String?, on host: String) -> String {
+        let (added, removed) = counts
+        let n = max(added, removed)
+        let verb = removed == 0 ? "added" : added == 0 ? "removed" : "changed"
+        let lines = "\(n) \(n == 1 ? "line" : "lines")"
+        return who.map { "\($0) \(verb) \(lines)" } ?? "\(lines) \(verb) on \(host)"
+    }
+
+    /// The lines (from 1) of `text` that the change put there, as runs. Blank lines alone don't count.
+    func lines(in text: String) -> [ClosedRange<Int>] {
+        let old = before.components(separatedBy: "\n"), now = text.components(separatedBy: "\n")
+        let theirs = Set(after.components(separatedBy: "\n").difference(from: old).added.map(\.text))
+        var runs: [ClosedRange<Int>] = []
+        let added = now.difference(from: old).added.filter { theirs.contains($0.text) }.map(\.line).sorted()
+        for line in added {
+            if let last = runs.last, last.upperBound == line - 1 { runs[runs.count - 1] = last.lowerBound...line }
+            else { runs.append(line...line) }
+        }
+        return runs.filter { $0.contains { !now[$0 - 1].allSatisfy(\.isWhitespace) } }
+    }
+}
+
+private extension CollectionDifference<String> {
+    /// The lines put in, numbered from 1.
+    var added: [(line: Int, text: String)] {
+        compactMap { if case .insert(let offset, let element, _) = $0 { (offset + 1, element) } else { nil } }
     }
 }
 
@@ -207,7 +347,20 @@ private struct ReloadsFromHost: ViewModifier {
                     .accessibilityHidden(true)
             }
             .task(id: "\(doc.id) \(scenePhase)") {
-                guard scenePhase == .active else { return }
+                guard scenePhase == .active else {
+                    #if os(macOS)
+                    await doc.saveNow()
+                    #else
+                    // Finishes in the background time iOS gives an app that asks for it.
+                    ProcessInfo.processInfo.performExpiringActivity(withReason: "Save \(doc.name)") { expired in
+                        guard !expired else { return }
+                        let done = DispatchSemaphore(value: 0)
+                        Task { @MainActor in await doc.saveNow(); done.signal() }
+                        _ = done.wait(timeout: .now() + 20)
+                    }
+                    #endif
+                    return
+                }
                 while !Task.isCancelled {
                     try? await Task.sleep(for: .seconds(2))
                     guard !Task.isCancelled else { return }

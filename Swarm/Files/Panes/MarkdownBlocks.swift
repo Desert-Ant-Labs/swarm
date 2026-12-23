@@ -66,6 +66,25 @@ enum MarkdownBlocks {
         return blocks
     }
 
+    /// A file's headings, with their lines from 1, outside code blocks and front matter.
+    static func headings(in text: String) -> [(line: Int, level: Int, title: String)] {
+        let ns = text as NSString
+        let blocks = ProseStyler.Blocks(ns)
+        var out: [(Int, Int, String)] = []
+        var line = 1, at = 0
+        while at < ns.length {
+            let range = ns.lineRange(for: NSRange(location: at, length: 0))
+            if ns.character(at: range.location) == 35, blocks.inFence(range) == nil {
+                let parts = MarkdownEdits.Line(ns, range)
+                let title = TextStats.prose(ns.substring(with: parts.body)).trimmingCharacters(in: CharacterSet(charactersIn: " #"))
+                if parts.level > 0, !title.isEmpty { out.append((line, parts.level, title)) }
+            }
+            line += 1
+            at = NSMaxRange(range)
+        }
+        return out
+    }
+
     /// The UTF-16 range of a line (from 1), for placing the cursor; the end when past it.
     static func range(ofLine line: Int, in text: NSString) -> NSRange {
         var current = 1

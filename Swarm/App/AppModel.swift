@@ -194,6 +194,14 @@ final class AppModel {
     /// The session's conversation when one is open, without starting one.
     func openConversation(id: String) -> Conversation? { conversations[id] }
 
+    /// The open conversation working in the folder a file is in, for a file in its own window:
+    /// the deepest folder, and the most recently opened when several share it.
+    func conversation(workingOn path: String, host: Host) -> Conversation? {
+        conversationOrder.reversed().compactMap { conversations[$0] }
+            .filter { $0.host.name == host.name && LineLocks.relative(path, in: $0.workingFolder ?? $0.session.path) != nil }
+            .max { ($0.workingFolder ?? $0.session.path).count < ($1.workingFolder ?? $1.session.path).count }
+    }
+
     /// The session's agent conversation, kept only while it's the same tmux session by creation time.
     func conversation(for session: TmuxSession, host: Host) -> Conversation? {
         conversationOrder.removeAll { $0 == session.id }

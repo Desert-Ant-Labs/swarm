@@ -15,7 +15,12 @@ struct TextPane: View {
     var onShowModel: (() -> Void)? = nil
 
     private var subtitle: String {
-        (doc.isDirty ? "Edited · " : "") + "\(doc.host.name):\(abbreviated(doc.path))"
+        let place = "\(doc.host.name):\(abbreviated(doc.path))"
+        if doc.savesItself {
+            if doc.error != nil, doc.isDirty { return "Not saved · \(place)" }
+            return mode == .preview ? place : stats.label(selected: editor.selectedWords)
+        }
+        return (doc.isDirty ? "Edited · " : "") + place
     }
 
     enum Mode: String {
@@ -31,8 +36,19 @@ struct TextPane: View {
     /// The line the editor opens at, chosen from a block of the rendered file.
     @State private var editLine: Int?
     @State private var columnWidth: CGFloat = 0
-    /// Where each heading starts in the rendered document, by its line, for Left and Right.
+    /// Where the rendered document is scrolled to, shared with the editor so each opens where the other was.
+    @State private var place = DocumentPlace()
+    /// Where each heading starts, by its line, for Left and Right in a presentation.
     @State private var headingTops: [Int: CGFloat] = [:]
+    @State private var editor = EditorController()
+    @State private var stats = TextStats()
+    @State private var marks: [EditorMark] = []
+    /// The agent at work when the file last changed on the host.
+    @State private var changedBy: String?
+    @State private var agentWorkedAt: Date?
+    @State private var showsChange = false
+    /// The room the editor leaves at its top for the notice over it.
+    @State private var noticeHeight: CGFloat = 0
     @State private var debounce: Task<Void, Never>?
     @Environment(\.isRegularWidth) private var isRegularWidth
     @Environment(\.panelShowsClose) private var hasClose
@@ -51,10 +67,11 @@ struct TextPane: View {
     /// Large type for notes on a call or a shared screen, per window.
     @SceneStorage("files.presenter") private var presenterMode = false
     @Environment(\.isFileWindow) private var isFileWindow
-    @Environment(\.lockBook) private var lockBook
+    @Environment(\.fileChat) private var chat
+    private var lockBook: LockBook? { chat?.lockBook }
     private var presenting: Bool { presenterMode && isFileWindow }
     static let presenterSize: CGFloat = 28
-    /// A narrow panel moves Edit into the menu.
+    /// A narrow panel moves Edit into the menu. The Mac's toolbar folds its items itself.
     @State private var narrow = false
     /// Raised to open the editor's find bar; back to 0 when editing ends, so a new editor
     /// doesn't open it again.
@@ -73,16 +90,29 @@ struct TextPane: View {
         Group {
             content
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                // Above the text rather than over it, so it doesn't hide the lines it's about.
+                .safeAreaInset(edge: .top, spacing: 0) {
+                    if !presenting, mode == .preview { notice }
+                }
                 .scrollEdgeEffectStyle(.soft, for: [.top, .bottom])
                 .documentBackground()
+                #if os(iOS)
                 .onGeometryChange(for: Bool.self) { $0.size.width < 560 } action: { narrow = $0 }
-                .paneBar(title: doc.name, subtitle: subtitle, isRoot: isRoot, hasOwnMenu: true, onClose: onClose) { paneActions }
+                #endif
+                .paneBar(title: doc.name, subtitle: subtitle, isRoot: isRoot, hasOwnMenu: true, onClose: onClose, tools: { paneTools }) { paneActions }
                 .environment(\.parentFolderShortcutEnabled, mode == .preview)
                 .background {
                     Button("") { toggleEdit() }
                         .keyboardShortcut("e", modifiers: .command)
                         .opacity(0)
                         .accessibilityHidden(true)
+                    if mode != .preview {
+                        // ⌘S saves and keeps editing.
+                        Button("Save") { Task { await doc.save() } }
+                            .keyboardShortcut("s", modifiers: .command)
+                            .opacity(0)
+                            .accessibilityHidden(true)
+                    }
                     if isFileWindow {
                         Button("") { togglePresenter() }
                             .keyboardShortcut("p", modifiers: [.command, .shift])
@@ -91,8 +121,30 @@ struct TextPane: View {
                     }
                 }
         }
-        .onChange(of: mode) { _, new in
-            if new == .preview { editLine = nil; findRequest = 0 }
+        .animation(Motion.gentle, value: doc.hostChange)
+        .animation(Motion.gentle, value: doc.conflict)
+        .sheet(isPresented: $showsChange) {
+            if let change = doc.hostChange {
+                ChangeSheet(title: change.summary(by: changedBy, on: doc.host.name), name: doc.name,
+                            change: .init(old: change.before, new: change.after),
+                            action: ("Undo", { Task { await doc.undoHostChange() } }))
+            }
+        }
+        .onChange(of: chat?.working) { was, _ in if was == true { agentWorkedAt = .now } }
+        .onChange(of: doc.hostChange) { _, change in
+            guard change != nil else { return }
+            // A check runs every 2s, so an agent's edit may show just after it finished.
+            let recent = agentWorkedAt.map { Date.now.timeIntervalSince($0) < 10 } ?? false
+            changedBy = chat.flatMap { $0.working || recent ? $0.agent.shortName : nil }
+        }
+        .onChange(of: MarkSource(text: mode == .preview ? "" : doc.text, locks: lockBook?.stored ?? [], change: doc.hostChange)) { updateMarks() }
+        .onChange(of: mode) { old, new in
+            if new == .preview {
+                editLine = nil; findRequest = 0
+                if let line = editor.topLine ?? editor.selectedLines?.lowerBound, old == .edit { comeBack(to: line) }
+            } else {
+                updateMarks()
+            }
             if new == .edit { selection.clear() }
         }
         .onChange(of: presenting) { _, on in if on { selection.clear() } }
@@ -101,6 +153,9 @@ struct TextPane: View {
         .task(id: lockBook.map(ObjectIdentifier.init)) {
             // The chat's locks, read again while the file is open, since the chat moves them with their text.
             guard let lockBook else { return }
+            doc.onSave = { [weak lockBook, path = doc.path] before, after in
+                Task { await lockBook?.carry(path, from: before, to: after) }
+            }
             while !Task.isCancelled {
                 await lockBook.refresh()
                 try? await Task.sleep(for: .seconds(4))
@@ -112,7 +167,19 @@ struct TextPane: View {
             wrapLines = UserDefaults.standard.object(forKey: wrapKey) as? Bool ?? wrapsByDefault
             if doc.text.isEmpty { await doc.load() }
             preview = doc.text
-
+            #if DEBUG
+            // A line to start typing on, which brings up the keyboard.
+            if mode == .edit, let line = Int(DebugFlag.fileEdit.value ?? ""), line > 1 { editLine = line }
+            if DebugFlag.fileChange.isSet {
+                agentWorkedAt = .now
+                doc.demoHostChange { $0.replacingOccurrences(of: "Our 18 specialized models run up to 3x faster than generic runtimes, on the device.", with: "Our 18 specialized models run on the device, up to 3x faster than generic runtimes.\n\nThey start in under a second.") }
+            }
+            #endif
+        }
+        .task(id: preview) {
+            guard doc.savesItself else { return }
+            let text = preview
+            stats = await Task.detached { TextStats(markdown: text) }.value
         }
         .reloadsFromHost(doc)
         .onChange(of: doc.version) { _, _ in preview = doc.text }
@@ -123,30 +190,60 @@ struct TextPane: View {
                 if !Task.isCancelled { preview = new }
             }
         }
-        .alert("Changed on \(doc.host.name)", isPresented: $doc.conflict) {
-            Button("Overwrite", role: .destructive) { Task { await doc.save(force: true) } }
-            Button("Reload theirs") { Task { await doc.load(); preview = doc.text } }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("\(doc.name) changed since you opened it. Overwrite it with your version, or reload and lose your edits?")
+    }
+
+    /// What the editor's marks are made from.
+    private struct MarkSource: Equatable {
+        let text: String
+        let locks: [LineLock]
+        let change: HostChange?
+    }
+
+    private func updateMarks() {
+        guard mode != .preview, doc.isMarkdown else { return }
+        let changed = doc.hostChange?.lines(in: doc.text) ?? []
+        marks = changed.map { EditorMark(lines: $0, kind: .change) }
+            + locks(in: doc.text).map { EditorMark(lines: $0.start...max($0.start, $0.end), kind: .lock($0)) }
+        // The text view takes the text in this same update, and the marks after it.
+        DispatchQueue.main.async { editor.mark(marks) }
+    }
+
+    /// Scrolls the preview to where the editor was, once its blocks are laid out.
+    private func comeBack(to line: Int) {
+        Task {
+            try? await Task.sleep(for: .milliseconds(30))
+            place.show(line: line)
         }
+    }
+
+    /// Goes to a line of the file, in whichever view shows.
+    private func go(to line: Int) {
+        if mode != .preview { editor.show(line: line, focus: true) }
+        if mode != .edit { withAnimation(Motion.gentle) { place.show(line: line) } }
     }
 
     /// Searches the file in the editor's find bar, opening the editor when only the preview shows.
     private func find() {
         guard !presenting else { return }
-        if mode == .preview { withAnimation(Motion.quick) { mode = .edit } }
+        if mode == .preview { edit(at: place.topLine) }
         findRequest += 1
     }
 
     private func toggleEdit() {
         guard !presenting else { return }
-        withAnimation(Motion.quick) { mode = mode == .preview ? .edit : .preview }
+        guard mode == .preview else { return finishEditing() }
+        if doc.isMarkdown { edit(at: place.topLine) } else { withAnimation(Motion.quick) { mode = .edit } }
     }
 
     /// Editing ends with the checkmark: it saves what changed, then shows the preview again.
     /// A save that fails or meets a conflict keeps the editor open, with the conflict's question.
     private func finishEditing() {
+        if doc.savesItself, !doc.conflict {
+            preview = doc.text
+            withAnimation(Motion.quick) { mode = .preview }
+            Task { await doc.saveNow() }
+            return
+        }
         Task {
             if doc.isDirty { await doc.save() }
             guard !doc.isDirty else { return }
@@ -163,41 +260,44 @@ struct TextPane: View {
 
     private var loaded: Bool { !doc.text.isEmpty || doc.error != nil }
 
-    /// Editing shows one accent checkmark that saves and ends editing, so it's clear the edits
-    /// still need it. Save on its own appears only for edits left after a failed save.
+    private var doneButton: some View {
+        Button("Done", systemImage: "checkmark", action: finishEditing)
+            .disabled(doc.saving && !doc.savesItself)
+            .keyboardShortcut(.return, modifiers: .command)
+            .help(doc.isDirty && !doc.savesItself ? "Save and Preview" : "Done")
+    }
+
+    /// Done, which stays when the Duo's rail has room for one button, and on the Mac's toolbar
+    /// Find. Side by Side is only in the ••• menu.
+    @ToolbarContentBuilder private var paneTools: some ToolbarContent {
+        #if os(macOS)
+        if !presenting {
+            ToolbarItem(placement: .automatic) {
+                Button("Find", systemImage: "magnifyingglass", action: find).help("Find")
+            }
+            .toolbarPriority(.low)
+        }
+        #endif
+        if !presenting, mode != .preview {
+            ToolbarItem(placement: .confirmationAction) { doneButton }
+                .toolbarPriority(.high)
+        }
+    }
+
+    /// Editing shows a checkmark that saves and ends editing. Save on its own appears only for
+    /// edits left after a failed save.
     @ViewBuilder private var paneActions: some View {
             if let onShowModel {
                 Button(action: onShowModel) { Image(systemName: "cube") }
                     .help("Model")
                     .accessibilityLabel("Show Model")
             }
-            if !presenting, mode != .preview {
-                Button(action: finishEditing) {
-                    if doc.saving {
-                        Loading(size: .small)
-                    } else {
-                        Image(systemName: "checkmark")
-                    }
-                }
-                .primaryAction()
-                .disabled(doc.saving)
-                .keyboardShortcut(.return, modifiers: .command)
-                .help(doc.isDirty ? "Save and Preview" : "Done")
-                .accessibilityLabel(doc.isDirty ? "Save and Preview" : "Done")
-                // ⌘S saves and keeps editing.
-                .background {
-                    Button("Save") { Task { await doc.save() } }
-                        .keyboardShortcut("s", modifiers: .command)
-                        .opacity(0)
-                        .allowsHitTesting(false)
-                        .accessibilityHidden(true)
-                }
-            } else if !narrow, !presenting {
+            if !narrow, !presenting, mode == .preview {
                 Button(action: toggleEdit) { Image(systemName: "pencil") }
                     .accessibilityLabel("Edit")
             }
 
-            if mode == .preview, (doc.isDirty || doc.saving) && !presenting {
+            if mode == .preview, (doc.isDirty || doc.saving) && !presenting, !doc.savesItself || doc.error != nil {
                 Button {
                     Task { await doc.save() }
                 } label: {
@@ -213,6 +313,9 @@ struct TextPane: View {
             }
 
             Menu {
+                if doc.isMarkdown, !presenting {
+                    Section("\(stats.label()) · \(stats.detail)") { outlineMenu }
+                }
                 FileWindowMenuItems()
                 if isFileWindow {
                     Toggle(isOn: Binding(get: { presenterMode }, set: { _ in togglePresenter() })) {
@@ -279,6 +382,19 @@ struct TextPane: View {
             .menuIndicator(.hidden)
     }
 
+    /// The file's headings, indented by level; choosing one goes to it.
+    @ViewBuilder private var outlineMenu: some View {
+        let headings = MarkdownBlocks.headings(in: preview)
+        if headings.count > 1 {
+            Menu("Go to Section", systemImage: "list.bullet.indent") {
+                let top = headings.map(\.level).min() ?? 1
+                ForEach(headings, id: \.line) { heading in
+                    Button(String(repeating: "    ", count: heading.level - top) + heading.title) { go(to: heading.line) }
+                }
+            }
+        }
+    }
+
     @ViewBuilder private var content: some View {
         if doc.loading && doc.text.isEmpty {
             Loading().frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -290,10 +406,10 @@ struct TextPane: View {
             Group {
                 switch presenting ? .preview : mode {
                 case .preview: previewView.transition(.opacity)
-                case .edit: editor.transition(.opacity)
+                case .edit: editorView.transition(.opacity)
                 case .split:
                     HStack(spacing: 0) {
-                        editor.background(Theme.surface)
+                        editorView.background(Theme.surface)
                         previewView
                     }
                     .transition(.opacity)
@@ -302,10 +418,44 @@ struct TextPane: View {
         }
     }
 
-    private var editor: some View {
+    private var notice: some View { FileNotice(doc: doc, changedBy: changedBy) { showsChange = true } }
+
+    private var editorView: some View {
         SourceEditor(text: $doc.text, fileName: doc.name, proseSize: doc.isMarkdown ? Self.baseSize : nil,
-                     focusLine: editLine, findRequest: findRequest)
+                     focusLine: editLine, findRequest: findRequest, editor: doc.isMarkdown ? editor : nil, topInset: doc.conflict || doc.hostChange != nil ? noticeHeight : 0,
+                     menuItems: { selectionItems($0, text: doc.text) })
+            #if os(iOS)
+            // The text runs under the bars and the home indicator, as the preview's does.
+            .ignoresSafeArea(.container, edges: .vertical)
+            #endif
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background { if doc.isMarkdown { EditorTints(editor: editor, marks: marks) } }
+            .overlay { if doc.isMarkdown { EditorLockMarks(editor: editor, marks: marks, unlock: unlock) } }
+            .focusedSceneValue(doc.isMarkdown ? editor : nil)
+            .overlay(alignment: .top) {
+                notice.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { noticeHeight = $0 }
+            }
+            .overlay(alignment: .bottom) { if doc.isMarkdown, FormatBar.isUsed { FormatBar(editor: editor) } }
+    }
+
+    /// The menu of lines selected in the editor: quote them to the chat, and lock or unlock them.
+    private func selectionItems(_ lines: ClosedRange<Int>, text: String) -> [TextMenuItem] {
+        guard let chat else { return [] }
+        let source = text.components(separatedBy: "\n")
+        let words = source[(lines.lowerBound - 1)..<min(lines.upperBound, source.count)].joined(separator: "\n")
+        guard !words.allSatisfy(\.isWhitespace) else { return [] }
+        return [TextMenuItem(title: "Quote in Reply", symbol: "text.quote") { quote(words, lines: lines, to: chat) }]
+            + lockItems(lines, text: text).map { TextMenuItem(title: $0.title, symbol: $0.symbol, action: $0.action) }
+    }
+
+    /// Lines of the file quoted in the chat's composer, with where they're from.
+    private func quote(_ words: String, lines: ClosedRange<Int>, to chat: Conversation) {
+        let root = chat.workingFolder ?? chat.session.path
+        let name = LineLocks.relative(doc.path, in: root) ?? doc.path
+        let place = lines.count == 1 ? "line \(lines.lowerBound)" : "lines \(lines.lowerBound) to \(lines.upperBound)"
+        chat.replyWith = ReplyMaterial(kind: .quote("\(name), \(place):\n\n\(words)"))
+        Haptics.success()
+        flash("Quoted in \(chat.agent.shortName)")
     }
 
     @ViewBuilder private var previewView: some View {
@@ -341,6 +491,8 @@ struct TextPane: View {
         let blocks = MarkdownBlocks.split(body, firstLine: bodyStart)
         let base = markdownBaseURL
         let selecting = selection.isActive && !presenting
+        let locks = locks(in: preview)
+        let changed = presenting ? [] : doc.hostChange?.lines(in: preview) ?? []
         return ScrollView {
             VStack(alignment: .leading, spacing: Space.l) {
                 if !properties.isEmpty { FrontMatterView(properties: properties) }
@@ -348,7 +500,9 @@ struct TextPane: View {
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(Array(blocks.enumerated()), id: \.element.id) { index, block in
                         let isChosen = selecting && selection.selected.contains(block.id)
-                        let blockLock = locks.first { $0.overlaps(block.line, max(block.line, block.endLine)) }
+                        let blockLines = block.line...max(block.line, block.endLine)
+                        let blockLock = locks.first { $0.overlaps(blockLines.lowerBound, blockLines.upperBound) }
+                        let isChanged = changed.contains { $0.overlaps(blockLines) }
                         let topPad = index == 0 ? 0 : max(Self.topMargin(block, size: bodySize) - Self.bottomMargin(blocks[index - 1], size: bodySize), 0)
                         let bottomPad = index == blocks.count - 1 ? 0 : Self.bottomMargin(block, size: bodySize)
                         HStack(alignment: .top, spacing: Space.m) {
@@ -369,9 +523,9 @@ struct TextPane: View {
                         .padding(.top, topPad)
                         .padding(.bottom, bottomPad)
                         .background {
-                            if isChosen || blockLock != nil {
+                            if isChosen || isChanged || blockLock != nil {
                                 RoundedRectangle.rounded(Radius.m)
-                                    .fill(isChosen ? Theme.accent.opacity(0.08) : Theme.fill.opacity(0.55))
+                                    .fill(isChosen ? Theme.accent.opacity(0.08) : isChanged ? Theme.Diff.addedLine : Theme.fill.opacity(0.55))
                                     .padding(.horizontal, -Space.s)
                                     .padding(.top, max(topPad - Space.xs, 0))
                                     .padding(.bottom, max(bottomPad - Space.xs, 0))
@@ -413,9 +567,12 @@ struct TextPane: View {
                         } action: { range in
                             drag.frames[block.id] = range
                         }
-                        .onGeometryChange(for: CGFloat?.self) { proxy in
-                            block.heading == nil ? nil : proxy.frame(in: .named(KeyScrolling.space)).minY
-                        } action: { headingTops[block.line] = $0 }
+                        .onGeometryChange(for: CGFloat.self) { proxy in
+                            proxy.frame(in: .named(KeyScrolling.space)).minY
+                        } action: { top in
+                            place.tops[block.line] = top + topPad
+                            if presenting, block.heading != nil { headingTops[block.line] = top }
+                        }
                     }
                 }
                 .coordinateSpace(name: Self.selectionSpace)
@@ -486,7 +643,9 @@ struct TextPane: View {
         }
         .animation(Motion.quick, value: selecting)
         .animation(Motion.quick, value: copiedLabel)
-        .keyScrolling(stops: presenting ? Array(headingTops.values) : nil)
+        .refreshable { await doc.reload() }
+        .onChange(of: blocks.map(\.line)) { _, lines in place.tops = place.tops.filter { lines.contains($0.key) } }
+        .keyScrolling(stops: presenting ? Array(headingTops.values) : nil, place: place)
         #if os(macOS)
         .scrollTopFade()
         #endif
@@ -519,19 +678,24 @@ struct TextPane: View {
     }
 
     /// The locks on this file, placed on their text as it reads now.
-    private var locks: [LineLock] { lockBook?.locks(for: doc.path, text: preview) ?? [] }
+    private func locks(in text: String) -> [LineLock] {
+        lockBook?.locks(for: doc.path, text: text, saved: doc.savedText) ?? []
+    }
 
-    /// Lock or Unlock for a block, in a chat that keeps locks. A lock written into the file is
+    /// Lock or Unlock for lines, in a chat that keeps locks. A lock written into the file is
     /// taken off by removing its markers, so it has no Unlock.
-    private func lockActions(_ block: MarkdownBlock) -> [MenuAction] {
+    private func lockItems(_ lines: ClosedRange<Int>, text: String) -> [MenuAction] {
         guard let lockBook, LineLocks.relative(doc.path, in: lockBook.root) != nil else { return [] }
-        let end = max(block.line, block.endLine)
-        if let lock = locks.first(where: { $0.overlaps(block.line, end) }) {
+        if let lock = locks(in: text).first(where: { $0.overlaps(lines.lowerBound, lines.upperBound) }) {
             return lock.inline ? [] : [MenuAction("Unlock", symbol: "lock.open") { unlock(lock) }]
         }
         return [MenuAction("Lock", symbol: "lock") {
             Haptics.tap()
-            Task { await lockBook.lock(path: doc.path, start: block.line, end: end, text: preview) }
+            Task {
+                // The chat finds the lock's text in the saved file.
+                await doc.saveNow()
+                await lockBook.lock(path: doc.path, start: lines.lowerBound, end: lines.upperBound, text: text)
+            }
         }]
     }
 
@@ -539,6 +703,14 @@ struct TextPane: View {
         guard let lockBook, !lock.inline else { return }
         Haptics.tap()
         Task { await lockBook.unlock(lock) }
+    }
+
+    private func quoteItems(_ block: MarkdownBlock) -> [MenuAction] {
+        guard let chat else { return [] }
+        return [MenuAction("Quote in Reply", symbol: "text.quote") {
+            let end = max(block.line, block.endLine)
+            quote(preview.components(separatedBy: "\n")[(block.line - 1)..<end].joined(separator: "\n"), lines: block.line...end, to: chat)
+        }]
     }
 
     private func blockMenuItems(
@@ -576,7 +748,7 @@ struct TextPane: View {
         ]
         return [
             MenuAction("Edit", symbol: "pencil") { edit(at: block.line) },
-        ] + lockActions(block) + [
+        ] + quoteItems(block) + lockItems(block.line...max(block.line, block.endLine), text: preview) + [
             MenuAction("Copy Section", symbol: "doc.on.doc") {
                 Pasteboard.setMarkdownRichText(sectionMarkdown)
                 Haptics.success()
@@ -786,36 +958,5 @@ struct TextPane: View {
 
     private func abbreviated(_ path: String) -> String {
         path.replacingOccurrences(of: #"^/(Users|home)/[^/]+"#, with: "~", options: .regularExpression)
-    }
-}
-
-/// A locked block's mark in the margin: what the lock does, and Unlock.
-private struct LockMark: View {
-    /// Narrow enough to sit in the column's margin beside the block's tint.
-    static let width: CGFloat = 12
-    let lock: LineLock
-    let unlock: () -> Void
-
-    var body: some View {
-        Menu {
-            Section(lock.inline ? "Locked in the File" : "Locked") {
-                Text("The chat asks before changing this text. It can write around it, and the lock moves with the text.")
-            }
-            if !lock.inline {
-                Button("Unlock", systemImage: "lock.open", action: unlock)
-            }
-        } label: {
-            Image(systemName: "lock.fill")
-                .font(.system(size: 10, weight: .semibold))
-                .foregroundStyle(.secondary)
-                .frame(width: Self.width, height: Size.stepIcon)
-                .contentShape(Rectangle())
-        }
-        .menuStyle(.button)
-        .buttonStyle(.plain)
-        .menuIndicator(.hidden)
-        .fixedSize()
-        .help("Locked: the chat asks before changing this text")
-        .accessibilityLabel("Locked")
     }
 }

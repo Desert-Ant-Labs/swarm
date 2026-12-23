@@ -36,7 +36,7 @@ enum RemoteFiles {
 
     static func read(_ path: String, on host: Host) async throws -> (String, Date?) {
         #if DEBUG
-        if DemoMode.isOn { return (DemoFiles.read(path) ?? "", Date.now.addingTimeInterval(-3600)) }
+        if DemoMode.isOn { return (DemoFiles.read(path) ?? "", DemoFiles.modified) }
         #endif
         return try await withSFTP(host) { sftp in
             let path = try await expand(path, sftp)
@@ -117,7 +117,7 @@ enum RemoteFiles {
     /// the modification time counts in.
     static func stamp(_ path: String, on host: Host) async throws -> FileStamp {
         #if DEBUG
-        if DemoMode.isOn { return FileStamp(modified: Date.now.addingTimeInterval(-3600), size: nil) }
+        if DemoMode.isOn { return FileStamp(modified: DemoFiles.modified, size: nil) }
         #endif
         return try await withSFTP(host) { sftp in
             let attrs = try await sftp.getAttributes(at: try await expand(path, sftp))
@@ -138,7 +138,10 @@ enum RemoteFiles {
     /// first since SFTP v3 rename won't replace a file. A failed swap restores the original.
     /// A symlink is saved through to its target, so the link stays a link.
     static func write(_ text: String, to path: String, on host: Host) async throws -> Date? {
-        try await withSFTP(host) { sftp in
+        #if DEBUG
+        if DemoMode.isOn { return DemoFiles.modified }
+        #endif
+        return try await withSFTP(host) { sftp in
             let given = try await expand(path, sftp)
             let path = (try? await sftp.getRealPath(atPath: given)) ?? given
             let tag = UUID().uuidString.prefix(6)

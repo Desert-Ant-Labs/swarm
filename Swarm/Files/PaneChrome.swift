@@ -37,7 +37,16 @@ extension View {
     func paneBar<Actions: View>(title: String, subtitle: String = "", isRoot: Bool, hasOwnMenu: Bool = false,
                                 onClose: @escaping () -> Void,
                                 @ViewBuilder actions: () -> Actions) -> some View {
-        modifier(PaneBar(title: title, subtitle: subtitle, isRoot: isRoot, hasOwnMenu: hasOwnMenu, onClose: onClose, accessory: EmptyView(), actions: actions()))
+        modifier(PaneBar(title: title, subtitle: subtitle, isRoot: isRoot, hasOwnMenu: hasOwnMenu, onClose: onClose, accessory: EmptyView(), actions: actions(), tools: NoTools()))
+    }
+
+    /// With toolbar items of its own before the actions, which fold away one by one as the panel
+    /// narrows.
+    func paneBar<Tools: ToolbarContent, Actions: View>(title: String, subtitle: String = "", isRoot: Bool, hasOwnMenu: Bool = false,
+                                                       onClose: @escaping () -> Void,
+                                                       @ToolbarContentBuilder tools: () -> Tools,
+                                                       @ViewBuilder actions: () -> Actions) -> some View {
+        modifier(PaneBar(title: title, subtitle: subtitle, isRoot: isRoot, hasOwnMenu: hasOwnMenu, onClose: onClose, accessory: EmptyView(), actions: actions(), tools: tools()))
     }
 
     /// With an accessory in a glass of its own before the actions, such as the git branch.
@@ -45,19 +54,27 @@ extension View {
                                                  onClose: @escaping () -> Void,
                                                  @ViewBuilder accessory: () -> Accessory,
                                                  @ViewBuilder actions: () -> Actions) -> some View {
-        modifier(PaneBar(title: title, subtitle: subtitle, isRoot: isRoot, hasOwnMenu: hasOwnMenu, onClose: onClose, accessory: accessory(), actions: actions()))
+        modifier(PaneBar(title: title, subtitle: subtitle, isRoot: isRoot, hasOwnMenu: hasOwnMenu, onClose: onClose, accessory: accessory(), actions: actions(), tools: NoTools()))
     }
+}
+
+/// No toolbar items of a pane's own.
+struct NoTools: ToolbarContent {
+    var body: some ToolbarContent { ToolbarItemGroup(placement: .automatic) { EmptyView() } }
 }
 
 /// On the Mac the bar is part of the panel, not the window toolbar: in the toolbar, AppKit
 /// rebuilt the items on every focus change and the app hung.
-struct PaneBar<Accessory: View, Actions: View>: ViewModifier {
+struct PaneBar<Accessory: View, Actions: View, Tools: ToolbarContent>: ViewModifier {
     @Environment(\.panelShowsClose) private var hasClose
     @Environment(\.railSession) private var railSession
     @Environment(\.panelBack) private var panelBack
     @Environment(\.fileWindowOpenSessions) private var fileWindowOpenSessions
     @Environment(\.openParentFolder) private var openParentFolder
     @Environment(\.parentFolderShortcutEnabled) private var parentFolderShortcutEnabled
+    #if os(iOS)
+    @Environment(\.isRegularWidth) private var isRegularWidth
+    #endif
     let title: String
     let subtitle: String
     let isRoot: Bool
@@ -65,9 +82,10 @@ struct PaneBar<Accessory: View, Actions: View>: ViewModifier {
     let onClose: () -> Void
     let accessory: Accessory
     let actions: Actions
+    let tools: Tools
     #if os(macOS)
     @State private var scrolledUnder = false
-    private static var headerMinWidth: CGFloat { 140 }
+    private static var headerMinWidth: CGFloat { 180 }
     private static var headerIdealWidth: CGFloat { 280 }
     private static var headerMaxWidth: CGFloat { 480 }
     #endif
@@ -77,6 +95,7 @@ struct PaneBar<Accessory: View, Actions: View>: ViewModifier {
         // The header goes in the panel's section of the window toolbar, beside the session's buttons.
         content
             .toolbar {
+                // The title leads, a pane's own tools follow in the middle, and its actions end the bar.
                 ToolbarItem(placement: .automatic) {
                     // A bounded width, so a long path, such as a file outside the session's folder,
                     // truncates instead of sending every button of the panel into the toolbar's overflow.
@@ -85,19 +104,26 @@ struct PaneBar<Accessory: View, Actions: View>: ViewModifier {
                         .frame(minWidth: Self.headerMinWidth, idealWidth: Self.headerIdealWidth, maxWidth: Self.headerMaxWidth, alignment: .leading)
                 }
                 .sharedBackgroundVisibility(.hidden)
+                .toolbarPriority(.high)
                 ToolbarSpacer(.flexible)
                 if Accessory.self != EmptyView.self {
                     ToolbarItem(placement: .automatic) { accessory }
                         .sharedBackgroundVisibility(.hidden)
                     ToolbarSpacer(.fixed)
                 }
+                tools
+                if Tools.self != NoTools.self {
+                    // Stays, so the pane's actions keep a glass of their own when tools fold away.
+                    ToolbarSpacer(.fixed, placement: .primaryAction).toolbarPriority(.high)
+                }
                 if Actions.self != EmptyView.self || (openParentFolder != nil && openParentFolder?.isBack == false) {
-                    ToolbarItemGroup(placement: .automatic) {
+                    ToolbarItemGroup(placement: .primaryAction) {
                         if let parent = openParentFolder, !parent.isBack {
                             ParentFolderButton(parent: parent)
                         }
                         actions
                     }
+                    .toolbarPriority(.high)
                 }
             }
             .background { parentShortcut }
@@ -107,6 +133,9 @@ struct PaneBar<Accessory: View, Actions: View>: ViewModifier {
             .navigationSubtitle(subtitle)
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
+            // The title leads beside the session's on an iPad. In a sheet it already does, and the
+            // role would add a back button next to Close.
+            .toolbarRole(isRegularWidth && UIDevice.current.userInterfaceIdiom == .pad ? .editor : .automatic)
             .modifier(ParentTitleMenu(parent: openParentFolder))
             #endif
             .toolbar {
@@ -124,6 +153,7 @@ struct PaneBar<Accessory: View, Actions: View>: ViewModifier {
                             .accessibilityLabel("Sessions")
                     }
                 }
+                tools
                 if Accessory.self != EmptyView.self {
                     ToolbarItem(placement: .primaryAction) { accessory }
                 }

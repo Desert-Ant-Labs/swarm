@@ -75,6 +75,8 @@ enum DebugFlag: String, CaseIterable {
     case demoApproval = "SWARM_DEMO_APPROVAL"
     /// Opens text files in the editor.
     case fileEdit = "SWARM_FILE_EDIT"
+    /// Shows the open file as if its chat had just changed it.
+    case fileChange = "SWARM_FILE_CHANGE"
     /// Made-up sessions and a conversation for screenshots, with no SSH (see DemoMode).
     case demo = "SWARM_DEMO"
     /// With demo: a local video file that the demo's walkthrough.mp4 plays.

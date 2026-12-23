@@ -25,6 +25,7 @@ struct SwarmApp: App {
                 NewWindowButton()
             }
             SwarmCommands(model: model)
+            FormatCommands()
             PersonalDataCommands()
         }
         .backgroundTask(.appRefresh(BackgroundRefresh.id)) { await model.backgroundRefresh() }

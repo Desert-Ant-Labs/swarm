@@ -16,11 +16,128 @@ struct ProseLook {
     var link: PlatformColor
     /// Behind inline code and code blocks.
     var codeGround: PlatformColor
+    /// A quote's bar.
+    var rule: PlatformColor
+    /// A ticked box.
+    var accent: PlatformColor
 
     /// Between lines of a paragraph, as the preview spaces them.
     var lineSpacing: CGFloat { (body * 0.36).rounded() }
     var font: PlatformFont { .systemFont(ofSize: body) }
     var mono: PlatformFont { Theme.monoUI(body * 0.88) }
+}
+
+extension NSAttributedString.Key {
+    /// Draws a mark as something else, a `ProseShown`, while the text keeps its characters.
+    static let proseShown = NSAttributedString.Key("swarm.proseShown")
+    /// What's drawn behind a paragraph, a `ProseGround`.
+    static let proseGround = NSAttributedString.Key("swarm.proseGround")
+}
+
+/// What a paragraph stands on: its part of a code block's box, or a quote's bar.
+enum ProseGround {
+    case codeTop(PlatformColor), code(PlatformColor), codeEnd(PlatformColor), quote(PlatformColor)
+}
+
+/// A paragraph that draws its ground across the column before its text.
+private final class GroundFragment: NSTextLayoutFragment {
+    var ground: ProseGround?
+
+    /// The paragraph's box across the column, from the fragment's own corner.
+    private var box: CGRect {
+        let width = textLayoutManager?.textContainer?.size.width ?? layoutFragmentFrame.width
+        return CGRect(x: -layoutFragmentFrame.minX, y: 0, width: width, height: layoutFragmentFrame.height)
+    }
+
+    override var renderingSurfaceBounds: CGRect { super.renderingSurfaceBounds.union(box) }
+
+    override func draw(at point: CGPoint, in context: CGContext) {
+        let box = box.offsetBy(dx: point.x, dy: point.y)
+        context.saveGState()
+        switch ground {
+        case .quote(let color):
+            context.setFillColor(color.cgColor)
+            context.fill(CGRect(x: box.minX, y: box.minY, width: 3, height: box.height))
+        case .codeTop(let color): fill(box, color, top: true, bottom: false, context)
+        case .code(let color): fill(box, color, top: false, bottom: false, context)
+        case .codeEnd(let color): fill(box, color, top: false, bottom: true, context)
+        case nil: break
+        }
+        context.restoreGState()
+        super.draw(at: point, in: context)
+    }
+
+    /// Rounds only the block's outer corners, by drawing the others past the clip.
+    private func fill(_ box: CGRect, _ color: PlatformColor, top: Bool, bottom: Bool, _ context: CGContext) {
+        context.clip(to: box)
+        let radius = Radius.s
+        let shape = CGRect(x: box.minX, y: box.minY - (top ? 0 : radius), width: box.width,
+                           height: box.height + (top ? 0 : radius) + (bottom ? 0 : radius))
+        context.addPath(CGPath(roundedRect: shape, cornerWidth: min(radius, shape.width / 2), cornerHeight: min(radius, shape.height / 2), transform: nil))
+        context.setFillColor(color.cgColor)
+        context.fillPath()
+    }
+}
+
+/// What stands in on screen for a list's marks: a bullet for `-`, a box for `[ ]`.
+enum ProseShown {
+    case bullet, unchecked, checked
+
+    static func boxSize(_ font: PlatformFont) -> CGFloat { (font.pointSize * 0.95).rounded() }
+
+    /// The characters shown in place of `text`, as many as it has, so the cursor still counts the file's.
+    func string(for text: String, font: PlatformFont, color: PlatformColor) -> NSAttributedString {
+        let length = (text as NSString).length
+        guard self != .bullet else { return NSAttributedString(string: "•" + String(repeating: "\u{200B}", count: length - 1)) }
+        let name = self == .checked ? "checkmark.square.fill" : "square"
+        let attachment = NSTextAttachment()
+        let side = Self.boxSize(font)
+        #if canImport(UIKit)
+        attachment.image = UIImage(systemName: name)?.withTintColor(color, renderingMode: .alwaysOriginal)
+        #else
+        attachment.image = NSImage(systemSymbolName: name, accessibilityDescription: nil)?
+            .withSymbolConfiguration(.init(paletteColors: self == .checked ? [Theme.platformColor(Theme.palette.onAccent), color] : [color]))
+        #endif
+        attachment.bounds = CGRect(x: 0, y: ((font.capHeight - side) / 2).rounded(), width: side, height: side)
+        let shown = NSMutableAttributedString(attachment: attachment)
+        shown.append(NSAttributedString(string: String(repeating: "\u{200B}", count: length - 1)))
+        return shown
+    }
+}
+
+/// Swaps the marks the styler gives a `proseShown` for what stands in for them, as each
+/// paragraph is laid out. The storage, and so the file, never changes.
+final class ProseDisplay: NSObject, NSTextContentStorageDelegate, NSTextLayoutManagerDelegate {
+    func textLayoutManager(_ manager: NSTextLayoutManager, textLayoutFragmentFor location: any NSTextLocation,
+                           in element: NSTextElement) -> NSTextLayoutFragment {
+        guard let line = (element as? NSTextParagraph)?.attributedString, line.length > 0,
+              let ground = line.attribute(.proseGround, at: 0, effectiveRange: nil) as? ProseGround else {
+            return NSTextLayoutFragment(textElement: element, range: element.elementRange)
+        }
+        let fragment = GroundFragment(textElement: element, range: element.elementRange)
+        fragment.ground = ground
+        return fragment
+    }
+
+    func textContentStorage(_ storage: NSTextContentStorage, textParagraphWith range: NSRange) -> NSTextParagraph? {
+        guard let text = storage.textStorage, NSMaxRange(range) <= text.length else { return nil }
+        var marks: [(NSRange, ProseShown)] = []
+        text.enumerateAttribute(.proseShown, in: range) { value, r, _ in
+            if let shown = value as? ProseShown { marks.append((r, shown)) }
+        }
+        guard !marks.isEmpty else { return nil }
+        let line = NSMutableAttributedString(attributedString: text.attributedSubstring(from: range))
+        for (r, shown) in marks.reversed() {
+            let at = NSRange(location: r.location - range.location, length: r.length)
+            let attributes = line.attributes(at: at.location, effectiveRange: nil)
+            let put = NSMutableAttributedString(attributedString: shown.string(
+                for: (line.string as NSString).substring(with: at), font: attributes[.font] as? PlatformFont ?? .systemFont(ofSize: 16),
+                color: attributes[.foregroundColor] as? PlatformColor ?? .gray))
+            put.addAttributes(attributes, range: NSRange(location: 0, length: put.length))
+            line.replaceCharacters(in: at, with: put)
+        }
+        return NSTextParagraph(attributedString: line)
+    }
 }
 
 /// Live-rendered Markdown for the file editor. The text stays the file's own Markdown, styled
@@ -42,9 +159,24 @@ enum ProseStyler {
         while at < NSMaxRange(target) {
             let line = ns.paragraphRange(for: NSRange(location: at, length: 0))
             let isActive = shown.map { NSIntersectionRange($0, line).length > 0 || $0.location == line.location } ?? false
-            styleLine(line, in: ns, storage, blocks: blocks, active: isActive, look: look)
+            styleLine(line, in: ns, storage, blocks: blocks, active: isActive, shown: shown, look: look)
             at = max(NSMaxRange(line), at + 1)
         }
+    }
+
+    /// Shows the marks where the cursor went and folds away the ones it left, a whole code block
+    /// at a time. Returns the paragraph now shown.
+    static func moveMarks(_ storage: NSTextStorage, from before: NSRange?, to selection: NSRange, look: ProseLook) -> NSRange? {
+        let ns = storage.string as NSString
+        guard NSMaxRange(selection) <= ns.length else { return before }
+        let now = ns.paragraphRange(for: selection)
+        guard now != before else { return before }
+        let blocks = Blocks(ns)
+        let left = before.flatMap { NSMaxRange($0) <= ns.length ? $0 : nil }
+        for range in [left, now].compactMap({ $0 }) {
+            style(storage, range: blocks.inFence(range).map { NSUnionRange($0, range) } ?? range, active: selection, look: look)
+        }
+        return now
     }
 
     /// The paragraphs to restyle after `old` became `new`, or nil for all of it: a fence or front
@@ -86,7 +218,7 @@ enum ProseStyler {
     // MARK: Lines
 
     private static func styleLine(_ line: NSRange, in ns: NSString, _ s: NSTextStorage, blocks: Blocks,
-                                  active: Bool, look: ProseLook) {
+                                  active: Bool, shown: NSRange?, look: ProseLook) {
         let para = NSMutableParagraphStyle()
         para.lineSpacing = look.lineSpacing
         s.setAttributes([.font: look.font, .foregroundColor: look.text, .paragraphStyle: para], range: line)
@@ -108,10 +240,24 @@ enum ProseStyler {
         if let fence = blocks.inFence(line) {
             let style = para.mutableCopy() as! NSMutableParagraphStyle
             style.lineSpacing = look.lineSpacing * 0.4
-            s.addAttributes([.font: look.mono, .backgroundColor: look.codeGround, .paragraphStyle: style], range: line)
+            style.firstLineHeadIndent = Space.m
+            style.headIndent = Space.m
+            style.tailIndent = -Space.m
             let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-            if line.location == fence.location || (NSMaxRange(line) >= NSMaxRange(fence) && (trimmed.hasPrefix("```") || trimmed.hasPrefix("~~~"))) {
-                s.addAttribute(.foregroundColor, value: look.dim, range: line)
+            let opens = line.location == fence.location
+            let closes = !opens && NSMaxRange(line) >= NSMaxRange(fence) && (trimmed.hasPrefix("```") || trimmed.hasPrefix("~~~"))
+            s.addAttributes([.font: look.mono, .paragraphStyle: style,
+                             .proseGround: opens ? ProseGround.codeTop(look.codeGround) : closes ? .codeEnd(look.codeGround) : .code(look.codeGround)],
+                            range: line)
+            guard opens || closes else { return }
+            style.minimumLineHeight = (look.body * 1.5).rounded()
+            // Away from the block its fences are its padding, with the language's name left at the top.
+            s.addAttributes([.foregroundColor: look.dim, .font: Theme.monoUI(look.body * 0.72)], range: line)
+            if !(shown.map { NSIntersectionRange($0, fence).length > 0 || $0.location == fence.location } ?? false) {
+                let marks = trimmed.prefix { $0 == "`" || $0 == "~" }.utf16.count
+                let start = ns.range(of: trimmed, range: line).location
+                if start != NSNotFound { s.addAttribute(.foregroundColor, value: PlatformColor.clear, range: NSRange(location: start, length: marks)) }
+                if start != NSNotFound, opens { mark(NSRange(location: start, length: marks), s, active: false, look: look, size: look.body) }
             }
             return
         }
@@ -144,45 +290,56 @@ enum ProseStyler {
             return
         }
 
-        // A quote or a list: the mark stays, faint, and the lines after the first hang under the text.
+        // A quote stands at a bar, its mark folded away, and a list's lines hang under its text.
         var body = line
         if let q = quote.firstMatch(in: ns as String, range: line) {
             s.addAttribute(.foregroundColor, value: look.dim, range: q.range)
-            s.addAttribute(.foregroundColor, value: look.secondary, range: NSRange(location: NSMaxRange(q.range), length: NSMaxRange(line) - NSMaxRange(q.range)))
-            hang(q.range, ns, s, para, look)
+            s.addAttribute(.proseGround, value: ProseGround.quote(look.rule), range: line)
+            mark(q.range, s, active: active, look: look, size: look.body)
+            let style = para.mutableCopy() as! NSMutableParagraphStyle
+            style.firstLineHeadIndent = Space.l
+            style.headIndent = Space.l
+            s.addAttribute(.paragraphStyle, value: style, range: line)
             body = NSRange(location: NSMaxRange(q.range), length: NSMaxRange(line) - NSMaxRange(q.range))
         }
         if let l = list.firstMatch(in: ns as String, range: body) {
-            s.addAttribute(.foregroundColor, value: look.dim, range: l.range(at: 2))
+            s.addAttribute(.foregroundColor, value: look.secondary, range: l.range(at: 2))
+            let bullet = !ns.substring(with: l.range(at: 2)).first!.isNumber
+            func width(_ r: NSRange) -> CGFloat { (ns.substring(with: r) as NSString).size(withAttributes: [.font: look.font]).width }
+            var lead = width(NSRange(location: l.range(at: 2).location, length: NSMaxRange(l.range) - l.range(at: 2).location))
+            var tab = (look.body * 1.4).rounded()
             if l.range(at: 3).location != NSNotFound {
-                let box = l.range(at: 3)
-                s.addAttribute(.font, value: look.mono, range: box)
-                s.addAttribute(.foregroundColor, value: look.dim, range: box)
-                if ns.substring(with: box).lowercased().contains("x") {
-                    let rest = NSRange(location: NSMaxRange(l.range), length: NSMaxRange(line) - NSMaxRange(l.range))
-                    s.addAttributes([.foregroundColor: look.secondary, .strikethroughStyle: NSUnderlineStyle.single.rawValue], range: rest)
+                // The box is drawn, and the bullet before it folds away.
+                let box = NSRange(location: l.range(at: 3).location, length: 3)
+                let done = ns.substring(with: box).lowercased().contains("x")
+                s.addAttribute(.proseShown, value: done ? ProseShown.checked : .unchecked, range: box)
+                s.addAttribute(.foregroundColor, value: done ? look.accent : look.dim, range: box)
+                if bullet {
+                    mark(NSRange(location: l.range(at: 2).location, length: box.location - l.range(at: 2).location), s,
+                         active: false, look: look, size: look.body)
+                    lead = ProseShown.boxSize(look.font) + width(NSRange(location: NSMaxRange(box), length: NSMaxRange(l.range) - NSMaxRange(box)))
+                    tab = (look.body * 1.7).rounded()
                 }
             }
-            // Set like the preview's list: the mark a little in, the text at a tab past it.
-            let lead = NSRange(location: line.location, length: NSMaxRange(l.range) - line.location)
-            let width = (ns.substring(with: lead) as NSString).size(withAttributes: [.font: look.font]).width
-            let indent = (look.body * 0.35).rounded()
-            let extra = max(0, (look.body * 1.4).rounded() - width)
-            if extra > 0 { s.addAttribute(.kern, value: extra, range: NSRange(location: NSMaxRange(lead) - 1, length: 1)) }
+            else if bullet {
+                s.addAttribute(.proseShown, value: ProseShown.bullet, range: l.range(at: 2))
+            }
+            // Set like the preview's list: the mark a little in, the text at a tab past it, and each
+            // space of a nested item's indent wide enough that two of them are a level.
+            let nested = l.range(at: 1)
+            let step = (look.body * 0.8).rounded()
+            if nested.length > 0 {
+                s.addAttribute(.kern, value: step - width(NSRange(location: nested.location, length: 1)), range: nested)
+            }
+            let extra = max(0, tab - lead)
+            if extra > 0 { s.addAttribute(.kern, value: extra, range: NSRange(location: NSMaxRange(l.range) - 1, length: 1)) }
             let style = para.mutableCopy() as! NSMutableParagraphStyle
-            style.firstLineHeadIndent = indent
-            style.headIndent = indent + (width + extra).rounded()
+            let quoted = body.location > line.location ? Space.l : 0
+            style.firstLineHeadIndent = quoted + (look.body * 0.35).rounded()
+            style.headIndent = style.firstLineHeadIndent + CGFloat(nested.length) * step + (lead + extra).rounded()
             s.addAttribute(.paragraphStyle, value: style, range: line)
         }
         inline(line, ns, s, active: active, look: look, size: look.body)
-    }
-
-    /// Indents the lines after a paragraph's first to where its text starts, past a list's or quote's mark.
-    private static func hang(_ lead: NSRange, _ ns: NSString, _ s: NSTextStorage, _ para: NSMutableParagraphStyle, _ look: ProseLook) {
-        let width = (ns.substring(with: lead) as NSString).size(withAttributes: [.font: look.font]).width
-        let style = para.mutableCopy() as! NSMutableParagraphStyle
-        style.headIndent = width.rounded()
-        s.addAttribute(.paragraphStyle, value: style, range: ns.paragraphRange(for: lead))
     }
 
     // MARK: Inline
@@ -217,10 +374,15 @@ enum ProseStyler {
         for m in bare.matches(in: str, range: line) where free(m.range) {
             s.addAttribute(.foregroundColor, value: look.link, range: m.range)
         }
-        for (regex, trait) in [(strong, Trait.bold), (emphasis, .italic), (strike, .strike)] {
-            for m in regex.matches(in: str, range: line) where free(m.range) {
+        var triple: [NSRange] = []
+        for (regex, trait) in [(strongEmphasis, Trait.both), (strong, .bold), (emphasis, .italic), (strike, .strike)] {
+            for m in regex.matches(in: str, range: line) where free(m.range) && !triple.contains(m.range) {
                 let inner = m.range(at: 2)
                 switch trait {
+                case .both:
+                    triple.append(m.range)
+                    s.enumerateAttribute(.font, in: inner) { f, r, _ in
+                        if let f = f as? PlatformFont { s.addAttribute(.font, value: traits(f, bold: true, italic: true), range: r) } }
                 case .bold: s.enumerateAttribute(.font, in: inner) { f, r, _ in
                     if let f = f as? PlatformFont { s.addAttribute(.font, value: traits(f, bold: true), range: r) } }
                 case .italic: s.enumerateAttribute(.font, in: inner) { f, r, _ in
@@ -233,7 +395,7 @@ enum ProseStyler {
         }
     }
 
-    private enum Trait { case bold, italic, strike }
+    private enum Trait { case both, bold, italic, strike }
 
     /// A Markdown mark: faint on the paragraph you're in, folded to nothing elsewhere.
     private static func mark(_ r: NSRange, _ s: NSTextStorage, active: Bool, look: ProseLook, size: CGFloat) {
@@ -265,18 +427,19 @@ enum ProseStyler {
 
     private static func re(_ p: String) -> NSRegularExpression { try! NSRegularExpression(pattern: p, options: [.anchorsMatchLines]) }
     private static let heading = re(#"^[ \t]{0,3}(#{1,6})([ \t]+|$)"#)
-    private static let rule = re(#"^[ \t]{0,3}([-*_])([ \t]*\1){2,}[ \t]*$"#)
+    static let rule = re(#"^[ \t]{0,3}([-*_])([ \t]*\1){2,}[ \t]*$"#)
     private static let table = re(#"^[ \t]*\|.*\|[ \t]*$"#)
     private static let pipe = re(#"\||(?<=\|)[ \t]*:?-{3,}:?[ \t]*(?=\|)"#)
-    private static let quote = re(#"^[ \t]{0,3}(>[ \t]?)+"#)
+    static let quote = re(#"^[ \t]{0,3}(>[ \t]?)+"#)
     private static let list = re(#"^([ \t]*)([-*+]|\d{1,9}[.)])[ \t]+(\[[ xX]\][ \t]+)?"#)
-    private static let codeSpan = re(#"(`+)(?!`)(.+?)(?<!`)(\1)(?!`)"#)
+    static let codeSpan = re(#"(`+)(?!`)(.+?)(?<!`)(\1)(?!`)"#)
     private static let comment = re(#"<!--.*?-->"#)
     private static let image = re(#"!\[[^\]\n]*\]\([^)\n]*\)"#)
-    private static let link = re(#"(?<!!)(\[)([^\]\n]+)(\]\([^)\n]*\))"#)
+    static let link = re(#"(?<!!)(\[)([^\]\n]+)(\]\([^)\n]*\))"#)
     private static let wiki = re(#"(\[\[)([^\]\n]+)(\]\])"#)
     private static let bare = re(#"(?<![(<\w])https?://[^\s)>\]]+"#)
-    private static let strong = re(#"(\*\*|__)(?=\S)(.+?)(?<=\S)(\1)"#)
-    private static let emphasis = re(#"(?<![*_\w])([*_])(?=[^\s*_])(.+?)(?<=[^\s*_])(\1)(?![*_\w])"#)
-    private static let strike = re(#"(~~)(?=\S)(.+?)(?<=\S)(~~)"#)
+    static let strongEmphasis = re(#"(?<![*_])(\*\*\*|___)(?=\S)(.+?)(?<=\S)(\1)(?![*_])"#)
+    static let strong = re(#"(\*\*|__)(?=\S)(.+?)(?<=\S)(\1)"#)
+    static let emphasis = re(#"(?<![*_\w])([*_])(?=[^\s*_])(.+?)(?<=[^\s*_])(\1)(?![*_\w])"#)
+    static let strike = re(#"(~~)(?=\S)(.+?)(?<=\S)(~~)"#)
 }

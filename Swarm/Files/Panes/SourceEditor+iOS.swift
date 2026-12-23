@@ -13,6 +13,12 @@ struct SourceEditor: UIViewRepresentable {
     var focusLine: Int? = nil
     /// Raised to show the find bar: each new value opens it once.
     var findRequest = 0
+    /// Prose's commands and marks, kept by the pane so its bar and menus reach the text.
+    var editor: EditorController? = nil
+    /// Room at the top for what the pane lays over it, which the text scrolls under.
+    var topInset: CGFloat = 0
+    /// Commands for the selected lines in the text's menu, such as Lock.
+    var menuItems: (ClosedRange<Int>) -> [TextMenuItem] = { _ in [] }
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -25,8 +31,21 @@ struct SourceEditor: UIViewRepresentable {
         if let look = context.coordinator.look {
             view.font = look.font
             view.column = Space.readable
-            view.textContainerInset = UIEdgeInsets(top: Space.l, left: Space.gutter, bottom: Space.xxl * 2, right: Space.gutter)
+            view.textContainerInset = UIEdgeInsets(top: Space.l, left: Space.gutter, bottom: Space.xxl, right: Space.gutter)
             view.textContainer.lineFragmentPadding = 0
+            view.editor = editor
+            editor?.view = view
+            (view.textLayoutManager?.textContentManager as? NSTextContentStorage)?.delegate = context.coordinator.display
+            view.textLayoutManager?.delegate = context.coordinator.display
+            view.addBoxTap()
+            if FormatBar.isUsed {
+                view.contentInset.bottom = FormatBar.room
+                // The bar has Undo, so the keyboard's own row of buttons doesn't stack under it.
+                view.inputAssistantItem.leadingBarButtonGroups = []
+                view.inputAssistantItem.trailingBarButtonGroups = []
+            } else if let editor {
+                context.coordinator.formats = EditorKeyboardBar(editor: editor, on: view)
+            }
         } else {
             view.font = Theme.gridFont(Theme.monoUI(CodeView.fontSize))
             view.autocorrectionType = .no
@@ -54,17 +73,26 @@ struct SourceEditor: UIViewRepresentable {
 
     func updateUIView(_ view: UITextView, context: Context) {
         context.coordinator.parent = self
+        if view.contentInset.top != topInset {
+            let atTop = view.contentOffset.y <= -view.adjustedContentInset.top + 1
+            view.contentInset.top = topInset
+            if atTop { view.contentOffset.y = -view.adjustedContentInset.top }
+        }
         if view.text != text {
             view.textStorage.replaceChanged(with: text)
+            // Undo keeps positions in the old text, which would put words in the wrong place.
+            view.undoManager?.removeAllActions()
             context.coordinator.highlight(view)
         }
         if findRequest != context.coordinator.findShown {
             context.coordinator.findShown = findRequest
             if findRequest > 0 { DispatchQueue.main.async { EditorFind.show(in: view) } }
         }
+        let look = context.coordinator.look
         if let focusLine, focusLine != context.coordinator.focusedLine {
             context.coordinator.focusedLine = focusLine
             DispatchQueue.main.async {
+                if let editor, look != nil { return editor.show(line: focusLine, focus: true) }
                 let range = MarkdownBlocks.range(ofLine: focusLine, in: view.text as NSString)
                 view.becomeFirstResponder()
                 view.selectedRange = NSRange(location: range.location, length: 0)
@@ -76,11 +104,15 @@ struct SourceEditor: UIViewRepresentable {
     final class Coordinator: NSObject, UITextViewDelegate {
         var parent: SourceEditor
         let bar = CodeKeysBar()
+        /// Prose's formats on an iPhone's keyboard, in place of code's keys.
+        var formats: EditorKeyboardBar?
         var focusedLine: Int?
         var findShown = 0
         private var completions = Completions()
         private var pending: Task<Void, Never>?
 
+        /// Draws bullets and boxes for a list's marks.
+        let display = ProseDisplay()
         /// Markdown's look, or nil for code.
         let look: ProseLook?
         /// The text as last styled, so a keystroke restyles only its paragraph.
@@ -92,7 +124,7 @@ struct SourceEditor: UIViewRepresentable {
             self.parent = parent
             look = parent.proseSize.map {
                 ProseLook(body: $0, text: .label, dim: .tertiaryLabel, secondary: .secondaryLabel,
-                          link: Theme.platformColor(Theme.palette.link), codeGround: Theme.platformColor(Theme.palette.surface))
+                          link: Theme.platformColor(Theme.palette.link), codeGround: Theme.platformColor(Theme.palette.surface), rule: .separator, accent: Theme.platformColor(Theme.palette.accent))
             }
         }
 
@@ -102,9 +134,32 @@ struct SourceEditor: UIViewRepresentable {
             return style
         }()
 
+        /// Return, Delete, Tab and typing over words do more in Markdown.
+        func textView(_ view: UITextView, shouldChangeTextIn range: NSRange, replacementText typed: String) -> Bool {
+            guard look != nil, let view = view as? ColumnTextView, !view.applying, view.markedTextRange == nil,
+                  view.undoManager?.isUndoing != true, view.undoManager?.isRedoing != true,
+                  let edit = MarkdownEdits.instead(of: typed, in: range, view.text as NSString, selection: view.selectedRange) else { return true }
+            view.apply(edit)
+            return false
+        }
+
+        func textView(_ view: UITextView, editMenuForTextIn range: NSRange, suggestedActions: [UIMenuElement]) -> UIMenu? {
+            let items = parent.menuItems(EditorController.lines(of: range, in: view.text as NSString))
+            guard !items.isEmpty else { return nil }
+            let own = items.map { item in
+                UIAction(title: item.title, image: UIImage(systemName: item.symbol)) { _ in item.action() }
+            }
+            return UIMenu(children: [UIMenu(options: .displayInline, children: own)] + suggestedActions)
+        }
+
+        func textViewDidBeginEditing(_ view: UITextView) { parent.editor?.changed() }
+        func textViewDidEndEditing(_ view: UITextView) { parent.editor?.changed() }
+        func scrollViewDidScroll(_ view: UIScrollView) { parent.editor?.place() }
+
         func textViewDidChange(_ view: UITextView) {
             parent.text = view.text
             if let look {
+                defer { parent.editor?.changed() }
                 // Styled at once, so a heading or a bold word takes its look as the mark is typed.
                 guard view.markedTextRange == nil else { return }
                 let text = view.text ?? ""
@@ -127,18 +182,13 @@ struct SourceEditor: UIViewRepresentable {
         func textViewDidChangeSelection(_ view: UITextView) {
             guard let look else { return suggest(view) }
             showMarks(view, look)
+            parent.editor?.changed()
         }
 
         /// Shows the marks of the paragraph the cursor moved to and folds the last one's away.
         private func showMarks(_ view: UITextView, _ look: ProseLook) {
-            let ns = view.text as NSString
-            guard view.markedTextRange == nil, (view.text ?? "") == styled, view.selectedRange.location <= ns.length else { return }
-            let now = ns.paragraphRange(for: view.selectedRange)
-            guard now != shownParagraph else { return }
-            let before = shownParagraph.flatMap { NSMaxRange($0) <= ns.length ? $0 : nil }
-            shownParagraph = now
-            let range = before.map { NSUnionRange($0, now) } ?? now
-            ProseStyler.style(view.textStorage, range: range, active: view.selectedRange, look: look)
+            guard view.markedTextRange == nil, (view.text ?? "") == styled else { return }
+            shownParagraph = ProseStyler.moveMarks(view.textStorage, from: shownParagraph, to: view.selectedRange, look: look)
         }
 
         private func typing(_ view: UITextView, _ look: ProseLook) {
@@ -275,9 +325,13 @@ enum EditorFind {
 }
 
 /// A text view that keeps its lines to a reading column, centered when the view is wider.
-final class ColumnTextView: UITextView {
+final class ColumnTextView: UITextView, UIGestureRecognizerDelegate {
     /// The widest a line gets, or nil for the full width.
     var column: CGFloat?
+    /// Set for prose, whose keyboard shortcuts go to it.
+    weak var editor: EditorController?
+    /// While a command's change goes in, so it isn't taken for typing.
+    private(set) var applying = false
 
     override func layoutSubviews() {
         super.layoutSubviews()
@@ -287,5 +341,108 @@ final class ColumnTextView: UITextView {
             textContainerInset.left = side
             textContainerInset.right = side
         }
+        editor?.place()
+    }
+
+    // MARK: Boxes
+
+    /// A tap on a task's box ticks it, without bringing up the keyboard.
+    func addBoxTap() {
+        let tap = UITapGestureRecognizer(target: self, action: #selector(tapBox(_:)))
+        tap.delegate = self
+        tap.name = Self.boxTap
+        addGestureRecognizer(tap)
+    }
+
+    private static let boxTap = "swarm.box"
+
+    private func boxEdit(at point: CGPoint) -> TextEdit? {
+        guard let position = closestPosition(to: point) else { return nil }
+        // Near the line's text start only, so a tap past a short line's end doesn't count.
+        let caret = caretRect(for: position)
+        guard abs(caret.midX - point.x) < 24, abs(caret.midY - point.y) < 24 else { return nil }
+        return MarkdownEdits.toggleBox(at: offset(from: beginningOfDocument, to: position), in: text as NSString, selection: selectedRange)
+    }
+
+    @objc private func tapBox(_ tap: UITapGestureRecognizer) {
+        guard let edit = boxEdit(at: tap.location(in: self)) else { return }
+        Haptics.selection()
+        apply(edit)
+    }
+
+    override func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
+        guard gesture.name == Self.boxTap else {
+            // The text's own taps leave a box to the one above.
+            if gesture is UITapGestureRecognizer, editor != nil, boxEdit(at: gesture.location(in: self)) != nil { return false }
+            return super.gestureRecognizerShouldBegin(gesture)
+        }
+        return boxEdit(at: gesture.location(in: self)) != nil
+    }
+
+    // MARK: Shortcuts
+
+    /// Ahead of the app's own, such as ⌘K for another session, while the cursor is in the text.
+    override var keyCommands: [UIKeyCommand]? {
+        guard editor != nil else { return super.keyCommands }
+        var keys = EditorShortcut.all.enumerated().map { index, s in
+            var flags: UIKeyModifierFlags = .command
+            if s.shift { flags.insert(.shift) }
+            if s.option { flags.insert(.alternate) }
+            return key(s.key, flags, index)
+        }
+        keys.append(key("\t", .shift, -1))
+        keys.append(key(UIKeyCommand.inputUpArrow, [.command, .control], -2))
+        keys.append(key(UIKeyCommand.inputDownArrow, [.command, .control], -3))
+        return keys + (super.keyCommands ?? [])
+    }
+
+    private func key(_ input: String, _ flags: UIKeyModifierFlags, _ index: Int) -> UIKeyCommand {
+        let command = UIKeyCommand(title: "", action: #selector(format(_:)), input: input, modifierFlags: flags, propertyList: index)
+        command.wantsPriorityOverSystemBehavior = true
+        return command
+    }
+
+    @objc private func format(_ sender: UIKeyCommand) {
+        guard let index = sender.propertyList as? Int else { return }
+        switch index {
+        case -1: editor?.perform(.outdent)
+        case -2: editor?.perform(.moveUp)
+        case -3: editor?.perform(.moveDown)
+        default: editor?.perform(EditorShortcut.all[index].command)
+        }
+    }
+
+    /// Makes a command's change as one undo.
+    func apply(_ edit: TextEdit) {
+        guard let start = position(from: beginningOfDocument, offset: edit.range.location),
+              let end = position(from: start, offset: edit.range.length),
+              let range = textRange(from: start, to: end) else { return }
+        applying = true
+        replace(range, withText: edit.text)
+        applying = false
+        selectedRange = edit.selection
+        delegate?.textViewDidChange?(self)
+    }
+}
+
+extension ColumnTextView: EditingView {
+    var plain: String { text ?? "" }
+    var cursor: NSRange { selectedRange }
+    var isEditing: Bool { isFirstResponder }
+    var editorUndo: UndoManager? { undoManager }
+    var textLayout: NSTextLayoutManager? { textLayoutManager }
+    var textOrigin: CGPoint {
+        // From the safe area's corner, where the pane lays out what it draws beside the text.
+        CGPoint(x: textContainerInset.left - contentOffset.x, y: textContainerInset.top - contentOffset.y - safeAreaInsets.top)
+    }
+    func select(_ range: NSRange, focus: Bool) {
+        if focus, !isFirstResponder { becomeFirstResponder() }
+        selectedRange = range
+    }
+    func scroll(toTextY y: CGFloat) {
+        layoutIfNeeded()
+        let top = -adjustedContentInset.top
+        let end = max(top, contentSize.height + adjustedContentInset.bottom - bounds.height)
+        setContentOffset(CGPoint(x: contentOffset.x, y: min(max(y + textContainerInset.top, top), end)), animated: false)
     }
 }

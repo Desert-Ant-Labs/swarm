@@ -1,11 +1,5 @@
 import Foundation
 import Observation
-import SwiftUI
-
-extension EnvironmentValues {
-    /// The locks of the chat whose files a pane shows.
-    @Entry var lockBook: LockBook? = nil
-}
 
 /// Text in a file that a Desert Ant chat leaves alone: an edit that changes it asks first, even
 /// with auto-edit or a rule. A lock holds the text, not its line numbers: the chat may write
@@ -17,11 +11,11 @@ struct LineLock: Identifiable, Hashable, Codable, Sendable {
     /// Relative to the chat's working folder.
     let path: String
     /// From 1, inclusive.
-    let start: Int
-    let end: Int
+    var start: Int
+    var end: Int
     let label: String?
     /// The first line with words in it, to name the lock.
-    let anchor: String
+    var anchor: String
     /// Written into the file, so it's unlocked by taking the markers out rather than with `/unlock`.
     let inline: Bool
     /// The locked lines as the chat saved them, which place the lock as the file changes.
@@ -95,18 +89,62 @@ enum LineLocks {
     /// Where a lock's text is in `lines` now: the place nearest its saved lines where its text
     /// stands whole, as the chat finds it after an edit. The saved lines when its text isn't
     /// there, or when it saved none.
-    static func placed(_ lock: LineLock, in lines: [String]) -> LineLock {
-        guard let text = lock.text else { return lock }
+    static func placed(_ lock: LineLock, in lines: [String]) -> LineLock { found(lock, in: lines) ?? lock }
+
+    /// The same, or nil when the text isn't there.
+    private static func found(_ lock: LineLock, in lines: [String]) -> LineLock? {
+        guard let text = lock.text else { return nil }
         let want = text.components(separatedBy: "\n").map(trimmedCR)
-        guard !want.isEmpty, want.count <= lines.count else { return lock }
+        guard !want.isEmpty, want.count <= lines.count else { return nil }
         let have = lines.map(trimmedCR)
         var best: Int?
         for i in 0...(have.count - want.count) where have[i] == want[0] && Array(have[i..<(i + want.count)]) == want {
             if best.map({ abs(i + 1 - lock.start) < abs($0 + 1 - lock.start) }) ?? true { best = i }
         }
-        guard let best else { return lock }
-        return LineLock(id: lock.id, path: lock.path, start: best + 1, end: best + want.count, label: lock.label,
-                        anchor: lock.anchor, inline: lock.inline, text: lock.text)
+        guard let best else { return nil }
+        var at = lock
+        at.start = best + 1
+        at.end = best + want.count
+        return at
+    }
+
+    /// A lock after you edited the file from `old` to `new`: on its text where that still stands
+    /// whole, otherwise on what its lines became, with their new text. Nil once all of it is
+    /// deleted. Only the chat is held to a lock, so your edit inside one stays locked as you leave it.
+    static func carried(_ lock: LineLock, from old: [String], to new: [String]) -> LineLock? {
+        if let still = found(lock, in: new) { return still }
+        // Changed by something else before you edited: its lines may be others by now, so it's left as saved.
+        guard old != new, lock.text == nil || found(lock, in: old) != nil else { return lock }
+        let was = placed(lock, in: old)
+        guard was.start >= 1, was.end <= old.count else { return lock }
+        // Each old line that's still there, at its new place.
+        var kept: [Int: Int] = [:]
+        var removed = Set<Int>(), inserted = Set<Int>()
+        for change in new.difference(from: old) {
+            switch change {
+            case .remove(let i, _, _): removed.insert(i)
+            case .insert(let i, _, _): inserted.insert(i)
+            }
+        }
+        var j = 0
+        for i in old.indices where !removed.contains(i) {
+            while inserted.contains(j) { j += 1 }
+            kept[i] = j
+            j += 1
+        }
+        let above = (0..<(was.start - 1)).last { kept[$0] != nil }.map { kept[$0]! + 1 } ?? 0
+        let below = (was.end..<max(was.end, old.count)).first { kept[$0] != nil }.map { kept[$0]! } ?? new.count
+        var lo = above, hi = below
+        // Blank lines at the edges belong to the gap around the block.
+        while lo < hi, new[lo].allSatisfy(\.isWhitespace) { lo += 1 }
+        while hi > lo, new[hi - 1].allSatisfy(\.isWhitespace) { hi -= 1 }
+        guard lo < hi else { return nil }
+        var now = lock
+        now.start = lo + 1
+        now.end = hi
+        now.anchor = anchor(new, lo + 1, hi)
+        now.text = new[lo..<hi].map(trimmedCR).joined(separator: "\n")
+        return now
     }
 
     private static func trimmedCR(_ s: String) -> String { s.hasSuffix("\r") ? String(s.dropLast()) : s }
@@ -214,11 +252,14 @@ final class LockBook {
         self.root = root
     }
 
-    /// Every lock on a file: the chat's own and the ones written into its text.
-    func locks(for path: String, text: String) -> [LineLock] {
+    /// Every lock on a file: the chat's own and the ones written into its text. `saved` is the
+    /// file as last saved, which places a lock whose text you're changing.
+    func locks(for path: String, text: String, saved: String) -> [LineLock] {
         guard let rel = LineLocks.relative(path, in: root) else { return [] }
+        let mine = stored.filter { $0.path == rel }
         let lines = text.components(separatedBy: "\n")
-        let own = stored.filter { $0.path == rel }.map { LineLocks.placed($0, in: lines) }
+        let old = mine.isEmpty || text == saved ? lines : saved.components(separatedBy: "\n")
+        let own = mine.compactMap { LineLocks.carried($0, from: old, to: lines) }
         return (own + LineLocks.inline(in: text, path: rel)).sorted { $0.start < $1.start }
     }
 
@@ -264,7 +305,8 @@ final class LockBook {
         guard let rel = LineLocks.relative(path, in: root) else { return }
         #if DEBUG
         if DemoMode.isOn {
-            stored.append(LineLock(id: "lock_\(start)", path: rel, start: start, end: end, label: nil, anchor: "", inline: false))
+            let lines = text.components(separatedBy: "\n")[(start - 1)..<end].joined(separator: "\n")
+            stored.append(LineLock(id: "lock_\(start)", path: rel, start: start, end: end, label: nil, anchor: "", inline: false, text: lines))
             return
         }
         #endif
@@ -276,6 +318,25 @@ final class LockBook {
         } else {
             await send(LineLocks.lockCommand(path: rel, start: start, end: end))
         }
+    }
+
+    /// Keeps a file's locks on their text after you saved an edit: a lock you changed the text of
+    /// holds the new text. Needs a chat that takes direct writes.
+    func carry(_ path: String, from old: String, to new: String) async {
+        guard let rel = LineLocks.relative(path, in: root) else { return }
+        let before = old.components(separatedBy: "\n"), after = new.components(separatedBy: "\n")
+        var ops: [DesertAntFiles.Op] = []
+        for (i, lock) in stored.enumerated() where lock.path == rel {
+            guard let now = LineLocks.carried(lock, from: before, to: after), now != lock else { continue }
+            stored[i] = now
+            ops.append(.update("locks", ["id": lock.id], ["startLine": now.start, "endLine": now.end, "anchorText": now.anchor]
+                               .merging(now.text.map { ["lockedText": $0] } ?? [:]) { $1 }))
+        }
+        #if DEBUG
+        if DemoMode.isOn { return }
+        #endif
+        guard !ops.isEmpty, settings.can(all: DesertAntFiles.locksWrite), let file = await file() else { return }
+        await conversation.writeDesertAntFile(file, listKey: "locks", ops: ops)
     }
 
     func unlock(_ lock: LineLock) async {

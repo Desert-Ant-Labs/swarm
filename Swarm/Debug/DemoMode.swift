@@ -396,6 +396,9 @@ enum DemoMode {
 #if DEBUG
 /// The demo's files: the web-app and launch-post folders, read by the file browser and panes in demo mode.
 enum DemoFiles {
+    /// When every demo file was last changed, the same each time it's asked so none looks changed.
+    static let modified = Date.now.addingTimeInterval(-3600)
+
     static let root = "/Users/you/Developer/web-app"
     static let launchPost = "/Users/you/Developer/launch-post"
 
@@ -406,7 +409,7 @@ enum DemoFiles {
         root + "/src/settings": ["SettingsPage.tsx", "ThemePicker.tsx"],
         root + "/src/theme": ["tokens.css"],
         root + "/tests": ["ThemePicker.test.tsx"],
-        launchPost: ["post.md", "bench.md"],
+        launchPost: ["post.md", "bench.md", "checklist.md"],
     ]
 
     static func list(_ path: String) -> [RemoteEntry] {
@@ -438,6 +441,7 @@ enum DemoFiles {
         case "package.json": #"{ "name": "web-app", "version": "2.4.0", "scripts": { "dev": "vite", "test": "vitest" } }"#
         case "ThemePicker.tsx": themePicker
         case "post.md": post
+        case "checklist.md": checklist
         case "bench.md": bench
         default: "// \((path as NSString).lastPathComponent)\n"
         }
@@ -489,6 +493,33 @@ enum DemoFiles {
     - **Redact** replaces names, emails, and numbers with placeholders.
 
     Every model runs offline, with no API key and no cost per token.
+    """
+
+    private static let checklist = """
+    # Launch checklist
+
+    Everything the post needs before it goes out, in *one* place. Run `swift test` first.
+
+    ## Before launch
+
+    - [x] Tighten the intro
+    - [x] Put in the benchmark numbers
+    - [ ] Check the **model pages** link back to the [post](https://desertant.com)
+      - [ ] Voz
+      - [ ] Redact
+    - [ ] Read it out loud
+
+    ## On the day
+
+    1. Publish the post
+    2. Update the model cards
+    3. Send the release notes
+
+    > Plain words. Numbers, ***not*** adjectives.
+
+    ```sh
+    swift test && scripts/publish.sh
+    ```
     """
 
     private static let bench = """
