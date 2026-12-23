@@ -27,7 +27,7 @@ import Foundation
             let showsAtOnce = target == shown || change.isRule
             var fellBack = false
             var traced = 0
-            while conversation.hasPendingSettings, Date.now.timeIntervalSince(began) < 20 {
+            while conversation.hasPendingSettings, Date.now.timeIntervalSince(began) < 45 {
                 try? await Task.sleep(for: .milliseconds(50))
                 let waited = Int(Date.now.timeIntervalSince(began))
                 if trace, waited >= 2, waited > traced {
