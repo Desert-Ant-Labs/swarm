@@ -519,6 +519,10 @@ final class Conversation: ScreenShowing {
         for command in commands { try? await send(command) }
     }
 
+    #if DEBUG
+    var hasPendingSettings: Bool { !pendingSettings.isEmpty }
+    #endif
+
     /// Takes the chat's report of its settings, and lets go of the changes it shows made.
     private func report(_ settings: ChatSettings, working: Bool? = nil) {
         set(\.reportedSettings, reportedSettings.updated(with: settings))

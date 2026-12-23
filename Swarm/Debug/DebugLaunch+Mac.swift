@@ -7,6 +7,21 @@ import AppKit
 enum DebugLaunch {
     /// Keeps re-selecting the opened session, since attention can move the selection.
     @MainActor static var keepSelected = true
+    /// Draws each window, sheets included, to `<name>-<n>.png` (or `window-<n>.png`) in a folder of
+    /// the sandbox's tmp, for a check where screencapture lacks Screen Recording.
+    @MainActor static func snapshot(to folder: String, name: String = "window") {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(folder)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        for (n, window) in NSApp.windows.enumerated() where window.isVisible && window.frame.width > 300 {
+            // The frame view draws the title bar and toolbar too.
+            guard let view = window.contentView?.superview ?? window.contentView,
+                  let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { continue }
+            view.cacheDisplay(in: view.bounds, to: rep)
+            let url = dir.appendingPathComponent("\(name)-\(n).png")
+            try? rep.representation(using: .png, properties: [:])?.write(to: url)
+        }
+    }
+
     @MainActor static func apply(to model: AppModel) {
         if DebugFlag.printScan.isSet {
             print(HostScan.command(host: "", sockets: [], log: .from(nil)).shellLine)
@@ -29,16 +44,7 @@ enum DebugLaunch {
         if let folder = DebugFlag.snapshot.value {
             Task { @MainActor in
                 try? await Task.sleep(for: .seconds(12))
-                let dir = FileManager.default.temporaryDirectory.appendingPathComponent(folder)
-                try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-                for (n, window) in NSApp.windows.enumerated() where window.isVisible && window.frame.width > 300 {
-                    // The frame view draws the title bar and toolbar too.
-                    guard let view = window.contentView?.superview ?? window.contentView,
-                          let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { continue }
-                    view.cacheDisplay(in: view.bounds, to: rep)
-                    let url = dir.appendingPathComponent("window-\(n).png")
-                    try? rep.representation(using: .png, properties: [:])?.write(to: url)
-                }
+                snapshot(to: folder)
             }
         }
         if DebugFlag.activate.isSet {
@@ -61,11 +67,29 @@ enum DebugLaunch {
             }
         }
         guard let id = DebugFlag.open.value else { return }
+        if model.session(id: id) == nil {
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(20))
+                if model.session(id: id) == nil { NSLog("SWARMDEBUG sessions %@", model.visibleSessions.map(\.id).joined(separator: " ")) }
+            }
+        }
         Task { @MainActor in
             for _ in 0..<160 where model.session(id: id) == nil {
                 try? await Task.sleep(for: .milliseconds(250))
             }
             model.selectedID = id
+            if DebugFlag.chatRoundTrip.isSet || DebugFlag.answer.isSet, let s = model.session(id: id) {
+                Task { @MainActor in
+                    var conversation: Conversation?
+                    for _ in 0..<120 where conversation == nil {
+                        try? await Task.sleep(for: .milliseconds(250))
+                        conversation = model.existingConversation(for: s)
+                    }
+                    guard let conversation else { NSLog("SWARMDEBUG no conversation for %@", id); return }
+                    if let folder = DebugFlag.chatRoundTrip.value { await ChatSettingsRoundTrip.run(conversation, folder: folder) }
+                    if let answer = DebugFlag.answer.value { await ChatSettingsRoundTrip.answer(conversation, with: answer) }
+                }
+            }
             Task { @MainActor in
                 for _ in 0..<60 where keepSelected { if model.selectedID != id { model.selectedID = id }; try? await Task.sleep(for: .seconds(2)) }
             }

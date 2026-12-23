@@ -59,6 +59,15 @@ enum DebugFlag: String, CaseIterable {
     /// this name in the sandbox's tmp (`~/Library/Containers/<bundle id>/Data/tmp/<name>`), for a
     /// check where screencapture lacks Screen Recording, such as from a launchd job.
     case snapshot = "SWARM_SNAPSHOT"
+    /// "light" or "dark": shows the app that way without changing the Appearance setting.
+    case appearance = "SWARM_APPEARANCE"
+    /// Mac, a live chat: makes each Chat Settings change in the open session in turn, and writes
+    /// whether the chat reported it made to `roundtrip.txt`, in a folder of this name in the
+    /// sandbox's tmp.
+    case chatRoundTrip = "SWARM_CHAT_ROUNDTRIP"
+    /// "key[,delay]": Mac, a live chat: once the open session asks for approval, draws the
+    /// window to the round trip's folder (or `answer`), then answers with that key as the card does.
+    case answer = "SWARM_ANSWER"
     /// Demo mode: the Desert Ant chat asks to edit a file, with the choices v1.2 offers, or
     /// with "lock" only yes and no, as for a locked line.
     case demoApproval = "SWARM_DEMO_APPROVAL"

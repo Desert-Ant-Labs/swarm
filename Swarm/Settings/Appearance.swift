@@ -35,10 +35,17 @@ extension View {
 struct AppearanceRoot: ViewModifier {
     @AppStorage(Appearance.key) private var appearance: Appearance = .system
 
+    private var shown: Appearance {
+        #if DEBUG
+        if let forced = DebugFlag.appearance.value.flatMap(Appearance.init(rawValue:)) { return forced }
+        #endif
+        return appearance
+    }
+
     func body(content: Content) -> some View {
         content
-            .preferredColorScheme(appearance.colorScheme)
-            .onChange(of: appearance, initial: true) { _, new in Platform.setAppearance(new.colorScheme) }
+            .preferredColorScheme(shown.colorScheme)
+            .onChange(of: shown, initial: true) { _, new in Platform.setAppearance(new.colorScheme) }
     }
 }
 
