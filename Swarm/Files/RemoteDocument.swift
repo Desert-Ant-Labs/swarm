@@ -267,6 +267,14 @@ final class RemoteDocument: Identifiable {
 
     func keepHostChange() { hostChange = nil }
 
+    /// Puts another text in place of the file's, and saves it.
+    func replace(with new: String) async {
+        hostChange = nil
+        text = new
+        version += 1
+        await save()
+    }
+
     #if DEBUG
     /// The demo's chat editing the open file.
     func demoHostChange(_ edit: (String) -> String) {

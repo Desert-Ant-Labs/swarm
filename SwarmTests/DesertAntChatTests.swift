@@ -60,6 +60,19 @@ struct DesertAntChatTests {
         #expect(events.last == .event("Interrupted", id: "r4"))
     }
 
+    /// Some models write a tool's name as their reply before they call it.
+    @Test func aToolsNameBeforeItsCallIsNotAReply() {
+        let name = #"{"type":"assistant","id":"r1","itemId":"i1","text":"web_search"}"#
+        let call = #"{"type":"tool_call","id":"r2","callId":"c1","tool":"web_search","arguments":{"query":"small models"}}"#
+        let fetch = #"{"type":"tool_call","id":"r3","callId":"c2","tool":"web_fetch","arguments":{"url":"https://www.example.com/a"}}"#
+        let end = #"{"type":"turn_end","id":"r4","stopReason":"stop"}"#
+        let events = transcriptEvents([name, call, fetch, end], parser: DesertAntTranscriptParser())
+        #expect(toolCalls(in: events).map(\.call.summary) == ["Search the web for small models", "Fetch example.com/a"])
+        #expect(!events.contains(.assistant("web_search", id: "i1")))
+        // With no call after it, it was the reply.
+        #expect(transcriptEvents([name, end], parser: DesertAntTranscriptParser()).contains(.assistant("web_search", id: "i1")))
+    }
+
     /// Thinking and a reply as they're written: each piece grows the item, and the whole text
     /// at the end settles it, under the same id.
     @Test func thinkingAndRepliesGrowAsTheyreWritten() {
@@ -101,7 +114,7 @@ struct DesertAntChatTests {
         #expect(redact.detail == #"{"text":"Call Ann"}"#)
         let web = DesertAntTranscriptParser.call(["tool": "web_fetch", "callId": "w", "arguments": ["url": "https://desertant.com"]])
         #expect(web.category == .web)
-        #expect(web.summary == "Fetch https://desertant.com")
+        #expect(web.summary == "Fetch desertant.com")
     }
 
     @Test func usageIsTheContextAfterTheLastTurn() {

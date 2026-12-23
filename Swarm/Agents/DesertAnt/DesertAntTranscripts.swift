@@ -134,6 +134,20 @@ struct DesertAntTranscripts: TranscriptSource {
         return "The reply reached its token limit"
     }
 
+    /// The files a message named with `@`, as the chat attached them: "Attached notes.md, lines
+    /// 1–14". Cut short means the model didn't get all of it.
+    static func attached(_ mentions: [[String: Any]]) -> String? {
+        let files = mentions.compactMap { m -> String? in
+            guard let path = m["path"] as? String else { return nil }
+            var words = (path as NSString).lastPathComponent
+            if m["heading"] is String, let range = m["lineRange"] as? String {
+                words += ", lines " + range.replacing("L", with: "").replacing("-", with: "–")
+            }
+            return words + (m["truncated"] as? Bool == true ? ", cut short" : "")
+        }
+        return files.isEmpty ? nil : "Attached " + files.joined(separator: " · ")
+    }
+
     static func compactionTitle(_ d: [String: Any]) -> String {
         let manual = d["reason"] as? String == "manual"
         guard let before = (d["tokensBefore"] as? NSNumber)?.intValue, let after = (d["tokensAfter"] as? NSNumber)?.intValue else {
@@ -213,6 +227,14 @@ final class DesertAntTranscriptParser: TranscriptParser {
     private var held: [(call: ToolCall, id: String)] = []
     /// The text so far of each thought or reply still being written, by item.
     private var streaming: [String: String] = [:]
+    /// A reply that is only a tool's name, which some models write before each call. The call
+    /// that follows says it, so it's shown only if the turn ends without one.
+    private var toolName: (text: String, id: String)?
+
+    private func assistant(_ text: String, id: String, into c: TranscriptBuilder) {
+        toolName = text.wholeMatch(of: /(?:workspace|web|desertant)_[a-z_]*/) == nil ? nil : (text, id)
+        if toolName == nil { c.assistant(text, id: id) }
+    }
 
     func ingest(_ line: Data, into c: TranscriptBuilder) {
         guard let d = try? JSONSerialization.jsonObject(with: line) as? [String: Any],
@@ -240,20 +262,24 @@ final class DesertAntTranscriptParser: TranscriptParser {
             }
             let t = text()
             if !t.isEmpty { c.user(t, images: [], id: id) }
+            if let attached = DesertAntTranscripts.attached(d["mentions"] as? [[String: Any]] ?? []) {
+                c.event(attached, id: id + "-files")
+            }
         case "thinking_delta", "assistant_delta":
             guard let item = d["itemId"] as? String else { return }
             let so = streaming[item, default: ""] + (d["text"] as? String ?? "")
             streaming[item] = so
             let t = so.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !t.isEmpty else { return }
-            if type == "thinking_delta" { c.thinking(t, id: item) } else { c.assistant(t, id: item) }
+            if type == "thinking_delta" { c.thinking(t, id: item) } else { assistant(t, id: item, into: c) }
         case "thinking", "assistant":
             let item = d["itemId"] as? String ?? id
             streaming[item] = nil
             let t = text()
             guard !t.isEmpty else { return }
-            if type == "thinking" { c.thinking(t, id: item) } else { c.assistant(t, id: item) }
+            if type == "thinking" { c.thinking(t, id: item) } else { assistant(t, id: item, into: c) }
         case "tool_call":
+            toolName = nil
             let call = Self.call(d)
             if call.category == .edit {
                 held.append((call, id))
@@ -273,6 +299,8 @@ final class DesertAntTranscriptParser: TranscriptParser {
             for h in held { c.tool(h.call, id: h.id) }
             held.removeAll()
             streaming.removeAll()
+            if let toolName { c.assistant(toolName.text, id: toolName.id) }
+            toolName = nil
             switch d["stopReason"] as? String {
             case "stopped": c.event("Interrupted", id: id)
             case "error": c.event(text("error").isEmpty ? "Error" : "Error: \(text("error"))", id: id)
@@ -405,7 +433,10 @@ final class DesertAntTranscriptParser: TranscriptParser {
             return ToolCall(id: id, name: name, category: .edit, summary: "\(verb) \(file)", detail: path ?? "",
                             edits: [.init(old: "", new: cut(string("content")))])
         case "web_fetch":
-            return ToolCall(id: id, name: name, category: .web, summary: "Fetch \(string("url"))", detail: string("url"))
+            let page = string("url").replacing(/^https?:\/\/(?:www\.)?/, with: "")
+            return ToolCall(id: id, name: name, category: .web, summary: "Fetch \(page)", detail: string("url"))
+        case "web_search":
+            return ToolCall(id: id, name: name, category: .web, summary: "Search the web for \(string("query"))", detail: string("query"))
         default:
             // A specialist, such as `desertant_redact`, by its model's name.
             let model = name.hasPrefix("desertant_") ? String(name.dropFirst("desertant_".count)).capitalized : name

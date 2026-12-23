@@ -15,9 +15,11 @@ final class ComposerModel {
     var sendError: String?
     /// Bumped when a send is held back for what the check found.
     private(set) var nudge = 0
-    /// The slash commands that match what's typed, found once per change of the draft or the
-    /// commands: the body read them five times a keystroke.
-    private(set) var commands = SlashCommandPicker()
+    /// The slash commands or files that match what's typed, found once per change of the draft or
+    /// the commands: the body read them five times a keystroke.
+    private(set) var suggestions = SuggestionPicker()
+    @ObservationIgnored private let mentionFiles = MentionFiles()
+    @ObservationIgnored private var finding: Task<Void, Never>?
     /// The last suggestion, until you type, send or the agent starts.
     private var heldSuggestion: String?
     /// Set once the saved draft is read back, so the empty field before that doesn't erase it.
@@ -52,7 +54,7 @@ final class ComposerModel {
 
     func draftChanged() {
         if !draft.isEmpty { heldSuggestion = nil }
-        matchCommands()
+        findSuggestions()
     }
 
     func suggestionChanged() {
@@ -106,21 +108,31 @@ final class ComposerModel {
         if let toggled = personalData.toggle(draft) { draft = toggled }
     }
 
-    // MARK: - Slash commands
+    // MARK: - Suggestions
 
-    func matchCommands() {
-        commands.update(SlashCommand.matches(draft, in: conversation.slashCommands))
+    /// The slash commands for a draft that starts with one, or the files for one that ends in an
+    /// `@`, in a chat that works in a folder. The files are listed on the host the first time.
+    func findSuggestions() {
+        finding?.cancel()
+        guard let query = FileMention.query(in: draft), let folder = conversation.workingFolder,
+              conversation.chatSettings.hasFolder != false else {
+            return suggestions.update(SlashCommand.matches(draft, in: conversation.slashCommands).map(ComposerSuggestion.init))
+        }
+        finding = Task {
+            let found = await mentionFiles.suggestions(for: query, in: folder, on: conversation.host)
+            if !Task.isCancelled { suggestions.update(found) }
+        }
     }
 
-    func complete(_ command: SlashCommand) {
-        draft = "/\(command.name) "
+    func complete(_ suggestion: ComposerSuggestion) {
+        draft = suggestion.draft
         focused = true
     }
 
     /// The draft is one of the agent's commands, so Return sends it.
     var returnSends: Bool { ComposerDraft.returnSends(draft, commands: conversation.slashCommands.map(\.name)) }
 
-    /// The arrow keys move through the commands, wrapping at the ends. Return sends a command
+    /// The arrow keys move through the suggestions, wrapping at the ends. Return sends a command
     /// typed in full, or completes the highlighted one for the next Return to send.
     func commandKey(_ key: ComposerListKey, send: () -> Void) -> Bool {
         if key == .nextMode {
@@ -134,11 +146,11 @@ final class ComposerModel {
             if canSend { send() }
             return true
         }
-        guard !commands.matches.isEmpty else { return false }
+        guard !suggestions.matches.isEmpty else { return false }
         if key == .pick {
-            if let command = commands.highlighted { complete(command) }
+            if let suggestion = suggestions.highlighted { complete(suggestion) }
         } else {
-            commands.move(key)
+            suggestions.move(key)
         }
         return true
     }

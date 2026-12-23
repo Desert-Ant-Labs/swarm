@@ -8,6 +8,7 @@ import SwiftUI
 struct ChatSettingsSheet: View {
     let conversation: Conversation
     @Environment(\.dismiss) private var dismiss
+    @Environment(AppModel.self) private var model
     @State private var choosingModel = false
     @State private var changingFolder = false
     /// Auto-edit's scope waiting for the go ahead, turned on from Off.
@@ -32,6 +33,13 @@ struct ChatSettingsSheet: View {
                 if let paths = settings.protectedPaths, folder != nil {
                     ProtectedSection(conversation: conversation, paths: paths, writing: settings.isWriting)
                         .id("protect")
+                }
+                if folder != nil {
+                    SkillsSection(conversation: conversation) { path in
+                        dismiss()
+                        model.files.open(file: path, for: conversation.session.id, host: conversation.host)
+                    }
+                    .id("skills")
                 }
                 contextSection.id("context")
                 if hasAdvanced {

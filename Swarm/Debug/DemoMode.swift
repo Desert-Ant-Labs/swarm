@@ -495,6 +495,14 @@ enum DemoFiles {
     Every model runs offline, with no API key and no cost per token.
     """
 
+    static let versions = [
+        FileVersion(id: "edit_2", summary: "edited post.md (+2 lines)", at: .now.addingTimeInterval(-600)),
+        FileVersion(id: "edit_1", summary: "edited post.md (+1 line, -3 lines)", at: .now.addingTimeInterval(-90000)),
+    ]
+    static var versionText: String {
+        post.replacingOccurrences(of: "## Models to try", with: "## Try these models").replacingOccurrences(of: "Every model runs offline", with: "All of them run offline")
+    }
+
     private static let checklist = """
     # Launch checklist
 

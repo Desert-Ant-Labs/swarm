@@ -228,15 +228,31 @@ enum RemoteFiles {
     /// Files under `folder` whose name contains `query`, ignoring case, as paths. Ripgrep lists
     /// them where the host has it, which skips what .gitignore does; otherwise find, without the usual build folders.
     static func search(_ query: String, under folder: String, on host: Host, limit: Int = 300) async throws -> [String] {
+        let base = folder.hasSuffix("/") ? folder : folder + "/"
+        return try await listed(under: folder, "awk -F/ -v q=\(shellQuoted(query.lowercased())) 'index(tolower($NF), q)' | head -n \(limit)", on: host)
+            .map { base + $0 }
+    }
+
+    /// The files under `folder` a chat can take as text, as paths from it, without hidden ones.
+    static func files(under folder: String, on host: Host) async throws -> [String] {
+        #if DEBUG
+        if DemoMode.isOn { return DemoFiles.list(folder).filter { !$0.isDirectory }.map(\.name) }
+        #endif
+        return try await listed(under: folder, "grep -Ev '(^|/)[.]' | head -n 5000", on: host).filter { path in
+            switch FileKind(name: path) {
+            case .markdown, .text, .scad: true
+            case .image, .video, .pdf, .model, .binary: false
+            }
+        }
+    }
+
+    /// Every file under `folder`, a line each, through `filter` on the host.
+    private static func listed(under folder: String, _ filter: String, on host: Host) async throws -> [String] {
         let script = "\(inFolder(folder)) || exit 1; "
             + "{ if command -v rg >/dev/null 2>&1; then rg --files --hidden -g '!.git' 2>/dev/null; "
             + "else find . \\( -name node_modules -o -name .git -o -name .build -o -name DerivedData -o -name Pods \\) -prune "
-            + "-o -type f -print 2>/dev/null | sed 's|^\\./||'; fi; } "
-            + "| awk -F/ -v q=\(shellQuoted(query.lowercased())) 'index(tolower($NF), q)' | head -n \(limit)"
-        let base = folder.hasSuffix("/") ? folder : folder + "/"
-        let find = RemoteCommand(.line(script), timeout: 20, retry: .idempotent) { out in
-            out.split(separator: "\n").map { base + $0 }
-        }
+            + "-o -type f -print 2>/dev/null | sed 's|^\\./||'; fi; } | \(filter)"
+        let find = RemoteCommand(.line(script), timeout: 20, retry: .idempotent) { out in out.split(separator: "\n").map(String.init) }
         return try await ConnectionPool.shared.run(find, on: host)
     }
 

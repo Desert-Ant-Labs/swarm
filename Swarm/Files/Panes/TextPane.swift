@@ -47,6 +47,7 @@ struct TextPane: View {
     @State private var changedBy: String?
     @State private var agentWorkedAt: Date?
     @State private var showsChange = false
+    @State private var showsVersions = false
     /// The room the editor leaves at its top for the notice over it.
     @State private var noticeHeight: CGFloat = 0
     @State private var debounce: Task<Void, Never>?
@@ -130,6 +131,9 @@ struct TextPane: View {
                             action: ("Undo", { Task { await doc.undoHostChange() } }))
             }
         }
+        .sheet(isPresented: $showsVersions) {
+            if let chat { VersionsSheet(doc: doc, chat: chat) }
+        }
         .onChange(of: chat?.working) { was, _ in if was == true { agentWorkedAt = .now } }
         .onChange(of: doc.hostChange) { _, change in
             guard change != nil else { return }
@@ -170,6 +174,7 @@ struct TextPane: View {
             #if DEBUG
             // A line to start typing on, which brings up the keyboard.
             if mode == .edit, let line = Int(DebugFlag.fileEdit.value ?? ""), line > 1 { editLine = line }
+            showsVersions = DebugFlag.fileVersions.isSet
             if DebugFlag.fileChange.isSet {
                 agentWorkedAt = .now
                 doc.demoHostChange { $0.replacingOccurrences(of: "Our 18 specialized models run up to 3x faster than generic runtimes, on the device.", with: "Our 18 specialized models run on the device, up to 3x faster than generic runtimes.\n\nThey start in under a second.") }
@@ -352,6 +357,9 @@ struct TextPane: View {
                     Button("Select…", systemImage: "checkmark.circle") {
                         withAnimation(Motion.quick) { selection.begin() }
                     }
+                }
+                if !presenting, chat?.historyPath(doc.path) != nil {
+                    Button("Versions…", systemImage: "clock.arrow.circlepath") { showsVersions = true }
                 }
                 Button("Copy Path", systemImage: "doc.on.doc") { Pasteboard.string = doc.path }
                 Button("Copy Contents", systemImage: "doc.on.clipboard") { Pasteboard.string = doc.text }

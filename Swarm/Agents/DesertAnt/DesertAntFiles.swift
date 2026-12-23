@@ -11,13 +11,15 @@ enum DesertAntFiles {
         var permissionsFile: String?
         var commandsDir: String?
         var globalCommandsDir: String?
+        var historyDir: String?
     }
 
     static func paths(in json: String) -> Paths? {
         guard let d = try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any] else { return nil }
         let w = d["workspace"] as? [String: Any]
         return Paths(locksFile: w?["locksFile"] as? String, permissionsFile: w?["permissionsFile"] as? String,
-                     commandsDir: w?["commandsDir"] as? String, globalCommandsDir: d["globalCommandsDir"] as? String)
+                     commandsDir: w?["commandsDir"] as? String, globalCommandsDir: d["globalCommandsDir"] as? String,
+                     historyDir: w?["historyDir"] as? String)
     }
 
     static func pathsScript(root: String) -> String {

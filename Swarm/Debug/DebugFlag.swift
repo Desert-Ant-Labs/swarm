@@ -57,7 +57,7 @@ enum DebugFlag: String, CaseIterable {
     case demoMode = "SWARM_DEMO_MODE"
     /// Opens Chat Settings' Advanced section.
     case chatAdvanced = "SWARM_CHAT_ADVANCED"
-    /// Scrolls Chat Settings to a section: allow, context or advanced.
+    /// Scrolls Chat Settings to a section: allow, protect, skills, context or advanced.
     case chatScroll = "SWARM_CHAT_SCROLL"
     /// Mac: draws each window, sheets included, to `window-<n>.png` after 12s, in a folder of
     /// this name in the sandbox's tmp (`~/Library/Containers/<bundle id>/Data/tmp/<name>`), for a
@@ -79,6 +79,8 @@ enum DebugFlag: String, CaseIterable {
     case fileEdit = "SWARM_FILE_EDIT"
     /// Shows the open file as if its chat had just changed it.
     case fileChange = "SWARM_FILE_CHANGE"
+    /// Opens the file's versions, on the one with this id if there is one.
+    case fileVersions = "SWARM_FILE_VERSIONS"
     /// Made-up sessions and a conversation for screenshots, with no SSH (see DemoMode).
     case demo = "SWARM_DEMO"
     /// With demo: a local video file that the demo's walkthrough.mp4 plays.

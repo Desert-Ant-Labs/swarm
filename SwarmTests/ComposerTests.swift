@@ -4,43 +4,72 @@ import Testing
 
 /// The slash-command list's arrow keys, and the composer's draft rules.
 struct ComposerTests {
-    private static let commands = ["clear", "compact", "config", "context"].map { SlashCommand(name: $0, detail: "") }
+    private static let commands = ["clear", "compact", "config", "context"]
+        .map { ComposerSuggestion(SlashCommand(name: $0, detail: "")) }
 
     @Test func firstMatchIsHighlighted() {
-        var picker = SlashCommandPicker()
+        var picker = SuggestionPicker()
         picker.update(Self.commands)
-        #expect(picker.highlighted?.name == "clear")
+        #expect(picker.highlighted?.title == "/clear")
     }
 
     @Test func arrowsWrapAtTheEnds() {
-        var picker = SlashCommandPicker()
+        var picker = SuggestionPicker()
         picker.update(Self.commands)
         picker.move(.up)
-        #expect(picker.highlighted?.name == "context")
+        #expect(picker.highlighted?.title == "/context")
         picker.move(.down)
-        #expect(picker.highlighted?.name == "clear")
+        #expect(picker.highlighted?.title == "/clear")
     }
 
     @Test func newMatchesStartAtTheTop() {
-        var picker = SlashCommandPicker()
+        var picker = SuggestionPicker()
         picker.update(Self.commands)
         picker.move(.down)
         picker.update(Array(Self.commands.prefix(2)))
-        #expect(picker.highlighted?.name == "clear")
+        #expect(picker.highlighted?.title == "/clear")
     }
 
     @Test func fewerMatchesKeepTheHighlightInRange() {
-        var picker = SlashCommandPicker()
+        var picker = SuggestionPicker()
         picker.update(Self.commands)
         picker.move(.up)
-        picker.update(Self.commands.map { SlashCommand(name: $0.name, detail: "changed") })
-        #expect(picker.highlighted?.name == "context")
+        picker.update(Self.commands.map { ComposerSuggestion(id: $0.id, title: $0.title, detail: "changed", draft: $0.draft) })
+        #expect(picker.highlighted?.title == "/context")
     }
 
     @Test func noMatchesNoHighlight() {
-        var picker = SlashCommandPicker()
+        var picker = SuggestionPicker()
         picker.move(.down)
         #expect(picker.highlighted == nil)
+    }
+
+    @Test func anAtSignStartsAMention() {
+        typealias Query = FileMention.Query
+        #expect(FileMention.query(in: "Tighten @no") == Query(before: "Tighten ", file: "no", heading: nil))
+        #expect(FileMention.query(in: "@") == Query(before: "", file: "", heading: nil))
+        #expect(FileMention.query(in: "See (@docs/a.md#In") == Query(before: "See (", file: "docs/a.md", heading: "In"))
+        #expect(FileMention.query(in: "@\"my notes.md#First st") == Query(before: "", file: "my notes.md", heading: "First st"))
+        #expect(FileMention.query(in: "me@example.com") == nil)
+        #expect(FileMention.query(in: "@notes.md and") == nil && FileMention.query(in: "@\"my notes.md\"") == nil)
+    }
+
+    @Test func aMentionListsFilesAndSections() throws {
+        let files = ["src/notes/deep.md", "docs/my notes.md", "notes.md", "src/app.swift"]
+        let query = try #require(FileMention.query(in: "Fix @not"))
+        let found = FileMention.files(query, in: files)
+        #expect(found.map(\.id) == ["notes.md", "docs/my notes.md", "src/notes/deep.md"])
+        #expect(found[0].draft == "Fix @notes.md " && found[1].draft == "Fix @\"docs/my notes.md\" ")
+        let section = try #require(FileMention.query(in: "Fix @notes.md#st"))
+        let sections = FileMention.sections(section, in: "# Notes\n\n## First steps\n\n## Later\n")
+        #expect(sections.map(\.title) == ["First steps"] && sections[0].draft == "Fix @\"notes.md#First steps\" ")
+    }
+
+    @Test func attachedFilesReadAsALine() {
+        let whole: [String: Any] = ["path": "docs/notes.md", "lineRange": "L1-L80", "truncated": true]
+        let part: [String: Any] = ["path": "post.md", "heading": "Intro", "lineRange": "L1-L14", "truncated": false]
+        #expect(DesertAntTranscripts.attached([whole, part]) == "Attached notes.md, cut short · post.md, lines 1–14")
+        #expect(DesertAntTranscripts.attached([]) == nil)
     }
 
     @Test func expandsForThreeLinesOrALongDraft() {

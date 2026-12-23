@@ -36,10 +36,10 @@ struct Composer: View {
                     .padding(.top, Space.xs)
                     .transition(.opacity)
             }
-            if !model.commands.matches.isEmpty {
-                SlashCommandList(picker: model.commands) { cmd in
+            if !model.suggestions.matches.isEmpty {
+                SuggestionList(picker: model.suggestions) { suggestion in
                     Haptics.selection()
-                    model.complete(cmd)
+                    model.complete(suggestion)
                 }
                 .transition(.opacity.combined(with: .move(edge: .bottom)))
             }
@@ -82,8 +82,8 @@ struct Composer: View {
         .task(id: checksPersonalData ? model.draft : "") {
             await model.personalData.follow(model.draft, enabled: checksPersonalData)
         }
-        .animation(Motion.quick, value: model.commands.matches)
-        .onChange(of: conversation.slashCommands) { model.matchCommands() }
+        .animation(Motion.quick, value: model.suggestions.matches)
+        .onChange(of: conversation.slashCommands) { model.findSuggestions() }
         .onAppear {
             model.restoreDraft()
             #if DEBUG
@@ -147,7 +147,7 @@ struct Composer: View {
                          onPasteImage: { image in model.add(image) },
                          onSubmit: { if model.canSend { send() } },
                          suggestion: model.suggestion,
-                         completion: model.commands.highlighted.map { "/\($0.name) " },
+                         completion: model.suggestions.highlighted?.draft,
                          onListKey: { model.commandKey($0, send: send) },
                          returnSends: model.returnSends,
                          sendWithReturn: sendWithReturn,
@@ -161,7 +161,7 @@ struct Composer: View {
                          onPasteImage: { image in model.add(image) },
                          onSubmit: { if model.canSend { send() } },
                          suggestion: model.suggestion,
-                         completion: model.commands.highlighted.map { "/\($0.name) " },
+                         completion: model.suggestions.highlighted?.draft,
                          onListKey: { model.commandKey($0, send: send) },
                          returnSends: model.returnSends,
                          sendWithReturn: sendWithReturn,
