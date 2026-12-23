@@ -355,6 +355,17 @@ struct DesertAntChatTests {
         #expect(!change.isMade(in: before, before: before))
     }
 
+    @Test func aContextSizeWaitsUntilTheChatSetsIt() {
+        var before = ChatSettings()
+        before.contextMode = "auto"
+        let picked = PendingSetting(change: .context("256k"), before: before, at: .now)
+        #expect(PendingSetting.context(in: [picked], reported: before) == "256K")
+        #expect(PendingSetting.context(in: [], reported: before) == nil)
+        var set = before
+        set.contextMode = "256k"
+        #expect(PendingSetting.context(in: [picked], reported: set) == nil)
+    }
+
     @Test func aChangeShowsUntilTheChatReportsIt() {
         let t0 = Date(timeIntervalSince1970: 1000)
         let before = ChatSettings(web: true, webAlways: false, allowRules: [])

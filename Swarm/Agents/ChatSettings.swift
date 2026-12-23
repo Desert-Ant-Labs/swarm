@@ -229,6 +229,14 @@ struct PendingSetting: Equatable, Sendable {
         pending.reduce(into: reported) { $1.change.apply(to: &$0) }
     }
 
+    /// The context size still waiting for the chat, as its label. Until it's set, the chat's
+    /// window and its reason for it are the old size's.
+    static func context(in pending: [PendingSetting], reported: ChatSettings) -> String? {
+        let mode = shown(reported, with: pending).contextMode
+        guard let mode, mode != reported.contextMode else { return nil }
+        return ChatSettings.contextModes.first { $0.mode == mode }?.label ?? mode
+    }
+
     /// The changes still waiting once the chat reports `report`.
     static func waiting(_ pending: [PendingSetting], after report: ChatSettings, working: Bool,
                         now: Date = .now) -> [PendingSetting] {

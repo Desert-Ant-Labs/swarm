@@ -142,7 +142,7 @@ private struct UsageDetail: View {
             }
             if usage.contextPercent != nil || usage.limits.isEmpty {
                 if !usage.limits.isEmpty { Divider() }
-                ContextDetail(usage: usage)
+                ContextDetail(usage: usage, note: usage.contextNote)
             }
         }
         .padding(Space.l)
@@ -170,6 +170,8 @@ private struct UsageDetail: View {
 struct ContextDetail: View {
     let usage: SessionUsage
     var title = "Context"
+    /// Why the window is the size it is.
+    var note: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.s) {
@@ -196,7 +198,7 @@ struct ContextDetail: View {
                 Text("Counted once the first reply is done.")
                     .font(.subheadline).foregroundStyle(.secondary)
             }
-            if let note = usage.contextNote {
+            if let note {
                 Text(note)
                     .font(.footnote).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)

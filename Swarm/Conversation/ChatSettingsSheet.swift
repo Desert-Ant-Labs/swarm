@@ -23,8 +23,7 @@ struct ChatSettingsSheet: View {
         NavigationStack {
             ScrollViewReader { proxy in
             Form {
-                modelSection
-                if conversation.workingFolder != nil { folderSection(folder) }
+                chatSection
                 if settings.web != nil || settings.autoEdit != nil { permissionsSection.id("permissions") }
                 if let rules = settings.allowRules, folder != nil {
                     AllowListSection(conversation: conversation, rules: rules, folder: folderName, writing: settings.isWriting)
@@ -121,134 +120,96 @@ struct ChatSettingsSheet: View {
 
     // MARK: - Model and folder
 
-    private var modelSection: some View {
-        Section("Model") {
-            OpensRow(action: conversation.catalog == nil ? nil : { choosingModel = true }) {
-                VStack(alignment: .leading, spacing: Space.xxs) {
-                    Text(conversation.modelName ?? "Model")
-                    if let edition = conversation.effortName {
-                        Text(edition).font(.footnote).foregroundStyle(.secondary)
-                    }
-                }
+    private var chatSection: some View {
+        Section {
+            OpensRow(title: "Model", value: [conversation.modelName, conversation.effortName].compactMap(\.self).joined(separator: " · "),
+                     action: conversation.catalog == nil ? nil : { choosingModel = true })
+            if conversation.workingFolder != nil {
+                OpensRow(title: "Working Folder", value: folder == nil ? "None" : folderName, note: folderNote) { changingFolder = true }
             }
         }
     }
 
-    private func folderSection(_ folder: String?) -> some View {
-        Section("Working Folder") {
-            OpensRow(action: { changingFolder = true }) {
-                if let folder { folderRow(folder) } else { noFolderRow }
-            }
-        }
-    }
-
-    private var noFolderRow: some View {
-        HStack(spacing: Space.m) {
-            Image(systemName: "folder.badge.plus")
-                .font(.body)
-                .foregroundStyle(.secondary)
-                .frame(width: Size.rowIcon)
-            VStack(alignment: .leading, spacing: Space.xxs) {
-                Text("No Folder Connected")
-                Text("Choose a folder so the model can read and edit its files.")
-                    .font(.footnote).foregroundStyle(.secondary)
-            }
-        }
-    }
-
-    private func folderRow(_ folder: String) -> some View {
-        HStack(spacing: Space.m) {
-            Image(systemName: kindSymbol)
-                .font(.body)
-                .foregroundStyle(.secondary)
-                .frame(width: Size.rowIcon)
-            VStack(alignment: .leading, spacing: Space.xxs) {
-                HStack(spacing: Space.s) {
-                    Text(folderName).lineLimit(1)
-                    if let writable = settings.writable { AccessBadge(writable: writable) }
-                }
-                if let kind = kindTitle { Text(kind).font(.footnote).foregroundStyle(.secondary) }
-                PathText(folder).font(.footnote).foregroundStyle(.tertiary)
-            }
-        }
+    /// Only what needs attention: the folder's path and kind are a tap away.
+    private var folderNote: Text? {
+        if folder == nil { return Text("Choose one so the model can read and edit its files.") }
+        return settings.writable == false ? Text("Read-only").foregroundStyle(Theme.warning) : nil
     }
 
     // MARK: - Permissions
 
     private var permissionsSection: some View {
-        Section("Permissions") {
+        Section {
             if let access = settings.webAccess { webRow(access) }
-            if let mode = settings.mode {
-                modeRow(mode)
-                if mode == .autoEdit {
-                    AutoEditBanner(scope: settings.autoEdit == .project ? .project : .chat, folder: folderName) { change(.mode(.ask)) }
-                }
-            } else if let scope = settings.autoEdit {
-                autoEditRow(scope)
-                if scope != .off { AutoEditBanner(scope: scope, folder: folderName) { change(.autoEdit(.off)) } }
-            }
+            if let mode = settings.mode { modeRow(mode) } else if let scope = settings.autoEdit { autoEditRow(scope) }
+        } header: {
+            Text("Permissions")
+        } footer: {
+            // What the choices do, under the rows, so each row keeps to one line.
+            Text([settings.webAccess.map(Self.webNote), settings.mode.map(modeNote) ?? settings.autoEdit.map(autoEditNote)]
+                .compactMap(\.self).joined(separator: " "))
         }
     }
 
     private func webRow(_ access: ChatSettings.Web) -> some View {
-        SettingRow(title: "Web", symbol: "globe", note: webNote(access)) {
-            Picker("Web", selection: Binding(get: { access }, set: { change(.web($0)) })) {
-                Text("Off").tag(ChatSettings.Web.off)
-                if settings.webAlways == nil {
-                    Text("On").tag(ChatSettings.Web.ask)
-                } else {
-                    Text("Ask").tag(ChatSettings.Web.ask)
-                    Text("Always").tag(ChatSettings.Web.always)
-                }
+        Picker("Web", selection: Binding(get: { access }, set: { change(.web($0)) })) {
+            Text("Off").tag(ChatSettings.Web.off)
+            if settings.webAlways == nil {
+                Text("On").tag(ChatSettings.Web.ask)
+            } else {
+                Text("Ask").tag(ChatSettings.Web.ask)
+                Text("Always").tag(ChatSettings.Web.always)
             }
         }
     }
 
-    private func webNote(_ access: ChatSettings.Web) -> String {
+    private static func webNote(_ access: ChatSettings.Web) -> String {
         switch access {
-        case .off: "The model can't search or read pages."
-        case .ask: "Each search and page read asks first."
-        case .always: "Public searches and page reads run without asking. Local and private addresses stay blocked."
+        case .off: "Doesn't search or read pages."
+        case .ask: "Asks before each search and page."
+        case .always: "Searches and reads public pages without asking."
         }
     }
 
     /// Plan, Ask or Auto-edit, for a chat that has modes; Auto-edit is left out while there's no
     /// folder it could write to.
     private func modeRow(_ mode: ChatSettings.Mode) -> some View {
-        let blocked = autoEditBlocked != nil && mode != .autoEdit
-        return SettingRow(title: "Mode", symbol: "slider.horizontal.3",
-                          note: blocked ? autoEditBlocked : Self.modeNote(mode), noteIsWarning: false) {
-            Picker("Mode", selection: Binding(get: { mode }, set: { next in
-                if next == .autoEdit, mode != .autoEdit { choosingAutoEdit = true } else { change(.mode(next)) }
-            })) {
-                Text("Plan").tag(ChatSettings.Mode.plan)
-                Text("Ask").tag(ChatSettings.Mode.ask)
-                if !blocked { Text("Auto-edit").tag(ChatSettings.Mode.autoEdit) }
-            }
+        Picker("Mode", selection: Binding(get: { mode }, set: { next in
+            if next == .autoEdit, mode != .autoEdit { choosingAutoEdit = true } else { change(.mode(next)) }
+        })) {
+            Text("Plan").tag(ChatSettings.Mode.plan)
+            Text("Ask").tag(ChatSettings.Mode.ask)
+            if mode == .autoEdit || autoEditBlocked == nil { Text("Auto-edit").tag(ChatSettings.Mode.autoEdit) }
         }
     }
 
-    private static func modeNote(_ mode: ChatSettings.Mode) -> String? {
-        switch mode {
-        case .plan: "The model reads and plans. It edits nothing and runs nothing until you switch to Ask."
-        case .ask: "Each edit and command asks first."
-        case .autoEdit: nil
+    private func modeNote(_ mode: ChatSettings.Mode) -> String {
+        if mode != .autoEdit, let autoEditBlocked { return autoEditBlocked }
+        return switch mode {
+        case .plan: "Reads and plans. Edits nothing and runs nothing."
+        case .ask: "Asks before each edit and command."
+        case .autoEdit: autoEditNote(settings.autoEdit == .project ? .project : .chat)
+        }
+    }
+
+    private func autoEditNote(_ scope: ChatSettings.AutoEdit) -> String {
+        if scope == .off, let autoEditBlocked { return autoEditBlocked }
+        return switch scope {
+        case .off: "Asks before each file edit."
+        case .chat: "Edits unlocked files without asking, in this chat. Each edit saves a backup."
+        case .project: "Edits unlocked files without asking, in every chat in \(folderName). Each edit saves a backup."
         }
     }
 
     private func autoEditRow(_ scope: ChatSettings.AutoEdit) -> some View {
-        SettingRow(title: "Auto-edit", symbol: "pencil.line",
-                   note: autoEditBlocked ?? (scope == .off ? "Each file edit asks first." : nil),
-                   noteIsWarning: autoEditBlocked != nil) {
-            Picker("Auto-edit", selection: Binding(get: { scope }, set: { next in
-                if scope == .off, next != .off { confirmingAutoEdit = next } else { change(.autoEdit(next)) }
-            })) {
-                Text("Off").tag(ChatSettings.AutoEdit.off)
-                Text("This Chat").tag(ChatSettings.AutoEdit.chat)
-                Text("This Project").tag(ChatSettings.AutoEdit.project)
-            }
-            .disabled(autoEditBlocked != nil && scope == .off)
+        Picker("Auto-edit", selection: Binding(get: { scope }, set: { next in
+            if scope == .off, next != .off { confirmingAutoEdit = next } else { change(.autoEdit(next)) }
+        })) {
+            Text("Off").tag(ChatSettings.AutoEdit.off)
+            Text("This Chat").tag(ChatSettings.AutoEdit.chat)
+            Text("This Project").tag(ChatSettings.AutoEdit.project)
         }
+        .disabled(autoEditBlocked != nil && scope == .off)
     }
 
     /// Why auto-edit can't go on: no folder, or one connected read-only.
@@ -263,8 +224,11 @@ struct ChatSettingsSheet: View {
     private var contextSection: some View {
         Section {
             if let usage = conversation.usage, usage.contextPercent != nil || usage.contextTokens != nil {
-                ContextDetail(usage: usage, title: "Used")
+                ContextDetail(usage: usage, title: "Used", note: contextNote(usage))
                     .padding(.vertical, Space.xxs)
+                    .onChange(of: conversation.waitingContext) { _, waiting in
+                        if waiting == nil { conversation.refreshUsage() }
+                    }
             }
             if let mode = settings.contextMode {
                 Picker("Context Size", selection: Binding(get: { mode }, set: { change(.context($0)) })) {
@@ -283,6 +247,13 @@ struct ChatSettingsSheet: View {
         } footer: {
             Text("Compact summarizes older turns to free context. The latest turns stay as they are.")
         }
+    }
+
+    /// Why the chat has the context it has, or that another size is on its way: the reason the
+    /// chat gives is for the size it runs at, so it isn't shown beside a newer choice.
+    private func contextNote(_ usage: SessionUsage) -> String? {
+        guard let size = conversation.waitingContext else { return usage.contextNote }
+        return conversation.working ? "Changes to \(size) when this reply is done." : "Changing to \(size)."
     }
 
     private var hasAdvanced: Bool {
@@ -306,24 +277,6 @@ struct ChatSettingsSheet: View {
              : "The model edits unlocked files in \(folderName) without asking. Locked lines, protected files and Git actions still ask, and every edit saves a backup (/revert or /history).")
     }
 
-    /// The folder as the chat reads it, for the words and icon that fit a writer or a coder.
-    private var kindTitle: String? {
-        switch settings.workspaceKind {
-        case "writing": "Writing folder"
-        case "code": "Code project"
-        case "mixed": "Code and writing"
-        default: nil
-        }
-    }
-
-    private var kindSymbol: String {
-        switch settings.workspaceKind {
-        case "writing": "doc.text"
-        case "code": "chevron.left.forwardslash.chevron.right"
-        default: "folder"
-        }
-    }
-
     private var folderName: String {
         let name = ((folder ?? "") as NSString).lastPathComponent
         return name.isEmpty ? "the working folder" : name
@@ -337,105 +290,36 @@ struct ChatSettingsSheet: View {
     }
 }
 
-/// A row that opens more, with a chevron; plain when there's nothing to open.
-private struct OpensRow<Content: View>: View {
+/// A row with its value at the end that opens more, with a chevron; plain when there's nothing to open.
+private struct OpensRow: View {
+    let title: String
+    let value: String
+    var note: Text? = nil
     let action: (() -> Void)?
-    @ViewBuilder let content: Content
 
     var body: some View {
         if let action {
-            Button(action: action) {
-                HStack(spacing: Space.m) {
-                    content
-                    Spacer(minLength: Space.s)
+            Button(action: action) { row(opens: true) }.buttonStyle(.plain)
+        } else {
+            row(opens: false)
+        }
+    }
+
+    private func row(opens: Bool) -> some View {
+        LabeledContent {
+            HStack(spacing: Space.s) {
+                Text(value).lineLimit(1).truncationMode(.middle)
+                if opens {
                     Image(systemName: "chevron.right")
                         .font(.footnote.weight(.semibold))
                         .foregroundStyle(.tertiary)
                 }
-                .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
-        } else {
-            content
+        } label: {
+            Text(title)
+            if let note { note }
         }
-    }
-}
-
-/// A setting with a title, its choices as a segmented control, and what the choice does: the
-/// control under the title on iPhone and iPad, beside it on the Mac, as its settings show them.
-private struct SettingRow<Choices: View>: View {
-    let title: String
-    let symbol: String
-    var note: String?
-    var noteIsWarning = false
-    @ViewBuilder let choices: Choices
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: Space.s) {
-            #if os(macOS)
-            HStack {
-                Label(title, systemImage: symbol)
-                Spacer(minLength: Space.l)
-                choices.pickerStyle(.segmented).labelsHidden().fixedSize()
-            }
-            #else
-            Label(title, systemImage: symbol)
-            choices
-                .pickerStyle(.segmented)
-                .labelsHidden()
-            #endif
-            if let note {
-                Text(note)
-                    .font(.footnote)
-                    .foregroundStyle(noteIsWarning ? AnyShapeStyle(Theme.warning) : AnyShapeStyle(.secondary))
-                    .fixedSize(horizontal: false, vertical: true)
-                    .contentTransition(.opacity)
-            }
-        }
-        .padding(.vertical, Space.xxs)
-    }
-}
-
-/// Whether the working folder takes edits, as a small badge beside its name.
-private struct AccessBadge: View {
-    let writable: Bool
-
-    var body: some View {
-        Text(writable ? "Writable" : "Read-only")
-            .font(.caption.weight(.medium))
-            .foregroundStyle(writable ? AnyShapeStyle(.secondary) : AnyShapeStyle(Theme.warning))
-            .padding(.horizontal, Space.s - Space.xxs)
-            .padding(.vertical, Space.xxs)
-            .background(writable ? AnyShapeStyle(Theme.fill) : AnyShapeStyle(Theme.warning.opacity(0.14)), in: Capsule())
-    }
-}
-
-/// Says where auto-edit is on and what that means, with Turn Off at hand.
-private struct AutoEditBanner: View {
-    let scope: ChatSettings.AutoEdit
-    let folder: String
-    let turnOff: () -> Void
-
-    var body: some View {
-        HStack(alignment: .top, spacing: Space.m) {
-            Image(systemName: "pencil.line")
-                .foregroundStyle(.secondary)
-                .frame(width: Size.rowIcon)
-            VStack(alignment: .leading, spacing: Space.xxs) {
-                Text(scope == .project ? "On for \(folder)" : "On for this chat")
-                    .font(.subheadline.weight(.semibold))
-                Text("Edits to unlocked files go through without asking. Every edit saves a backup.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Spacer(minLength: Space.s)
-            Button("Turn Off", action: turnOff)
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-        }
-        .padding(.vertical, Space.xs)
-        .transition(.opacity)
+        .contentShape(Rectangle())
     }
 }
 

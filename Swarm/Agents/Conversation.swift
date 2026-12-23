@@ -538,6 +538,9 @@ final class Conversation: ScreenShowing {
     /// reported yet over it, so a tap shows at once and the next report doesn't undo it.
     var chatSettings: ChatSettings { PendingSetting.shown(reportedSettings, with: pendingSettings) }
 
+    /// The context size picked here that the chat hasn't set yet, such as "256K".
+    var waitingContext: String? { PendingSetting.context(in: pendingSettings, reported: reportedSettings) }
+
     /// Makes a change in the chat, showing it at once: in the CLI's `permissions.json` for a
     /// Desert Ant chat that takes direct writes and watches the file, otherwise with its command.
     func change(_ change: ChatSettingChange) async {
