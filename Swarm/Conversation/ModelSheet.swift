@@ -46,6 +46,7 @@ struct ModelSheet: View {
                 if !conversation.effortLevels.isEmpty { editionSection }
             }
             .formStyle(.grouped)
+            .sheetForm()
             .navigationTitle("Model")
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)

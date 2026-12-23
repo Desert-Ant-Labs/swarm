@@ -37,6 +37,8 @@ struct WorkingFolderSheet: View {
                     Text(note)
                 }
             }
+            .formStyle(.grouped)
+            .sheetForm()
             .navigationTitle("Working Folder")
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)

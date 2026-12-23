@@ -42,6 +42,7 @@ struct ChatSettingsSheet: View {
                 }
             }
             .formStyle(.grouped)
+            .sheetForm()
             #if DEBUG
             .task {
                 guard let to = DebugFlag.chatScroll.value else { return }
@@ -94,7 +95,6 @@ struct ChatSettingsSheet: View {
         // Half height and drawn up on iPhone; a centered form on iPad.
         .presentationDetents(UIDevice.current.userInterfaceIdiom == .phone ? [.medium, .large] : [.large])
         .presentationSizing(.form)
-        .presentationBackground(Theme.elevated)
         #endif
     }
 

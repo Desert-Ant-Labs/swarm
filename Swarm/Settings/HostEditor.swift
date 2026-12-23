@@ -124,6 +124,7 @@ struct HostEditor: View {
         Form {
             HostFields(draft: $draft)
         }
+        .sheetForm()
         .navigationTitle(original?.name ?? "New Host")
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)

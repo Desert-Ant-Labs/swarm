@@ -68,6 +68,7 @@ struct SessionInfoSheet: View {
                 }
             }
             .formStyle(.grouped)
+            .sheetForm()
             .navigationTitle("Session")
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)

@@ -14,11 +14,13 @@ extension View {
 }
 
 extension View {
-    /// A form in a sheet: on the canvas, with room between sections and rows, and the toolbar floating over it.
+    /// A form or list in a sheet, every sheet's: on the canvas, the sheet too, with room between
+    /// sections and rows, and the toolbar floating over it. The system's grouped gray never shows.
     func sheetForm() -> some View {
         self
             .scrollContentBackground(.hidden)
             .canvasBackground()
+            .presentationBackground(Theme.canvas)
             #if os(iOS)
             .listSectionSpacing(.custom(Space.xl))
             #endif

@@ -105,6 +105,7 @@ struct AgentSettingsSheet: View {
                     Section("Permissions") { Text(permissions).foregroundStyle(.secondary) }
                 }
             }
+            .sheetForm()
             .navigationTitle("Agent")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

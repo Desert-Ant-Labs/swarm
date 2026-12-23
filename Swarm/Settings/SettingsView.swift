@@ -489,6 +489,7 @@ struct SettingsView: View {
                     }
                 }
             }
+            .sheetForm()
             .navigationTitle("Settings")
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
@@ -530,6 +531,13 @@ private struct SettingsPageView: View {
     let page: SettingsPage
 
     var body: some View {
+        Group {
+            pageContent
+        }
+        .sheetForm()
+    }
+
+    @ViewBuilder private var pageContent: some View {
         switch page {
         case .general:
             Form { Section { GeneralRows() } }
