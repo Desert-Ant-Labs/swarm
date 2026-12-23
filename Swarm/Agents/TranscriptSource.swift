@@ -27,6 +27,9 @@ protocol TranscriptSource: Sendable {
     /// Models and effort levels to offer, by the names the commands take.
     var models: [(name: String, title: String)] { get }
     var effortLevels: [String] { get }
+    /// The models as the agent on `host` lists them, for one that can be asked; nil otherwise, and
+    /// when it doesn't answer, which leaves `models` and `effortLevels`.
+    func listedModels(on host: Host) async -> [ListedModel]?
     /// What the agent calls its effort levels, as the settings head them.
     var effortTitle: String { get }
     /// For agents that cycle instead of taking a name: the key for the next effort
@@ -84,6 +87,7 @@ extension TranscriptSource {
     func effortCommand(_ level: String) -> String? { nil }
     var models: [(name: String, title: String)] { [] }
     var effortLevels: [String] { [] }
+    func listedModels(on host: Host) async -> [ListedModel]? { nil }
     var effortTitle: String { "Effort" }
     var effortCycleKey: String? { nil }
     var nextModelKey: String? { nil }
@@ -97,6 +101,18 @@ extension TranscriptSource {
     func backgroundTasks(in path: String, on host: Host) async -> [(id: String, update: BackgroundTask.Update)] { [] }
     func account(on host: Host) async -> AgentAccount? { nil }
     func commands(project: String, on host: Host) async -> [SlashCommand] { [] }
+}
+
+/// A model an agent lists, with the effort levels it takes.
+struct ListedModel: Equatable, Sendable {
+    /// The name the agent's model command takes.
+    let name: String
+    let title: String
+    /// The agent's own title for it, where that's another one.
+    var alias: String?
+    var efforts: [String] = []
+    /// Whether the menu offers it. One it doesn't can still be the chat's, picked in the terminal.
+    var offered = true
 }
 
 /// Reads one transcript line by line into a builder, keeping whatever state the format

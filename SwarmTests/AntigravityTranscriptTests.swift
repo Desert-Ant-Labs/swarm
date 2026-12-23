@@ -176,6 +176,35 @@ struct AntigravityTranscriptTests {
         #expect(AntigravityTranscriptParser.model(slug: "gemini-4-neon-xhigh") == ("Gemini 4 Neon", "XHigh"))
         #expect(AntigravityTranscriptParser.model(slug: "claude-opus-5-5-medium") == ("Claude Opus 5.5", "Medium"))
         #expect(AntigravityTranscriptParser.model(slug: "gemini-pro-orchestrator-neon") == ("Orchestrator (Neon)", nil))
+        #expect(AntigravityTranscriptParser.model(slug: "gemini-helium-tiered-xhigh") == ("Gemini Helium", "XHigh"))
+    }
+
+    /// `agy models`, with a level per line in its own order.
+    @Test func modelsComeWithTheEffortsTheyTake() throws {
+        let out = """
+        gemini-4-neon-high\tGemini Neon (High)
+        gemini-4-neon-xhigh\tGemini Neon (XHigh)
+        gemini-4-neon-low\tGemini Neon (Low)
+        gemini-4-carbon-medium\tGemini Carbon (Medium)
+        gemini-4-carbon-high\tGemini Carbon (High)
+        gemini-helium-high\tGemini Helium (High)
+        gemini-pro-orchestrator-neon\tOrchestrator (Neon)
+        claude-sonnet-5-5-low\tClaude Sonnet 5.5 (Low)
+        """
+        let models = try #require(AntigravityTranscripts.listedModels(in: out))
+        #expect(models.map(\.name) == ["gemini-4-neon", "gemini-4-carbon", "gemini-helium", "gemini-pro-orchestrator-neon", "claude-sonnet-5-5"])
+        #expect(models.map(\.title) == ["Gemini 4 Neon", "Gemini 4 Carbon", "Gemini Helium", "Orchestrator (Neon)", "Claude Sonnet 5.5"])
+        #expect(models[0].alias == "Gemini Neon")
+        #expect(models[2].alias == nil)
+        #expect(models.map(\.efforts) == [["low", "high", "xhigh"], ["medium", "high"], ["high"], [], ["low"]])
+        // Claude's models aren't offered: Claude has an agent of its own.
+        #expect(models.filter(\.offered).map(\.name) == ["gemini-4-neon", "gemini-4-carbon", "gemini-helium", "gemini-pro-orchestrator-neon"])
+        #expect(!AntigravityTranscripts().models.contains { $0.name.hasPrefix("claude") })
+    }
+
+    @Test func anAgyWithoutTheModelsCommandListsNone() {
+        #expect(AntigravityTranscripts.listedModels(in: "") == nil)
+        #expect(AntigravityTranscripts.listedModels(in: "Usage of agy:\n  --model\tModel for the session\nerror: x; rm\tNo") == nil)
     }
 
     @Test func planUsage() throws {

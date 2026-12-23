@@ -214,6 +214,15 @@ if [ -f "$S/model-location.sh" ]; then
     && pass "model location reads the room left" || bad "model location: $out"
 fi
 
+# ---- Antigravity's models: read once, then from the copy, with a stand-in for agy ---------------
+if [ -f "$S/agy-models.sh" ]; then
+  mkdir -p "$HOME/.local/bin"
+  printf '#!/bin/sh\necho one >> "$HOME/agy-asked"; printf "gemini-4-neon-high\\tGemini Neon (High)\\n"\n' > "$HOME/.local/bin/agy"; chmod +x "$HOME/.local/bin/agy"
+  run_script "$S/agy-models.sh" >/dev/null 2>&1; out=$(run_script "$S/agy-models.sh" 2>&1); rm "$HOME/.local/bin/agy"
+  [ "$out" = "$(printf 'gemini-4-neon-high\tGemini Neon (High)')" ] && [ "$(wc -l < "$HOME/agy-asked")" -eq 1 ] \
+    && pass "agy's models are read once an hour" || bad "agy models: $out"
+fi
+
 # ---- swarm, the sh build for hosts without the Swift one -------------------------------------
 if [ -f "$S/swarm-command.sh" ]; then
   W="$HOME/swarm"; cp "$S/swarm-command.sh" "$W"; chmod 700 "$W"

@@ -108,14 +108,55 @@ struct AntigravityTranscripts: TranscriptSource {
     func modelCommand(_ model: String) -> String? { "/model \(model)" }
     func effortCommand(_ level: String) -> String? { "/effort \(level)" }
 
-    /// The models /model takes by their short names, which pick each one's default effort.
+    /// The models /model takes by their short names, which pick each one's default effort: what the
+    /// menu has until `agy models` answers.
     var models: [(name: String, title: String)] {
         [("gemini-4-neon", "Gemini 4 Neon"), ("gemini-4-carbon", "Gemini 4 Carbon"),
-         ("gemini-4-hydrogen", "Gemini 4 Hydrogen"), ("gemini-pro-orchestrator-neon", "Orchestrator (Neon)"),
-         ("gemini-pro-orchestrator", "Orchestrator (Carbon)"), ("claude-opus-5-5", "Claude Opus 5.5"),
-         ("claude-sonnet-5-5", "Claude Sonnet 5.5")]
+         ("gemini-helium", "Gemini Helium"), ("gemini-4-hydrogen", "Gemini 4 Hydrogen"),
+         ("gemini-pro-orchestrator-neon", "Orchestrator (Neon)"), ("gemini-pro-orchestrator", "Orchestrator (Carbon)")]
     }
     var effortLevels: [String] { ["low", "medium", "high", "xhigh"] }
+
+    func listedModels(on host: Host) async -> [ListedModel]? {
+        let read = RemoteCommand(.script(Self.modelsScript), timeout: 20, retry: .idempotent, parse: Self.listedModels(in:))
+        return try? await ConnectionPool.shared.run(read, on: host)
+    }
+
+    /// `agy models`, asked at most once an hour per host, since it asks Google's servers.
+    static let modelsScript = """
+        c="$HOME/.cache/swarm/agy-models"
+        m=$(stat -c %Y "$c" 2>/dev/null || stat -f %m "$c" 2>/dev/null || echo 0)
+        if [ $(( $(date +%s) - m )) -gt 3600 ]; then
+          a=$(command -v agy || echo "$HOME/.local/bin/agy")
+          (umask 077; mkdir -p "$HOME/.cache/swarm"; "$a" models > "$c.$$" 2>/dev/null </dev/null && [ -s "$c.$$" ] && mv -f "$c.$$" "$c" || rm -f "$c.$$")
+        fi
+        cat "$c" 2>/dev/null; true
+        """
+
+    /// `agy models` prints a line per model and effort: "gemini-4-neon-high<tab>Gemini Neon (High)".
+    /// Nil when there are none, as from an agy without the command.
+    static func listedModels(in out: String) -> [ListedModel]? {
+        var models: [ListedModel] = []
+        for line in out.split(whereSeparator: \.isNewline) {
+            let fields = line.split(separator: "\t", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
+            // The name goes into a command typed into the chat, so only a plain one is taken.
+            guard fields.count == 2, fields[0].wholeMatch(of: #/[a-z0-9][a-z0-9.-]*/#) != nil else { continue }
+            let slug = AntigravityTranscriptParser.model(slug: fields[0])
+            let effort = slug.effort?.lowercased()
+            let name = effort.map { String(fields[0].dropLast($0.count + 1)) } ?? fields[0]
+            if let i = models.firstIndex(where: { $0.name == name }) {
+                if let effort { models[i].efforts.append(effort) }
+            } else {
+                let own = AntigravityTranscriptParser.display(fields[1]).name
+                // It also runs other companies' models, such as Claude, which have agents of their own here.
+                models.append(ListedModel(name: name, title: slug.name, alias: own == slug.name ? nil : own,
+                                          efforts: effort.map { [$0] } ?? [], offered: name.hasPrefix("gemini")))
+            }
+        }
+        let order = AntigravityTranscriptParser.efforts
+        for i in models.indices { models[i].efforts.sort { order.firstIndex(of: $0)! < order.firstIndex(of: $1)! } }
+        return models.isEmpty ? nil : models
+    }
 
     /// Up takes queued messages back into the input box to edit.
     func recallQueue(length: Int) -> (keys: [String], erase: Int)? { (["Up"], length) }
@@ -652,11 +693,13 @@ final class AntigravityTranscriptParser: TranscriptParser {
         return display(String(m.output.1))
     }
 
+    /// The effort levels agy has, lowest first.
+    static let efforts = ["low", "medium", "high", "xhigh", "max"]
+
     /// "Gemini 4 Neon (High)" as the model and its effort.
     static func display(_ s: String) -> (name: String, effort: String?) {
         guard let m = s.firstMatch(of: #/^(.*\S)\s*\(([^)]+)\)$/#) else { return (s, nil) }
         let inner = String(m.output.2)
-        let efforts = ["low", "medium", "high", "xhigh", "max"]
         return efforts.contains(inner.lowercased()) ? (String(m.output.1), inner.capitalized) : (s, nil)
     }
 
@@ -664,10 +707,12 @@ final class AntigravityTranscriptParser: TranscriptParser {
     static func model(slug: String) -> (name: String, effort: String?) {
         var words = slug.split(separator: "-").map(String.init)
         var effort: String?
-        if let last = words.last, ["low", "medium", "high", "xhigh", "max"].contains(last) {
+        if let last = words.last, efforts.contains(last) {
             effort = last == "xhigh" ? "XHigh" : last.capitalized
             words.removeLast()
         }
+        // A reply from Gemini Helium names "gemini-helium-tiered-high", which `agy models` doesn't list.
+        if words.last == "tiered" { words.removeLast() }
         let joined = words.joined(separator: "-")
         let known = ["gemini-pro-orchestrator-neon": "Orchestrator (Neon)", "gemini-pro-orchestrator": "Orchestrator (Carbon)",
                      "gemini-pro-orchestrator-argon": "Orchestrator (Argon)"]

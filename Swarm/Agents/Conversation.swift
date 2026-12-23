@@ -108,7 +108,13 @@ final class Conversation: ScreenShowing {
     /// The model to show: one just picked here, else the status line's, else the screen's or
     /// transcript's.
     var modelName: String? { pickedModel.shown(over: reportedModel) }
-    var effortName: String? { pickedEffort.shown(over: reportedEffort) }
+    /// Nil when the model doesn't take the level last reported, as right after switching to one with
+    /// fewer: the agent sets its own, and the next reply says which.
+    var effortName: String? {
+        guard let effort = pickedEffort.shown(over: reportedEffort) else { return nil }
+        if let listedModel, !listedModel.efforts.contains(effort.lowercased()) { return nil }
+        return effort
+    }
     private var reportedModel: String? { usage?.model ?? screenModel }
     private var reportedEffort: String? { usage?.effort ?? screenEffort }
 
@@ -169,8 +175,14 @@ final class Conversation: ScreenShowing {
     /// subagents, or the app's count when that is larger.
     var backgroundWorkCount: Int { max(runningTasks.count + unrecordedActiveAgents.count, backgroundCount) }
     var canSwitchMode: Bool { source.modeKey != nil }
-    var models: [(name: String, title: String)] { catalogModels?.map { ($0.id, $0.name) } ?? source.models }
-    var effortLevels: [String] { source.effortLevels }
+    var models: [(name: String, title: String)] {
+        catalogModels?.map { ($0.id, $0.name) } ?? listedModels?.filter(\.offered).map { ($0.name, $0.title) } ?? source.models
+    }
+    /// The levels the chat's model takes, where the agent lists them, else all the agent has.
+    var effortLevels: [String] { listedModel?.efforts ?? source.effortLevels }
+    /// The models the agent on the chat's machine lists, once asked.
+    private(set) var listedModels: [ListedModel]?
+    private var listedModel: ListedModel? { listedModels?.first { isCurrent(($0.name, $0.title)) } }
     /// What the agent calls its effort: Desert Ant's are editions.
     var effortTitle: String { source.effortTitle }
     /// For an agent that lists the models a machine fits and downloads them: its sheet's source.
@@ -181,12 +193,14 @@ final class Conversation: ScreenShowing {
     /// Asks the machine for the models the agent can switch to, for an agent that lists them.
     func loadModels() async {
         if let found = await catalog?.catalog(on: host) { catalogModels = found }
+        if let found = await source.listedModels(on: host), found != listedModels { listedModels = found }
     }
 
     /// Whether `model` is the one the conversation runs: by its id in the name shown, or by title.
     func isCurrent(_ model: (name: String, title: String)) -> Bool {
         guard let shown = modelName?.lowercased() else { return false }
         let title = model.title.lowercased()
+        if let alias = listedModels?.first(where: { $0.name == model.name })?.alias, alias.lowercased() == shown { return true }
         return shown.contains(model.name) || title == shown || title.hasPrefix(shown + " ·")
     }
     var canCycleModel: Bool { source.nextModelKey != nil }
