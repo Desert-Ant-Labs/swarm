@@ -68,6 +68,29 @@ import Foundation
         await step(.temperature(start.temperature ?? 0.6))
         await step(.context("64k"))
         await step(.context(start.contextMode ?? "auto"))
+        // Harness steps 2 to 5: modes, protected paths, command rules and skills.
+        if start.mode != nil {
+            for mode: ChatSettings.Mode in [.plan, .ask, .autoEdit, .ask, .plan, .autoEdit, .plan, .ask] { await step(.mode(mode)) }
+        } else {
+            log.write("skip modes: the chat reports no mode")
+        }
+        if start.protectedPaths != nil {
+            await step(.protect("pricing.md"))
+            await step(.protect("chapters/final/**"))
+            await step(.unprotect("pricing.md"))
+            await step(.clearProtected)
+        } else {
+            log.write("skip protected paths: the chat reports none")
+        }
+        await step(.allow("run:swift test"))
+        await step(.clearAllowList)
+        for _ in 0..<40 where !conversation.slashCommands.contains(where: { $0.tag != nil }) {
+            try? await Task.sleep(for: .milliseconds(250))
+        }
+        let skills = conversation.slashCommands.filter { $0.tag != nil }
+        if skills.isEmpty { failures += 1 }
+        log.write("\(skills.isEmpty ? "FAIL no skills in the slash menu" : "ok   skills")"
+            + " \(skills.map { "/\($0.name) [\($0.tag ?? "")]" }.joined(separator: " "))")
         if let web = start.webAccess, web != .off { await step(.web(web)) }
         log.write("EXIT \(failures) failed, ended at \(describe(conversation.reportedSettings))")
     }
@@ -136,7 +159,8 @@ import Foundation
     private static func describe(_ s: ChatSettings) -> String {
         func v<T>(_ x: T?) -> String { x.map { "\($0)" } ?? "-" }
         return "web=\(v(s.webAccess?.rawValue)) autoEdit=\(v(s.autoEdit?.rawValue)) rules=\(s.allowRules.map { "\($0)" } ?? "-") "
-            + "context=\(v(s.contextMode)) tools=\(v(s.tools)) limit=\(v(s.replyLimit)) temp=\(v(s.temperature)) writable=\(v(s.writable))"
+            + "context=\(v(s.contextMode)) tools=\(v(s.tools)) limit=\(v(s.replyLimit)) temp=\(v(s.temperature)) writable=\(v(s.writable)) "
+            + "mode=\(v(s.mode?.rawValue)) protected=\(s.protectedPaths.map { "\($0)" } ?? "-") kind=\(v(s.workspaceKind))"
     }
 
     private final class Log {
