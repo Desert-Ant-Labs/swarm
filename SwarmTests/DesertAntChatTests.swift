@@ -687,3 +687,12 @@ struct DesertAntDownloadsTests {
         #expect(!DesertAntDownloads.isPlain(""))
     }
 }
+
+struct ShiftTabModeTests {
+    @Test func shiftTabStepsThroughTheChatsModes() {
+        #expect(ComposerModel.mode(after: .plan, autoEditAllowed: true) == .ask)
+        #expect(ComposerModel.mode(after: .ask, autoEditAllowed: true) == .autoEdit)
+        #expect(ComposerModel.mode(after: .autoEdit, autoEditAllowed: true) == .plan)
+        #expect(ComposerModel.mode(after: .ask, autoEditAllowed: false) == .plan)
+    }
+}

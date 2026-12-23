@@ -1,7 +1,9 @@
 import SwiftUI
 
 /// A key the composer's text field passes to the slash-command list while it shows.
-enum ComposerListKey { case up, down, pick }
+/// A key the composer hands on: the arrows and Return for the slash-command list, and Shift-Tab,
+/// which steps through a chat's modes as it does in the chat itself.
+enum ComposerListKey { case up, down, pick, nextMode }
 
 /// The slash commands that match the draft, and the one the arrow keys are on.
 struct SlashCommandPicker: Equatable {
@@ -28,7 +30,7 @@ struct SlashCommandPicker: Equatable {
         switch key {
         case .up: index = (at + count - 1) % count
         case .down: index = (at + 1) % count
-        case .pick: break
+        case .pick, .nextMode: break
         }
     }
 }

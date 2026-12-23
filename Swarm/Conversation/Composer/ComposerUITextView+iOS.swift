@@ -22,6 +22,9 @@ final class ComposerUITextView: UITextView {
             take.wantsPriorityOverSystemBehavior = true
             commands.append(take)
         }
+        let nextMode = UIKeyCommand(title: "Next Mode", action: #selector(nextModeKey), input: "\t", modifierFlags: .shift)
+        nextMode.wantsPriorityOverSystemBehavior = true
+        commands.append(nextMode)
         if sendWithReturn {
             let newline = UIKeyCommand(input: "\r", modifierFlags: .shift, action: #selector(insertNewlineKey))
             newline.wantsPriorityOverSystemBehavior = true
@@ -44,6 +47,7 @@ final class ComposerUITextView: UITextView {
     }
 
     @objc private func listUp() { _ = onListKey?(.up) }
+    @objc private func nextModeKey() { _ = onListKey?(.nextMode) }
     @objc private func listDown() { _ = onListKey?(.down) }
     @objc private func listPick() { if onListKey?(.pick) != true { insertText("\n") } }
     @objc private func insertNewlineKey() { insertText("\n") }

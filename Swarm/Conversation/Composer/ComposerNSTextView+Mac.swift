@@ -64,6 +64,12 @@ final class ComposerNSTextView: NSTextView {
         super.insertTab(sender)
     }
 
+    /// Shift-Tab steps through a chat's modes, as in the chat itself.
+    override func insertBacktab(_ sender: Any?) {
+        if onListKey?(.nextMode) == true { return }
+        super.insertBacktab(sender)
+    }
+
     /// Command-Return sends; plain Return is a new line.
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         if event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,

@@ -123,6 +123,13 @@ final class ComposerModel {
     /// The arrow keys move through the commands, wrapping at the ends. Return sends a command
     /// typed in full, or completes the highlighted one for the next Return to send.
     func commandKey(_ key: ComposerListKey, send: () -> Void) -> Bool {
+        if key == .nextMode {
+            guard let mode = conversation.chatSettings.shownMode, conversation.chatSettings.mode != nil else { return false }
+            let next = Self.mode(after: mode, autoEditAllowed: conversation.chatSettings.writable != false
+                                 && conversation.chatSettings.hasFolder != false)
+            Task { await conversation.change(.mode(next)) }
+            return true
+        }
         if key == .pick, returnSends {
             if canSend { send() }
             return true
@@ -134,6 +141,16 @@ final class ComposerModel {
             commands.move(key)
         }
         return true
+    }
+
+    /// The mode Shift-Tab steps to, as the chat orders them: Plan, Ask, then Auto-edit where the
+    /// chat can write.
+    nonisolated static func mode(after mode: ChatSettings.Mode, autoEditAllowed: Bool) -> ChatSettings.Mode {
+        switch mode {
+        case .plan: .ask
+        case .ask: autoEditAllowed ? .autoEdit : .plan
+        case .autoEdit: .plan
+        }
     }
 
     // MARK: - Attachments
