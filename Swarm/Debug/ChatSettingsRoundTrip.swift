@@ -118,6 +118,7 @@ import Foundation
         switch change {
         case .web(let w): "web \(w.rawValue)"
         case .autoEdit(let a): "auto-edit \(a.rawValue)"
+        case .mode(let m): "mode \(m.rawValue)"
         case .allow(let r): "allow \(r)"
         case .disallow(let r): "remove \(r)"
         case .clearAllowList: "clear rules"

@@ -311,6 +311,23 @@ struct DesertAntChatTests {
         #expect(ScopedApproval.alwaysAllow([.init(key: "a", label: "Yes to notes.md for this session")]) == "Always allow")
     }
 
+    @Test func theModeComesFromTheFileAndGoesBackAsItsCommand() throws {
+        let file = #"{"schema":1,"pid":7,"state":"idle","working":false,"updatedAt":1,"contextMode":"auto","mode":"plan","autoEdit":false,"autoEditScope":"off"}"#
+        let s = try #require(DesertAntState.parse(file)).settings
+        #expect(s.mode == .plan && s.shownMode == .plan)
+        let plugin = DesertAntPlugin()
+        #expect(plugin.commands(for: .mode(.plan), from: s) == ["/mode plan"])
+        #expect(plugin.commands(for: .mode(.autoEdit), from: s) == ["/mode auto-edit"])
+        #expect(plugin.commands(for: .mode(.ask), from: s) == ["/mode ask"])
+        // From auto-edit, off clears what's saved for the project as well.
+        let editing = ChatSettings(autoEdit: .project, mode: .autoEdit)
+        #expect(plugin.commands(for: .mode(.ask), from: editing) == ["/auto-edit off"])
+        #expect(ChatSettingChange.mode(.ask).isMade(in: ChatSettings(autoEdit: .project, mode: .ask), before: editing))
+        // A chat without modes shows one from auto-edit.
+        #expect(ChatSettings(autoEdit: .chat).shownMode == .autoEdit)
+        #expect(ChatSettings(autoEdit: .off).shownMode == .ask)
+    }
+
     @Test func anApprovalsHeadingSplitsOffItsSize() {
         #expect(ScopedApproval.heading("Edit notes.md (+1 line)") == ("Edit notes.md", "+1 line"))
         #expect(ScopedApproval.heading("Edit post.md (+3 -2 lines)") == ("Edit post.md", "+3 -2 lines"))

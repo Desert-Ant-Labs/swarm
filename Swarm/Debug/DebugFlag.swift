@@ -51,6 +51,8 @@ enum DebugFlag: String, CaseIterable {
     case demoAutoEdit = "SWARM_DEMO_AUTO_EDIT"
     /// Demo mode: the Desert Ant chat's web goes without asking.
     case demoWebAlways = "SWARM_DEMO_WEB_ALWAYS"
+    /// Demo mode: the Desert Ant chat's mode, "plan", "ask" or "auto-edit"; Ask by default.
+    case demoMode = "SWARM_DEMO_MODE"
     /// Opens Chat Settings' Advanced section.
     case chatAdvanced = "SWARM_CHAT_ADVANCED"
     /// Scrolls Chat Settings to a section: allow, context or advanced.

@@ -59,18 +59,18 @@ struct AgentSettingsButton: View {
     }
     #endif
 
-    /// The model, then its effort or edition, then for a chat with auto-edit whether it edits
-    /// files unasked (Edit) or asks first (View). The web and the rest are in Chat Settings.
+    /// The model, then its effort or edition, then for a chat with modes how freely it works:
+    /// Plan, Ask or Edit. The web and the rest are in Chat Settings.
     private var label: some View {
             HStack(spacing: Space.xs) {
                 if let model = conversation.modelName { Text(model).foregroundStyle(.secondary) }
                 if let effort = conversation.effortName { dot; Text(effort).foregroundStyle(.tertiary) }
                 if conversation.hasChatSettings {
                     let settings = conversation.chatSettings
-                    if let scope = settings.autoEdit {
+                    if let mode = settings.shownMode {
                         dot
                         // Never the part cut short: it says whether edits go through unasked.
-                        Text(scope == .off ? "View" : "Edit").foregroundStyle(.secondary).fixedSize().layoutPriority(1)
+                        Text(Self.word(mode)).foregroundStyle(.secondary).fixedSize().layoutPriority(1)
                     }
                 }
                 Image(systemName: "chevron.up.chevron.down")
@@ -86,6 +86,14 @@ struct AgentSettingsButton: View {
     }
 
     private var dot: some View { Text("·").foregroundStyle(.tertiary) }
+
+    static func word(_ mode: ChatSettings.Mode) -> String {
+        switch mode {
+        case .plan: "Plan"
+        case .ask: "Ask"
+        case .autoEdit: "Edit"
+        }
+    }
 }
 
 #if os(iOS)

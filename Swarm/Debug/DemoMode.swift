@@ -166,6 +166,7 @@ enum DemoMode {
         s.web = true
         s.webAlways = DebugFlag.demoWebAlways.isSet
         s.autoEdit = DebugFlag.demoAutoEdit.isSet ? .project : .off
+        s.mode = DebugFlag.demoMode.value.flatMap(ChatSettings.Mode.init) ?? (DebugFlag.demoAutoEdit.isSet ? .autoEdit : .ask)
         s.allowRules = ["edit:docs/*.md", "git:stage", "web:docs.swift.org"]
         s.contextMode = "auto"
         s.tools = true

@@ -8,6 +8,9 @@ struct ChatSettings: Hashable, Codable, Sendable {
     /// Web requests go without asking (from v1.2).
     var webAlways: Bool?
     var autoEdit: AutoEdit?
+    /// How freely the model works (from v1.2's harness): planning only, asking before each edit
+    /// and command, or editing unasked.
+    var mode: Mode?
     /// The project's allowlist as the chat writes it: "edit:docs/*.md", "git:stage". Nil while no
     /// folder is connected, or for a chat that keeps none.
     var allowRules: [String]?
@@ -39,6 +42,13 @@ struct ChatSettings: Hashable, Codable, Sendable {
         case off, chat = "session", project
     }
 
+    enum Mode: String, Hashable, Codable, Sendable {
+        case plan, ask, autoEdit = "auto-edit"
+    }
+
+    /// The mode, or for a chat that reports only auto-edit, Ask or Auto-edit from it.
+    var shownMode: Mode? { mode ?? autoEdit.map { $0 == .off ? .ask : .autoEdit } }
+
     /// The web as one choice: off, asking before each request, or not asking.
     var webAccess: Web? {
         guard let web else { return nil }
@@ -56,6 +66,7 @@ struct ChatSettings: Hashable, Codable, Sendable {
         next.web = report.web ?? web
         next.webAlways = report.webAlways ?? webAlways
         next.autoEdit = report.autoEdit ?? autoEdit
+        next.mode = report.mode ?? mode
         next.contextMode = report.contextMode ?? contextMode
         next.tools = report.tools ?? tools
         next.temperature = report.temperature ?? temperature
@@ -135,6 +146,7 @@ struct ChatSettings: Hashable, Codable, Sendable {
 enum ChatSettingChange: Equatable, Sendable {
     case web(ChatSettings.Web)
     case autoEdit(ChatSettings.AutoEdit)
+    case mode(ChatSettings.Mode)
     case allow(String)
     case disallow(String)
     case clearAllowList
@@ -154,7 +166,12 @@ enum ChatSettingChange: Equatable, Sendable {
             // Off keeps the always choice: the chat holds it for when web is back on.
             s.web = access != .off
             if access != .off { s.webAlways = access == .always }
-        case .autoEdit(let scope): s.autoEdit = scope
+        case .autoEdit(let scope):
+            s.autoEdit = scope
+            if s.mode != nil { s.mode = scope == .off ? .ask : .autoEdit }
+        case .mode(let mode):
+            s.mode = mode
+            if mode != .autoEdit, s.autoEdit != nil { s.autoEdit = .off }
         case .allow(let rule): s.allowRules = (s.allowRules ?? []) + [rule]
         case .disallow(let rule): s.allowRules = s.allowRules?.filter { $0 != rule }
         case .clearAllowList: s.allowRules = s.allowRules.map { _ in [] }
@@ -175,6 +192,9 @@ enum ChatSettingChange: Equatable, Sendable {
     func isMade(in report: ChatSettings, before: ChatSettings) -> Bool {
         if case .allow = self { return report.allowRules != before.allowRules }
         if case .protect = self { return report.protectedPaths != before.protectedPaths }
+        // The mode and auto-edit move together, so each counts made by its own field.
+        if case .mode(let mode) = self { return report.mode == mode }
+        if case .autoEdit(let scope) = self { return report.autoEdit == scope }
         var made = report
         apply(to: &made)
         return made == report

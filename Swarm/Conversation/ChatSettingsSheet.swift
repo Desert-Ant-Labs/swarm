@@ -12,6 +12,8 @@ struct ChatSettingsSheet: View {
     @State private var changingFolder = false
     /// Auto-edit's scope waiting for the go ahead, turned on from Off.
     @State private var confirmingAutoEdit: ChatSettings.AutoEdit?
+    /// Auto-edit picked as the mode: asks first, and for this chat or the project.
+    @State private var choosingAutoEdit = false
     @State private var advanced = false
 
     private var settings: ChatSettings { conversation.chatSettings }
@@ -79,9 +81,20 @@ struct ChatSettingsSheet: View {
             }
             Button("Cancel", role: .cancel) {}
         } message: { _ in
-            Text(settings.isWriting
-                 ? "The model edits unlocked files in \(folderName) without asking. Locked lines and protected files still ask, and every edit saves a backup (/revert or /history)."
-                 : "The model edits unlocked files in \(folderName) without asking. Locked lines, protected files and Git actions still ask, and every edit saves a backup (/revert or /history).")
+            autoEditWarning
+        }
+        .alert("Edit files without asking?", isPresented: $choosingAutoEdit) {
+            Button("For This Chat") {
+                Haptics.confirm()
+                Task { await conversation.change(.mode(.autoEdit)) }
+            }
+            Button("For This Project") {
+                Haptics.confirm()
+                Task { await conversation.change(.autoEdit(.project)) }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            autoEditWarning
         }
         #if DEBUG
         .onAppear { if DebugFlag.chatAdvanced.isSet { advanced = true } }
@@ -157,7 +170,12 @@ struct ChatSettingsSheet: View {
     private var permissionsSection: some View {
         Section("Permissions") {
             if let access = settings.webAccess { webRow(access) }
-            if let scope = settings.autoEdit {
+            if let mode = settings.mode {
+                modeRow(mode)
+                if mode == .autoEdit {
+                    AutoEditBanner(scope: settings.autoEdit == .project ? .project : .chat, folder: folderName) { change(.mode(.ask)) }
+                }
+            } else if let scope = settings.autoEdit {
                 autoEditRow(scope)
                 if scope != .off { AutoEditBanner(scope: scope, folder: folderName) { change(.autoEdit(.off)) } }
             }
@@ -183,6 +201,30 @@ struct ChatSettingsSheet: View {
         case .off: "The model can't search or read pages."
         case .ask: "Each search and page read asks first."
         case .always: "Public searches and page reads run without asking. Local and private addresses stay blocked."
+        }
+    }
+
+    /// Plan, Ask or Auto-edit, for a chat that has modes; Auto-edit is left out while there's no
+    /// folder it could write to.
+    private func modeRow(_ mode: ChatSettings.Mode) -> some View {
+        let blocked = autoEditBlocked != nil && mode != .autoEdit
+        return SettingRow(title: "Mode", symbol: "slider.horizontal.3",
+                          note: blocked ? autoEditBlocked : Self.modeNote(mode), noteIsWarning: false) {
+            Picker("Mode", selection: Binding(get: { mode }, set: { next in
+                if next == .autoEdit, mode != .autoEdit { choosingAutoEdit = true } else { change(.mode(next)) }
+            })) {
+                Text("Plan").tag(ChatSettings.Mode.plan)
+                Text("Ask").tag(ChatSettings.Mode.ask)
+                if !blocked { Text("Auto-edit").tag(ChatSettings.Mode.autoEdit) }
+            }
+        }
+    }
+
+    private static func modeNote(_ mode: ChatSettings.Mode) -> String? {
+        switch mode {
+        case .plan: "The model reads and plans. It edits nothing and runs nothing until you switch to Ask."
+        case .ask: "Each edit and command asks first."
+        case .autoEdit: nil
         }
     }
 
@@ -249,6 +291,12 @@ struct ChatSettingsSheet: View {
     /// The folder the chat's file tools reach: none when it reports none connected, though its
     /// pane sits in one.
     private var folder: String? { settings.hasFolder == false ? nil : conversation.workingFolder }
+
+    private var autoEditWarning: Text {
+        Text(settings.isWriting
+             ? "The model edits unlocked files in \(folderName) without asking. Locked lines and protected files still ask, and every edit saves a backup (/revert or /history)."
+             : "The model edits unlocked files in \(folderName) without asking. Locked lines, protected files and Git actions still ask, and every edit saves a backup (/revert or /history).")
+    }
 
     /// The folder as the chat reads it, for the words and icon that fit a writer or a coder.
     private var kindTitle: String? {
@@ -354,7 +402,7 @@ private struct AccessBadge: View {
     }
 }
 
-/// Says auto-edit is on, in amber so it's hard to forget, with Turn Off at hand.
+/// Says where auto-edit is on and what that means, with Turn Off at hand.
 private struct AutoEditBanner: View {
     let scope: ChatSettings.AutoEdit
     let folder: String
@@ -362,10 +410,11 @@ private struct AutoEditBanner: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: Space.m) {
-            Image(systemName: "exclamationmark.triangle.fill")
-                .foregroundStyle(Theme.warning)
+            Image(systemName: "pencil.line")
+                .foregroundStyle(.secondary)
+                .frame(width: Size.rowIcon)
             VStack(alignment: .leading, spacing: Space.xxs) {
-                Text(scope == .project ? "Auto-edit is on for \(folder)" : "Auto-edit is on for this chat")
+                Text(scope == .project ? "On for \(folder)" : "On for this chat")
                     .font(.subheadline.weight(.semibold))
                 Text("Edits to unlocked files go through without asking. Every edit saves a backup.")
                     .font(.footnote)
@@ -376,10 +425,8 @@ private struct AutoEditBanner: View {
             Button("Turn Off", action: turnOff)
                 .buttonStyle(.bordered)
                 .controlSize(.small)
-                .tint(Theme.warning)
         }
         .padding(.vertical, Space.xs)
-        .listRowBackground(Theme.warning.opacity(0.12))
         .transition(.opacity)
     }
 }

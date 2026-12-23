@@ -56,6 +56,7 @@ struct DesertAntState: Decodable, Equatable, Sendable {
     var autoEditScope: String?
     var projectAllowRules: [String]?
     var protectedPaths: [String]?
+    var mode: String?
     var workspaceKind: String?
     var contextMode: String?
     /// The connected folder, missing while none is.
@@ -153,6 +154,7 @@ struct DesertAntState: Decodable, Equatable, Sendable {
         s.contextMode = contextMode.map(ChatSettings.contextMode(reported:))
         s.maxContext = maxContextWindow
         s.protectedPaths = protectedPaths
+        s.mode = mode.flatMap(ChatSettings.Mode.init)
         s.workspaceKind = workspaceKind
         // From v1.2 (which reports the context mode) the file names the folder whenever one is connected.
         if contextMode != nil { s.hasFolder = dir != nil }

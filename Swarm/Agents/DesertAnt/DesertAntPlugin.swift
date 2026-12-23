@@ -38,6 +38,10 @@ struct DesertAntPlugin: AgentPlugin {
         case .autoEdit(.off): ["/auto-edit off"]
         case .autoEdit(.chat): ["/auto-edit on"]
         case .autoEdit(.project): ["/auto-edit save"]
+        case .mode(.plan): ["/mode plan"]
+        // Off clears auto-edit saved for the project too, which /mode ask leaves.
+        case .mode(.ask): current.shownMode == .autoEdit ? ["/auto-edit off"] : ["/mode ask"]
+        case .mode(.autoEdit): ["/mode auto-edit"]
         case .allow(let rule): ["/allow \(rule)"]
         case .disallow(let rule): ["/allow rm \(rule)"]
         case .clearAllowList: ["/allow clear"]
