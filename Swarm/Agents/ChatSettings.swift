@@ -175,7 +175,8 @@ enum ChatSettingChange: Equatable, Sendable {
         case .allow(let rule): s.allowRules = (s.allowRules ?? []) + [rule]
         case .disallow(let rule): s.allowRules = s.allowRules?.filter { $0 != rule }
         case .clearAllowList: s.allowRules = s.allowRules.map { _ in [] }
-        case .protect(let path): s.protectedPaths = (s.protectedPaths ?? []) + [path]
+        case .protect(let path):
+            if s.protectedPaths?.contains(path) != true { s.protectedPaths = (s.protectedPaths ?? []) + [path] }
         case .unprotect(let path): s.protectedPaths = s.protectedPaths?.filter { $0 != path }
         case .clearProtected: s.protectedPaths = s.protectedPaths.map { _ in [] }
         case .context(let mode): s.contextMode = mode
