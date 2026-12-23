@@ -6,6 +6,7 @@ import Foundation
 /// the shown value ever fell back before it did (SWARM_CHAT_ROUNDTRIP, SWARM_ANSWER).
 @MainActor enum ChatSettingsRoundTrip {
     static func run(_ conversation: Conversation, folder: String) async {
+        if folder.hasSuffix("-watch") { return await watch(conversation, folder: folder) }
         let log = Log(folder: folder)
         for _ in 0..<240 where !conversation.reportedSettings.isComplete {
             try? await Task.sleep(for: .milliseconds(250))
@@ -69,6 +70,20 @@ import Foundation
         await step(.context(start.contextMode ?? "auto"))
         if let web = start.webAccess, web != .off { await step(.web(web)) }
         log.write("EXIT \(failures) failed, ended at \(describe(conversation.reportedSettings))")
+    }
+
+    /// Logs the settings as they arrive for 40s after the chat opens, and what the session held before.
+    static func watch(_ conversation: Conversation, folder: String) async {
+        let log = Log(folder: folder)
+        log.write("saved \(conversation.session.screen.settings.map(describe) ?? "-")")
+        let began = Date.now
+        var last = ""
+        while Date.now.timeIntervalSince(began) < 40 {
+            let now = describe(conversation.reportedSettings)
+            if now != last { log.write("\(Int(Date.now.timeIntervalSince(began) * 1000))ms \(now)"); last = now }
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        log.write("EXIT")
     }
 
     /// Waits for an approval, draws the window, and answers with `spec`'s key ("p" or "p,90" to
