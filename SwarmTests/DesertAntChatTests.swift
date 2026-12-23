@@ -263,6 +263,13 @@ struct DesertAntChatTests {
         #expect(ClaudePlugin().commands(for: .web(.off), from: off).isEmpty)
     }
 
+    @Test func aSlidersTemperatureMatchesTheReportedTenth() {
+        let before = ChatSettings(temperature: 0.6)
+        let change = ChatSettingChange.temperature(0.1 * 3)
+        #expect(change.isMade(in: ChatSettings(temperature: 0.3), before: before))
+        #expect(!change.isMade(in: before, before: before))
+    }
+
     @Test func aChangeShowsUntilTheChatReportsIt() {
         let t0 = Date(timeIntervalSince1970: 1000)
         let before = ChatSettings(web: true, webAlways: false, allowRules: [])

@@ -53,6 +53,10 @@ struct ChatSettings: Hashable, Codable, Sendable {
         return next
     }
 
+    /// A temperature to the tenth the chat takes it in, so a slider's 0.30000000000000004 and a
+    /// report's 0.30000001 read as the same 0.3.
+    static func rounded(_ t: Double) -> Double { (t * 10).rounded() / 10 }
+
     /// The context sizes a chat takes, as `/context` names them, with their labels.
     static let contextModes: [(mode: String, label: String)] = [
         ("auto", "Auto"), ("32k", "32K"), ("64k", "64K"), ("128k", "128K"),
@@ -107,7 +111,7 @@ enum ChatSettingChange: Equatable, Sendable {
         case .compact: break
         case .tools(let on): s.tools = on
         case .replyLimit(let limit): s.replyLimit = limit
-        case .temperature(let t): s.temperature = t
+        case .temperature(let t): s.temperature = ChatSettings.rounded(t)
         }
     }
 

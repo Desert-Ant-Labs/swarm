@@ -146,7 +146,7 @@ struct DesertAntState: Decodable, Equatable, Sendable {
         s.contextMode = contextMode
         s.tools = toolsEnabled
         s.replyLimit = maxTokens
-        s.temperature = temperature
+        s.temperature = temperature.map(ChatSettings.rounded)
         return s
     }
 
