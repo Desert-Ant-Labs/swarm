@@ -48,8 +48,6 @@ struct TextPane: View {
     @State private var agentWorkedAt: Date?
     @State private var showsChange = false
     @State private var showsVersions = false
-    /// The room the editor leaves at its top for the notice over it.
-    @State private var noticeHeight: CGFloat = 0
     @State private var debounce: Task<Void, Never>?
     @Environment(\.isRegularWidth) private var isRegularWidth
     @Environment(\.panelShowsClose) private var hasClose
@@ -91,9 +89,13 @@ struct TextPane: View {
         Group {
             content
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                // Above the text rather than over it, so it doesn't hide the lines it's about.
-                .safeAreaInset(edge: .top, spacing: 0) {
-                    if !presenting, mode == .preview { notice }
+                // With room of its own rather than over the text, so it doesn't hide the lines it's about.
+                .safeAreaInset(edge: FileNotice.edge, spacing: 0) {
+                    if !presenting, mode == .preview, showsNotice {
+                        notice
+                            .padding(.horizontal, Space.m)
+                            .padding(FileNotice.edge == .top ? .top : .bottom, FileNotice.edge == .top ? FileNotice.gap : FormatBar.margin)
+                    }
                 }
                 .scrollEdgeEffectStyle(.soft, for: [.top, .bottom])
                 .documentBackground()
@@ -175,7 +177,9 @@ struct TextPane: View {
             // A line to start typing on, which brings up the keyboard.
             if mode == .edit, let line = Int(DebugFlag.fileEdit.value ?? ""), line > 1 { editLine = line }
             showsVersions = DebugFlag.fileVersions.isSet
-            if DebugFlag.fileChange.isSet {
+            if DebugFlag.fileChange.value == "conflict" {
+                doc.conflict = true
+            } else if DebugFlag.fileChange.isSet {
                 agentWorkedAt = .now
                 doc.demoHostChange { $0.replacingOccurrences(of: "Our 18 specialized models run up to 3x faster than generic runtimes, on the device.", with: "Our 18 specialized models run on the device, up to 3x faster than generic runtimes.\n\nThey start in under a second.") }
             }
@@ -426,11 +430,13 @@ struct TextPane: View {
         }
     }
 
+    private var showsNotice: Bool { doc.conflict || doc.hostChange != nil }
+
     private var notice: some View { FileNotice(doc: doc, changedBy: changedBy) { showsChange = true } }
 
     private var editorView: some View {
         SourceEditor(text: $doc.text, fileName: doc.name, proseSize: doc.isMarkdown ? Self.baseSize : nil,
-                     focusLine: editLine, findRequest: findRequest, editor: doc.isMarkdown ? editor : nil, topInset: doc.conflict || doc.hostChange != nil ? noticeHeight : 0,
+                     focusLine: editLine, findRequest: findRequest, editor: doc.isMarkdown ? editor : nil, noticeInset: showsNotice ? FileNotice.height + FileNotice.gap : 0,
                      menuItems: { selectionItems($0, text: doc.text) })
             #if os(iOS)
             // The text runs under the bars and the home indicator, as the preview's does.
@@ -441,9 +447,15 @@ struct TextPane: View {
             .overlay { if doc.isMarkdown { EditorLockMarks(editor: editor, marks: marks, unlock: unlock) } }
             .focusedSceneValue(doc.isMarkdown ? editor : nil)
             .overlay(alignment: .top) {
-                notice.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { noticeHeight = $0 }
+                if FileNotice.edge == .top { notice.padding(.top, FileNotice.gap).padding(.horizontal, Space.m) }
             }
-            .overlay(alignment: .bottom) { if doc.isMarkdown, FormatBar.isUsed { FormatBar(editor: editor) } }
+            .overlay(alignment: .bottom) {
+                VStack(spacing: FileNotice.gap) {
+                    if FileNotice.edge == .bottom { notice }
+                    if doc.isMarkdown, FormatBar.isUsed { FormatBar(editor: editor) }
+                }
+                .padding(FormatBar.margin)
+            }
     }
 
     /// The menu of lines selected in the editor: quote them to the chat, and lock or unlock them.
@@ -680,7 +692,7 @@ struct TextPane: View {
                 allPaths: MarkdownExport.imagePaths(in: preview, baseURL: base),
                 host: doc.host
             ) { previewImage = nil }
-            .frame(minWidth: 760, idealWidth: 960, minHeight: 540, idealHeight: 720)
+            .fileSheet()
         }
         #endif
     }

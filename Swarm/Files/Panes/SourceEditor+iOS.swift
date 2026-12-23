@@ -15,8 +15,8 @@ struct SourceEditor: UIViewRepresentable {
     var findRequest = 0
     /// Prose's commands and marks, kept by the pane so its bar and menus reach the text.
     var editor: EditorController? = nil
-    /// Room at the top for what the pane lays over it, which the text scrolls under.
-    var topInset: CGFloat = 0
+    /// Room at the top for the pane's notice, which the text scrolls under.
+    var noticeInset: CGFloat = 0
     /// Commands for the selected lines in the text's menu, such as Lock.
     var menuItems: (ClosedRange<Int>) -> [TextMenuItem] = { _ in [] }
 
@@ -73,9 +73,9 @@ struct SourceEditor: UIViewRepresentable {
 
     func updateUIView(_ view: UITextView, context: Context) {
         context.coordinator.parent = self
-        if view.contentInset.top != topInset {
+        if view.contentInset.top != noticeInset {
             let atTop = view.contentOffset.y <= -view.adjustedContentInset.top + 1
-            view.contentInset.top = topInset
+            view.contentInset.top = noticeInset
             if atTop { view.contentOffset.y = -view.adjustedContentInset.top }
         }
         if view.text != text {

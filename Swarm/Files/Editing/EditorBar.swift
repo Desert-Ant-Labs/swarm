@@ -42,13 +42,13 @@ struct FormatBar: View {
     static let isUsed = true
     private static let height: CGFloat = 36
     private static let button = CGSize(width: 32, height: 28)
-    private static let margin = Space.l
+    static let margin = Space.l
     #else
     /// An iPhone has them on its keyboard instead, see `EditorKeyboardBar`.
     static var isUsed: Bool { UIDevice.current.userInterfaceIdiom == .pad }
     private static let height: CGFloat = 48
     private static let button = CGSize(width: 44, height: 40)
-    private static let margin = Space.m
+    static let margin = Space.m
     #endif
     /// The room the text keeps at its end, to scroll clear of the bar.
     static var room: CGFloat { height + margin * 2 }
@@ -82,7 +82,6 @@ struct FormatBar: View {
         .buttonStyle(.borderless)
         .controlSize(.large)
         .tint(.primary)
-        .padding(Self.margin)
     }
 
     private func groups(_ words: [MarkdownCommand], _ lines: [MarkdownCommand]) -> some View {

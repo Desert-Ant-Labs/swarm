@@ -213,8 +213,6 @@ struct GitSheet<Content: View>: View {
                 }
         }
         .leadingSheet()
-        #if os(macOS)
-        .frame(minWidth: 640, idealWidth: 820, minHeight: 480, idealHeight: 680)
-        #endif
+        .fileSheet(maxWidth: 1200)
     }
 }

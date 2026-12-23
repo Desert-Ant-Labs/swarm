@@ -58,9 +58,7 @@ struct VersionsSheet: View {
             if let id = DebugFlag.fileVersions.value, versions?.contains(where: { $0.id == id }) == true { path = [id] }
             #endif
         }
-        #if os(macOS)
-        .frame(minWidth: 560, idealWidth: 720, minHeight: 420, idealHeight: 640)
-        #endif
+        .fileSheet(maxWidth: 1200)
     }
 }
 

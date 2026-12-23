@@ -86,6 +86,11 @@ struct ConversationView: View {
             }
             .onDisappear { conversation.stop(for: watcher) }
             #if DEBUG
+            .background {
+                if let path = DebugFlag.openImage.value, let data = FileManager.default.contents(atPath: path) {
+                    ImageStrip(items: [MediaItem(id: path, direction: .sent, source: .inline(data))], direction: .sent, host: conversation.host).opacity(0)
+                }
+            }
             .task {
                 if DebugFlag.demoDrop.isSet { window.dropOverWindow = true }
                 guard let sheet = DebugFlag.demoChatSheet.value.flatMap(ConversationSheet.init) else { return }

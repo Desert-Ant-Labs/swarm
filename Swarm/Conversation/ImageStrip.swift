@@ -53,10 +53,17 @@ struct ImageStrip: View {
         .sheet(item: $opened) { item in
             macViewer(shown ?? item)
                 .background { arrowKeys }
-                .frame(minWidth: 760, idealWidth: 960, minHeight: 540, idealHeight: 720)
+                .fileSheet()
         }
         #endif
         .onChange(of: opened) { _, new in if new == nil { shown = nil } }
+        #if DEBUG
+        .task {
+            guard DebugFlag.openImage.isSet else { return }
+            try? await Task.sleep(for: .seconds(3))
+            opened = items.first
+        }
+        #endif
     }
 
     /// Left and right go to the conversation's image before and after.

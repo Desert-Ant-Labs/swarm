@@ -89,9 +89,13 @@ enum DebugFlag: String, CaseIterable {
     case dropFiles = "SWARM_DROP_FILES"
     /// Demo mode: the chat looks as it does with an image dragged over it.
     case demoDrop = "SWARM_DEMO_DROP"
+    /// Demo mode: Model Location is open in the Model sheet, or in New Session.
+    case demoModelLocation = "SWARM_DEMO_MODEL_LOCATION"
+    /// An image file on this device, open as an image in the conversation is.
+    case openImage = "SWARM_OPEN_IMAGE"
     /// Opens text files in the editor.
     case fileEdit = "SWARM_FILE_EDIT"
-    /// Shows the open file as if its chat had just changed it.
+    /// Shows the open file as if its chat had just changed it, or with `conflict` the lines you changed.
     case fileChange = "SWARM_FILE_CHANGE"
     /// Opens the file's versions, on the one with this id if there is one.
     case fileVersions = "SWARM_FILE_VERSIONS"

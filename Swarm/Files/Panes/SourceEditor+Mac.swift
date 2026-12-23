@@ -15,8 +15,8 @@ struct SourceEditor: NSViewRepresentable {
     var findRequest = 0
     /// Prose's commands and marks, kept by the pane so its bar and menus reach the text.
     var editor: EditorController? = nil
-    /// Room at the top for what the pane lays over it, which the text scrolls under.
-    var topInset: CGFloat = 0
+    /// Room at the end for the pane's notice, on top of the format bar's, so the last lines scroll clear.
+    var noticeInset: CGFloat = 0
     /// Commands for the selected lines in the text's menu, such as Lock.
     var menuItems: (ClosedRange<Int>) -> [TextMenuItem] = { _ in [] }
 
@@ -58,7 +58,6 @@ struct SourceEditor: NSViewRepresentable {
             scroll.contentView.postsBoundsChangedNotifications = true
             context.coordinator.observeScroll(of: scroll.contentView)
             scroll.automaticallyAdjustsContentInsets = false
-            scroll.contentInsets.bottom = FormatBar.room
         } else {
             view.font = Theme.gridFont(Theme.monoUI(CodeView.fontSize))
             view.isAutomaticSpellingCorrectionEnabled = false
@@ -77,11 +76,8 @@ struct SourceEditor: NSViewRepresentable {
     func updateNSView(_ scroll: NSScrollView, context: Context) {
         context.coordinator.parent = self
         guard let view = scroll.documentView as? NSTextView else { return }
-        if scroll.contentInsets.top != topInset {
-            let atTop = scroll.contentView.bounds.minY <= -scroll.contentInsets.top + 1
-            scroll.contentInsets.top = topInset
-            if atTop { scroll.contentView.scroll(to: NSPoint(x: 0, y: -topInset)) }
-        }
+        let room = (proseSize == nil ? 0 : FormatBar.room) + noticeInset
+        if scroll.contentInsets.bottom != room { scroll.contentInsets.bottom = room }
         if view.string != text {
             view.textStorage?.replaceChanged(with: text)
             view.undoManager?.removeAllActions()
