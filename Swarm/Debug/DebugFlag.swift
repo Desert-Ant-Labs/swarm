@@ -57,7 +57,8 @@ enum DebugFlag: String, CaseIterable {
     case demoMode = "SWARM_DEMO_MODE"
     /// Opens Chat Settings' Advanced section.
     case chatAdvanced = "SWARM_CHAT_ADVANCED"
-    /// Scrolls Chat Settings to a section: allow, protect, skills, context or advanced.
+    /// Scrolls Chat Settings to a section: allow, protect, skills, context or advanced;
+    /// "model" opens the Model sheet over it.
     case chatScroll = "SWARM_CHAT_SCROLL"
     /// Mac: draws each window, sheets included, to `window-<n>.png` after 12s, in a folder of
     /// this name in the sandbox's tmp (`~/Library/Containers/<bundle id>/Data/tmp/<name>`), for a

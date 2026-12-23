@@ -56,7 +56,7 @@ struct ChatSettingsSheet: View {
             .task {
                 guard let to = DebugFlag.chatScroll.value else { return }
                 try? await Task.sleep(for: .seconds(1))
-                proxy.scrollTo(to, anchor: .top)
+                if to == "model" { choosingModel = true } else { proxy.scrollTo(to, anchor: .top) }
             }
             #endif
             }
@@ -105,6 +105,7 @@ struct ChatSettingsSheet: View {
         }
         #if DEBUG
         .onAppear { if DebugFlag.chatAdvanced.isSet { advanced = true } }
+        .task { if DebugFlag.demoModelLocation.isSet { try? await Task.sleep(for: .seconds(1)); choosingModel = true } }
         #endif
         #if os(macOS)
         // A grouped form takes all the width it's offered, so the sheet's width is set outright.

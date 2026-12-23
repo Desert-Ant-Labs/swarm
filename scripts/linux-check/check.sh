@@ -205,6 +205,15 @@ touch -t 202001010000 "$c/image-old2.png"
 run_script "$S/scan-cleanup.sh" > /dev/null 2>&1
 [ -e "$c/image-old2.png" ] && pass "cleanup runs once a day" || bad "cleanup ran twice in a day"
 
+# ---- Model Location: the drives, with a stand-in for da ---------------------------------------
+if [ -f "$S/model-location.sh" ]; then
+  mkdir -p "$HOME/.local/bin" "/mnt/not a drive"
+  printf '#!/bin/sh\necho "{\\"path\\": \\"/x\\"}"\n' > "$HOME/.local/bin/da"; chmod +x "$HOME/.local/bin/da"
+  out=$(run_script "$S/model-location.sh" 2>&1); rm "$HOME/.local/bin/da"
+  echo "$out" | grep -qE '^@H [0-9]+$' && ! echo "$out" | grep -qE 'not a drive|^@V *$|rror|not found' \
+    && pass "model location reads the room left" || bad "model location: $out"
+fi
+
 # ---- swarm, the sh build for hosts without the Swift one -------------------------------------
 if [ -f "$S/swarm-command.sh" ]; then
   W="$HOME/swarm"; cp "$S/swarm-command.sh" "$W"; chmod 700 "$W"

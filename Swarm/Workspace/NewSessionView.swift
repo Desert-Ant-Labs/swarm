@@ -18,6 +18,7 @@ struct NewSessionView: View {
     @State private var modelID = ""
     /// Counts Try Again's taps: part of the Model row's task id, so a tap reads the models again.
     @State private var modelsReload = 0
+    @State private var choosingModelLocation = false
     /// Whether the folder exists on the machine; nil until the check answers.
     @State private var folderExists: Bool?
     /// The name filled in from the folder, replaced while it's still what's in the field.
@@ -51,7 +52,7 @@ struct NewSessionView: View {
                                     .font(.caption.weight(.semibold))
                                     .foregroundStyle(.tertiary)
                             }
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Self.value)
                         }
                     }
                     HStack {
@@ -80,7 +81,7 @@ struct NewSessionView: View {
                                     .font(.caption.weight(.semibold))
                                     .foregroundStyle(.tertiary)
                             }
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Self.value)
                         }
                     }
                     if agent?.launchModels != nil { modelRow }
@@ -126,6 +127,11 @@ struct NewSessionView: View {
             .sheetForm()
             .animation(Motion.quick, value: hostName)
             .navigationTitle("New Session")
+            .navigationDestination(isPresented: $choosingModelLocation) {
+                if let agent, let storage = agent.modelStorage, let host = model.hosts.host(named: hostName) {
+                    ModelLocationView(storage: storage, agent: agent, host: host) { modelsReload += 1 }
+                }
+            }
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
@@ -154,6 +160,14 @@ struct NewSessionView: View {
             directoryFocused = true
         }
         .task(id: hostName) { await findAgents(on: hostName) }
+        #if DEBUG
+        .task {
+            guard DebugFlag.demoModelLocation.isSet else { return }
+            agentKind = DesertAntPlugin().kind.rawValue
+            try? await Task.sleep(for: .seconds(2))
+            choosingModelLocation = true
+        }
+        #endif
         .task(id: [hostName, agentKind, String(modelsReload)]) { await findModels() }
         .task(id: [hostName, folder]) { await checkFolder() }
         .onChange(of: hostName) { old, new in
@@ -175,12 +189,17 @@ struct NewSessionView: View {
                 ForEach(models) { m in
                     Toggle(isOn: Binding(get: { modelID == m.id }, set: { if $0 { modelID = m.id } })) {
                         Text(m.name)
-                        if let detail = m.detail { Text(detail) }
+                        if let detail = m.blocked ?? m.detail { Text(detail) }
                     }
+                    .disabled(m.blocked != nil)
                 }
             }
         }
     }
+
+    /// A row's value. The color itself: `.secondary` in a menu's label fades the tint instead,
+    /// which is dim in dark mode.
+    private static let value = Color.secondary
 
     private var modelRow: some View {
         HStack {
@@ -189,24 +208,27 @@ struct NewSessionView: View {
             switch models {
             case .ready(let list) where !list.isEmpty:
                 Menu {
-                    modelSection("Available", list.filter(\.onMachine))
-                    modelSection("Download", list.filter { !$0.onMachine })
+                    modelSection("Available", list.filter { $0.onMachine && $0.blocked == nil })
+                    modelSection("Download", list.filter { !$0.onMachine && $0.blocked == nil })
+                    modelSection("Can\u{2019}t Run on \(hostName)", list.filter { $0.blocked != nil })
+                    if agent?.modelStorage != nil {
+                        Section { Button("Model Location…") { choosingModelLocation = true } }
+                    }
                 } label: {
                     HStack(spacing: Space.s) {
                         // A download's size under its name, so the cost stays with the choice.
                         VStack(alignment: .trailing, spacing: 1) {
-                            Text(pickedModel?.name ?? "")
+                            Text(pickedModel?.name ?? "None")
                             if let detail = pickedModel?.detail, pickedModel?.onMachine == false {
-                                Text(detail)
-                                    .font(.caption2)
-                                    .foregroundStyle(.tertiary)
+                                // In the name's gray: a lighter one on top of it was barely readable.
+                                Text(detail).font(.footnote)
                             }
                         }
                         Image(systemName: "chevron.up.chevron.down")
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(.tertiary)
                     }
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Self.value)
                 }
             case .ready:
                 Text("None").foregroundStyle(.secondary)
@@ -228,7 +250,7 @@ struct NewSessionView: View {
     /// The model Start uses, for an agent that lists them.
     private var pickedModel: AgentModel? {
         guard agent?.launchModels != nil, case .ready(let list) = models else { return nil }
-        return list.first { $0.id == modelID }
+        return list.first { $0.id == modelID && $0.blocked == nil }
     }
 
     /// An agent that lists models starts only on one of them. Attaching starts nothing.
@@ -265,6 +287,7 @@ struct NewSessionView: View {
     /// The model the row picks: the one already picked when it's still listed, else the one
     /// last started on this machine, else the first.
     nonisolated static func modelChoice(in models: [AgentModel], keeping current: String?, remembered: String?) -> String {
+        let models = models.filter { $0.blocked == nil }
         if let current, models.contains(where: { $0.id == current }) { return current }
         return models.first { $0.id == remembered }?.id ?? models.first?.id ?? ""
     }
@@ -389,7 +412,9 @@ struct NewSessionView: View {
         guard let agent, agent.launchModels != nil else { return nil }
         switch models {
         case .failed(let problem): return problem
-        case .ready(let list) where list.isEmpty: return "No \(agent.name) model runs on \(hostName)."
+        case .ready(let list) where list.allSatisfy { $0.blocked != nil }:
+            // The smallest is last, and the first to fit once there's room.
+            return "No \(agent.name) model runs on \(hostName)." + (list.last?.blocked.map { " The smallest: \($0.prefix(1).lowercased() + $0.dropFirst())." } ?? "")
         default:
             guard let pickedModel, pickedModel.detail == nil else { return nil }
             return "\(pickedModel.name) isn't on \(hostName) yet. Start downloads it first\(pickedModel.detail.map { ", \($0)" } ?? "")."

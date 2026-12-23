@@ -34,6 +34,7 @@ struct LinuxScriptDump {
             "scan-cursor.sh": HostScan.script(sockets: [Self.socket], log: .from(placeholderCursor), cleanup: false),
             "scan-skip.sh": HostScan.script(sockets: [Self.socket], log: .skip, cleanup: false),
             "scan-cleanup.sh": HostScan.script(sockets: [Self.socket], log: .from(nil), cleanup: true),
+            "model-location.sh": DesertAntStorage.readScript,
             "stream.sh": HostScan.streamScript(sockets: [Self.socket], log: nil, cleanup: false),
             "commands.sh": HostCommands.stream.script,
             "follow.sh": TranscriptStream.command(following: "@PATH@", from: 123456789,

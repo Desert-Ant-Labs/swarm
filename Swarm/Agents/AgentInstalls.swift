@@ -29,16 +29,22 @@ enum AgentInstalls {
     }
 
     /// The models read for `agent` on `host` last time, so New Session shows them at once
-    /// while it reads them again.
+    /// while it reads them again. Nil when one had no room there: space gets freed and models move
+    /// to another drive, so what doesn't fit is only shown as the machine says it now.
     static func savedModels(agent: String, host: String) -> [AgentModel]? {
         guard let data = UserDefaults.standard.data(forKey: DefaultsKey.newSessionModels(host: host, agent: agent)) else { return nil }
-        return try? JSONDecoder().decode([AgentModel].self, from: data)
+        guard let models = try? JSONDecoder().decode([AgentModel].self, from: data),
+              models.allSatisfy({ $0.blocked == nil }) else { return nil }
+        return models
     }
 
     /// Sets `host` up for `agent` when it needs it, telling `settingUp` what that does, then reads
     /// the models the agent can start on there.
     static func models(of agent: any AgentPlugin, on host: Host, settingUp: (String) -> Void) async -> ModelList {
         guard let list = agent.launchModels else { return .ready([]) }
+        #if DEBUG
+        if DemoMode.isOn { return .ready(DemoMode.antModels) }
+        #endif
         let pool = ConnectionPool.shared
         let silent = ModelList.failed("\(host.name) didn't answer.")
         if let setup = agent.setup {

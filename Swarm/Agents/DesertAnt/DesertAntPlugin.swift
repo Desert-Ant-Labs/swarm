@@ -67,6 +67,8 @@ struct DesertAntPlugin: AgentPlugin {
         }
     }
 
+    var modelStorage: ModelStorage? { DesertAntStorage.storage }
+
     var setup: AgentSetup? {
         // Each prints a line only when it has news, so a missing script reads as ready and the
         // model list says what's wrong.
@@ -321,22 +323,33 @@ struct DesertAntPlugin: AgentPlugin {
         // The list's runnableHere holds only for a model already on disk, so whether one runs
         // here comes from its memory fit and its backend instead.
         let models = catalog.compactMap { entry -> AgentModel? in
-            guard let id = entry["id"] as? String, entry["ramFit"] as? String != "too large",
-                  (entry["compatibility"] as? String)?.hasPrefix("supported") != false else { return nil }
+            guard let id = entry["id"] as? String else { return nil }
+            let blocked = blocked(entry)
+            guard blocked != nil || (entry["compatibility"] as? String)?.hasPrefix("supported") != false else { return nil }
             let local = entry["localPath"] is String || downloaded.contains(id)
             let size = ((entry["sizeBytes"] as? NSNumber)?.int64Value ?? bytes[id]).map {
                 // "11.37GB": the unit against the number, as Desert Ant writes sizes.
                 String(ByteCountFormatter.string(fromByteCount: $0, countStyle: .file).filter { !$0.isWhitespace })
             }
-            return AgentModel(id: id, name: entry["name"] as? String ?? id, detail: size, onMachine: local)
+            return AgentModel(id: id, name: entry["name"] as? String ?? id, detail: size, onMachine: local, blocked: blocked)
         }
         func rank(_ m: AgentModel) -> Int {
             let later = downloaded.count + recommended.count + 1
+            if m.blocked != nil { return later + recommended.count + 1 }
             if m.onMachine { return downloaded.firstIndex(of: m.id) ?? downloaded.count }
             if let i = recommended.firstIndex(of: m.id) { return later + i }
             return later + recommended.count
         }
         return models.enumerated().sorted { (rank($0.element), $0.offset) < (rank($1.element), $1.offset) }.map(\.element)
+    }
+
+    /// What the machine lacks for a model: memory, or the disk space the CLI asks for, as in
+    /// "Qwen4 35B-A3B Silver needs 24.99GB free disk space (only 10.55GB available)".
+    nonisolated private static func blocked(_ entry: [String: Any]) -> String? {
+        if entry["ramFit"] as? String == "too large" { return "Needs more memory" }
+        guard let words = entry["compatibility"] as? String,
+              let m = words.firstMatch(of: #/needs (\S+) free disk space(?: \(only (\S+) available\))?/#) else { return nil }
+        return "Needs \(m.output.1) of free space" + (m.output.2.map { ", has \($0)" } ?? "")
     }
 
     private static func json(_ text: String) -> Any? {

@@ -11,6 +11,8 @@ struct ModelSheet: View {
     /// Downloads asked for that the machine hasn't reported yet.
     @State private var starting: Set<String> = []
     @State private var failedToStart: Set<String> = []
+    @State private var location: ModelLocation?
+    @State private var choosingLocation = false
 
     private var host: String { conversation.host.name }
     private var models: [AgentModel] { conversation.catalogModels ?? [] }
@@ -28,8 +30,9 @@ struct ModelSheet: View {
                 } else if models.isEmpty {
                     Section { Text("No model fits \(host).").foregroundStyle(.secondary) }
                 } else {
-                    let here = models.filter(\.onMachine)
-                    let more = models.filter { !$0.onMachine }
+                    let here = models.filter { $0.onMachine && $0.blocked == nil }
+                    let more = models.filter { !$0.onMachine && $0.blocked == nil }
+                    let blocked = models.filter { $0.blocked != nil }
                     if !here.isEmpty {
                         Section("On \(host)") { ForEach(here) { installed($0) } }
                     }
@@ -42,12 +45,43 @@ struct ModelSheet: View {
                             Text("Models download to \(host) and stay there. A download goes on when you close this.")
                         }
                     }
+                    if !blocked.isEmpty {
+                        Section("Can\u{2019}t Run on \(host)") {
+                            ForEach(blocked) { m in title(m.name, detail: m.blocked.map { Text($0) }).foregroundStyle(.secondary) }
+                        }
+                    }
                 }
                 if !conversation.effortLevels.isEmpty { editionSection }
+                if conversation.agent.modelStorage != nil {
+                    Section {
+                        Button { choosingLocation = true } label: {
+                            HStack(spacing: Space.s) {
+                                Text("Model Location")
+                                Spacer(minLength: Space.m)
+                                if let location {
+                                    Text(location.name(of: location.folder)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                                }
+                                Image(systemName: "chevron.forward").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
             }
             .formStyle(.grouped)
             .sheetForm()
             .navigationTitle("Model")
+            .navigationDestination(isPresented: $choosingLocation) {
+                if let storage = conversation.agent.modelStorage {
+                    ModelLocationView(storage: storage, agent: conversation.agent, host: conversation.host) {
+                        Task {
+                            location = await ModelLocations.read(storage, on: conversation.host)
+                            await conversation.loadModels()
+                        }
+                    }
+                }
+            }
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
@@ -56,6 +90,12 @@ struct ModelSheet: View {
             }
         }
         .task { await follow() }
+        .task {
+            #if DEBUG
+            if DebugFlag.demoModelLocation.isSet { try? await Task.sleep(for: .seconds(1)); choosingLocation = true }
+            #endif
+            if let storage = conversation.agent.modelStorage { location = await ModelLocations.read(storage, on: conversation.host) }
+        }
         #if os(macOS)
         .frame(minWidth: 460, idealWidth: 480, minHeight: 520, idealHeight: 620)
         #else
@@ -88,7 +128,7 @@ struct ModelSheet: View {
         .accessibilityAddTraits(current ? .isSelected : [])
     }
 
-    /// A model to download: its button, then its progress, then the switch once it's here.
+    /// A model to download: a small button, then its progress. Once it's here, it's in the list above.
     private func downloadable(_ m: AgentModel) -> some View {
         let download = downloads[m.id]
         let waiting = starting.contains(m.id)
@@ -101,16 +141,18 @@ struct ModelSheet: View {
                     .help("Stop downloading \(m.name)")
                     .accessibilityLabel("Stop downloading \(m.name)")
                     .accessibilityValue(download?.fraction.map { "\(Int($0 * 100)) percent" } ?? "Starting")
-            } else if download?.state == .done {
-                ProgressView().controlSize(.small)
             } else {
+                let retry = download?.state == .failed || failedToStart.contains(m.id)
                 Button { start(m) } label: {
-                    Label(download?.state == .failed || failedToStart.contains(m.id) ? "Retry" : "Download",
-                          systemImage: "arrow.down.circle")
+                    Image(systemName: retry ? "arrow.clockwise.circle" : "arrow.down.circle")
+                        .font(.title2)
+                        .foregroundStyle(.tint)
+                        .frame(width: DownloadRing.size, height: DownloadRing.size)
+                        .contentShape(Rectangle().inset(by: -Space.s))
                 }
-                .buttonStyle(.bordered)
-                .buttonBorderShape(.capsule)
-                .controlSize(.small)
+                .buttonStyle(.plain)
+                .help(retry ? "Try downloading \(m.name) again" : "Download \(m.name)")
+                .accessibilityLabel(retry ? "Try downloading \(m.name) again" : "Download \(m.name)")
             }
         }
     }
@@ -119,7 +161,8 @@ struct ModelSheet: View {
         VStack(alignment: .leading, spacing: Space.xxs) {
             Text(name)
             if let detail {
-                detail.font(.caption).monospacedDigit().foregroundStyle(.secondary)
+                // Darker than the system's secondary gray, which is hard to read this small.
+                detail.font(.footnote).monospacedDigit().foregroundStyle(Color.primary.opacity(0.65))
             }
         }
     }
@@ -134,9 +177,8 @@ struct ModelSheet: View {
             }
             return Text(m.detail.map { "Downloading \($0)…" } ?? "Downloading…")
         case .verifying: return Text("Checking…")
-        case .done: return Text("Downloaded")
         case .failed: return Text(download.error ?? "The download stopped.").foregroundStyle(Theme.attention)
-        case .cancelled: return m.detail.map { Text($0) }
+        case .done, .cancelled: return m.detail.map { Text($0) }
         }
     }
 
@@ -183,18 +225,20 @@ struct ModelSheet: View {
     }
 
     /// Reads the machine's downloads while the sheet shows: every second while one runs, else
-    /// every few. A download that finished brings the model list again, which now has it here.
+    /// every few. A download that finished brings the model list again, which now has it here. The
+    /// list alone says what's here: a finished download's record stays after its files are removed.
     private func follow() async {
         guard let catalog = conversation.catalog else { return }
         await conversation.loadModels()
         while !Task.isCancelled {
             if let found = await catalog.downloads(on: conversation.host) {
-                let finished = downloads.contains { $0.value.isRunning && found[$0.key]?.isRunning != true }
-                withAnimation(Motion.quick) {
-                    downloads = found
-                    starting.subtract(found.keys)
-                }
+                let finished = found.contains { $0.value.state == .done && (starting.contains($0.key) || downloads[$0.key]?.isRunning == true) }
                 if finished { await conversation.loadModels() }
+                withAnimation(Motion.quick) {
+                    downloads = found.filter { $0.value.state != .done }
+                    starting.subtract(downloads.keys)
+                    starting.subtract(models.filter(\.onMachine).map(\.id))
+                }
             }
             let busy = !starting.isEmpty || downloads.values.contains(where: \.isRunning)
             try? await Task.sleep(for: .seconds(busy ? 1 : 5))
@@ -204,12 +248,13 @@ struct ModelSheet: View {
 
 /// A download's progress as a ring around a stop square, spinning while its size isn't known.
 private struct DownloadRing: View {
+    static let size: CGFloat = 26
     let fraction: Double?
     @State private var spin = false
 
     var body: some View {
         ZStack {
-            Circle().stroke(.quaternary, lineWidth: 2.5)
+            Circle().stroke(Theme.track, lineWidth: 2.5)
             Group {
                 if let fraction {
                     Circle()
@@ -230,7 +275,7 @@ private struct DownloadRing: View {
                 .fill(.tint)
                 .frame(width: 8, height: 8)
         }
-        .frame(width: 26, height: 26)
+        .frame(width: Self.size, height: Self.size)
         .contentShape(Circle())
     }
 }

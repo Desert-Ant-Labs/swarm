@@ -28,6 +28,8 @@ protocol AgentPlugin: Sendable {
     var launchModels: RemoteCommand<[AgentModel]>? { get }
     /// Readies a machine to list and start the agent's models, such as by installing its CLI.
     var setup: AgentSetup? { get }
+    /// Where the agent keeps its models on a machine, for one that lets you choose.
+    var modelStorage: ModelStorage? { get }
     /// Leads New Session's agent list, ahead of the alphabetical rest.
     var listedFirst: Bool { get }
     /// Whether it has a conversation only while its scan reports a run, for a CLI whose other
@@ -112,6 +114,9 @@ struct AgentModel: Identifiable, Equatable, Sendable, Codable {
     var detail: String?
     /// Already on the machine: it starts without a download first.
     var onMachine = false
+    /// Why the machine can't take it now, such as "Needs 25GB of free space". It's listed, so
+    /// it isn't a mystery where it went, but can't be picked.
+    var blocked: String?
 }
 
 /// Readies a machine for an agent before New Session lists its models.
@@ -140,6 +145,7 @@ extension AgentPlugin {
     var renameCommand: String? { nil }
     var launchModels: RemoteCommand<[AgentModel]>? { nil }
     var setup: AgentSetup? { nil }
+    var modelStorage: ModelStorage? { nil }
     var listedFirst: Bool { false }
     var rowLabel: String { command }
     var conversationNeedsRun: Bool { false }

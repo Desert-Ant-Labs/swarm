@@ -81,6 +81,10 @@ enum DemoMode {
         AgentModel(id: "ministral-3-3b", name: "Ministral 3 3B", detail: "1.84 GB"),
     ]
 
+    static var modelLocation = ModelLocation(
+        free: 24_800_000_000, used: 26_400_000_000, mainFree: 24_800_000_000,
+        drives: [.init(path: "/Volumes/Data", free: 1_400_000_000_000), .init(path: "/Volumes/Backup", free: 212_000_000_000)])
+
     /// One download partway, one that failed.
     nonisolated static let antDownloads = [
         "qwen3.5-9b": ModelDownload(model: "qwen3.5-9b", state: .downloading, completed: 3_120_000_000, total: 4_890_000_000),

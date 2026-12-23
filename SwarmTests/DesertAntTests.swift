@@ -28,18 +28,29 @@ struct DesertAntTests {
         {"id": "gemma-4-e2b", "approximateDownloadBytes": 3752525824}
         """#
         let models = DesertAntPlugin.models(in: catalog + "\n@@doctor\n" + doctor + cards)
-        #expect(models.map(\.id) == ["qwen3.5-4b", "inkling-2-mini", "qwen3.5-9b", "gemma-4-e2b"])
-        #expect(models.map(\.onMachine) == [true, true, false, false])
+        #expect(models.map(\.id) == ["qwen3.5-4b", "inkling-2-mini", "qwen3.5-9b", "gemma-4-e2b", "qwen4-35b-a3b"])
+        #expect(models.map(\.onMachine) == [true, true, false, false, false])
+        #expect(models.map(\.blocked) == [nil, nil, nil, nil, "Needs more memory"])
         // The unit against the number, in the formatter's own digits for the locale.
         let size = { String(ByteCountFormatter.string(fromByteCount: $0, countStyle: .file).filter { !$0.isWhitespace }) }
-        #expect(models.map(\.detail) == [nil, size(9_900_000_000), size(4_785_012_736), size(3_752_525_824)])
+        #expect(models.map(\.detail) == [nil, size(9_900_000_000), size(4_785_012_736), size(3_752_525_824), nil])
         #expect(models.compactMap(\.detail).allSatisfy { $0.hasSuffix("GB") && !$0.contains(where: \.isWhitespace) })
         #expect(models.first?.name == "Qwen3.5 4B")
     }
 
     /// A model on disk comes first even when doctor says nothing.
     @Test func catalogAloneWhenDoctorSaysNothing() {
-        #expect(DesertAntPlugin.models(in: catalog + "\n@@doctor\n").map(\.id) == ["inkling-2-mini", "gemma-4-e2b", "qwen3.5-9b", "qwen3.5-4b"])
+        #expect(DesertAntPlugin.models(in: catalog + "\n@@doctor\n").map(\.id) == ["inkling-2-mini", "gemma-4-e2b", "qwen3.5-9b", "qwen3.5-4b", "qwen4-35b-a3b"])
+    }
+
+    /// A full disk hid the larger models without a word: they're listed with what they need, and
+    /// never picked.
+    @Test func aFullDiskSaysWhatAModelNeeds() {
+        let full = #"[{"id": "qwen4-35b-a3b", "name": "Qwen4 35B-A3B", "ramFit": "fits", "compatibility": "Qwen4 35B-A3B Silver needs 24.99GB free disk space (only 10.55GB available)"}, {"id": "gemma-4-e2b", "name": "Gemma 4 E2B", "ramFit": "fits", "compatibility": "supported (Metal)"}]"#
+        let models = DesertAntPlugin.models(in: full)
+        #expect(models.map(\.id) == ["gemma-4-e2b", "qwen4-35b-a3b"])
+        #expect(models.last?.blocked == "Needs 24.99GB of free space, has 10.55GB")
+        #expect(NewSessionView.modelChoice(in: models, keeping: "qwen4-35b-a3b", remembered: nil) == "gemma-4-e2b")
     }
 
     @Test func noModelsWithoutTheCLI() {
