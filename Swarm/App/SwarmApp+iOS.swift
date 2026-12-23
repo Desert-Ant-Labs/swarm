@@ -10,6 +10,7 @@ struct SwarmApp: App {
         _model = State(initialValue: model)
         // A push from a machine wakes the app in the background to bring the Live Activity up to date.
         PushDelegate.onWake = { await model.backgroundRefresh() }
+        ControlAppearance.apply()
     }
 
     var body: some Scene {
