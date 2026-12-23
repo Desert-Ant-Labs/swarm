@@ -103,17 +103,19 @@ struct StepsRow: View {
             return calls.count <= 1 ? "Thought" : "Thought \(calls.count) times"
         }
         if actions.count == 1 { return done(actions[0]) }
+        // A read or edit that failed didn't happen; a command that failed still ran.
+        let failed = actions.filter(\.didNothing)
         var order: [ToolCall.Category] = []
         var counts: [ToolCall.Category: Int] = [:]
         var files: [ToolCall.Category: Set<String>] = [:]
-        for call in actions {
+        for call in actions where !call.didNothing {
             let c = call.category
             if counts[c] == nil { order.append(c) }
             counts[c, default: 0] += 1
             if c == .read || c == .edit, !call.detail.isEmpty { files[c, default: []].insert(call.detail) }
         }
-        let parts = order.map { c -> String in
-            let ofKind = actions.filter { $0.category == c }
+        var parts = order.map { c -> String in
+            let ofKind = actions.filter { $0.category == c && !$0.didNothing }
             if let names = files[c].map({ $0.map { ($0 as NSString).lastPathComponent }.sorted() }), (1...2).contains(names.count),
                Set(names).count == names.count {
                 return "\(c == .read ? "read" : "edited") \(names.joined(separator: " and "))"
@@ -124,6 +126,13 @@ struct StepsRow: View {
             }
             let n = files[c].map { max($0.count, 1) } ?? counts[c] ?? 1
             return phrase(c, n)
+        }
+        // Left out when a later try at the same file worked.
+        for c in [ToolCall.Category.read, .edit] {
+            let missed = Set(failed.filter { $0.category == c }.map(\.detail)).subtracting(files[c] ?? [])
+            guard !missed.isEmpty else { continue }
+            let names = missed.count <= 2 ? missed.map { ($0 as NSString).lastPathComponent }.sorted().joined(separator: " and ") : "\(missed.count) files"
+            parts.append("didn't \(c == .read ? "read" : "edit") \(names.isEmpty ? "a file" : names)")
         }
         guard let first = parts.first else { return "" }
         let joined = ([first.prefix(1).uppercased() + first.dropFirst()] + parts.dropFirst()).joined(separator: ", ")
@@ -136,6 +145,7 @@ struct StepsRow: View {
         let summary = call.summary.trimmingCharacters(in: .whitespaces)
         // A step that never ended, cut off by an interrupt, keeps its name as it was given.
         if call.result == nil, call.category != .thinking { return summary.isEmpty ? "Run a command" : summary }
+        if call.didNothing, let words = StepWords.undone(summary) { return words }
         if let words = StepWords.done(summary) { return words }
         if call.category == .command {
             let line = call.detail.split(separator: "\n").first.map { $0.trimmingCharacters(in: .whitespaces) } ?? ""
@@ -162,6 +172,9 @@ struct StepsRow: View {
 }
 
 extension ToolCall {
+    /// A read or an edit that failed or was declined, so the file wasn't read or changed.
+    nonisolated var didNothing: Bool { isError && (category == .read || category == .edit) }
+
     /// What a right-click on the step copies: its command, path, pattern or link, and its output.
     var copyItems: [MenuAction] {
         var items: [MenuAction] = []

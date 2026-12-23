@@ -50,6 +50,12 @@ enum DebugLaunch {
                 if DebugFlag.sidebarHidden.isSet { model.keyWindow?.columns = .detailOnly }
                 if let text = DebugFlag.demoSend.value, let s = model.session(id: id) {
                     try? await Task.sleep(for: .seconds(4))
+                    if DebugFlag.demoStop.isSet {
+                        Task {
+                            try? await Task.sleep(for: .seconds(4))
+                            await model.existingConversation(for: s)?.interrupt()
+                        }
+                    }
                     await model.existingConversation(for: s)?.demoSend(text)
                 }
                 if let text = DebugFlag.demoArrive.value, let s = model.session(id: id) {

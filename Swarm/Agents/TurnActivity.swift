@@ -13,11 +13,10 @@ struct TurnActivity: Equatable, Sendable {
         case writing
     }
 
-    /// A thought whole, and its end for a short look, with whether there's more before it.
+    /// A thought whole, and the last thing it finished saying.
     struct Thought: Equatable, Sendable {
         var full: String
         var latest: String
-        var cut = false
     }
 
     /// What goes under the title: the command a step runs.
@@ -53,6 +52,12 @@ struct TurnActivity: Equatable, Sendable {
     /// long prompt, which shows nothing until it's done.
     static let quietAfterNamed: TimeInterval = 300
 
+    /// What tells the turn at the end of `blocks` from the next: the message it answers, or
+    /// nothing named for a turn older than the thread's loaded tail.
+    static func turn(in blocks: [ChatBlock]) -> String {
+        blocks.last { if case .user = $0.content { true } else { false } }?.id ?? ""
+    }
+
     /// The activity at the end of `blocks`, read back to the message the turn answers. `sentAt`
     /// is when a message the agent works on was sent, while its transcript doesn't have it yet,
     /// such as a Desert Ant chat compacting first: the turn starts there, with nothing done yet,
@@ -77,7 +82,7 @@ struct TurnActivity: Equatable, Sendable {
         // Counting needs the turn's start; a turn older than the thread's loaded tail has none.
         if start != nil { activity.steps = calls.filter { $0.category != .thinking }.count }
         if let newest = calls.last(where: { $0.category == .thinking && !$0.detail.isEmpty }), let latest = Self.latest(of: newest.detail) {
-            activity.thought = Thought(full: newest.detail.trimmingCharacters(in: .whitespacesAndNewlines), latest: latest.text, cut: latest.cut)
+            activity.thought = Thought(full: newest.detail.trimmingCharacters(in: .whitespacesAndNewlines), latest: latest)
         }
         guard let last = turn.last else { return named(activity, by: status, oneWord: oneWord) }
         switch last.content {
@@ -141,24 +146,26 @@ struct TurnActivity: Equatable, Sendable {
         return line.isEmpty ? nil : .command(line)
     }
 
-    /// The end of a thought for a short look: what the agent thinks now, as the thought grows.
-    /// Whole paragraphs from the last while they fit in `limit`, or the last paragraph's
-    /// closing sentences when it's too long alone. Paragraphs end in a line break rather than
-    /// a blank line, so a few lines hold more. `cut` says there's more before it to open.
-    static func latest(of thought: String, limit: Int = 480) -> (text: String, cut: Bool)? {
-        let paragraphs = paragraphs(of: thought)
-        guard let last = paragraphs.last else { return nil }
-        let kept = Array(fitting(Array(paragraphs.reversed()), in: limit, gap: 1).reversed())
-        if !kept.isEmpty { return (kept.joined(separator: "\n"), kept.count < paragraphs.count) }
-        var sentences: [String] = []
-        var start = last.startIndex
-        for end in sentenceEnds(in: last) {
-            sentences.append(last[start..<end.lowerBound] + last[end].trimmingCharacters(in: .whitespaces))
-            start = end.upperBound
+    /// The last sentence a thought finished, which changes sentence by sentence as it grows
+    /// rather than with every word. A few words alone, such as "Hmm.", are passed over; a
+    /// thought that hasn't finished a sentence yet shows as it is.
+    static func latest(of thought: String) -> String? {
+        let lines = paragraphs(of: thought).flatMap { $0.split(separator: "\n").map(String.init) }
+        guard let unfinished = lines.last else { return nil }
+        for (index, line) in lines.enumerated().reversed() {
+            var sentences: [Substring] = []
+            var start = line.startIndex
+            for end in sentenceEnds(in: line) {
+                sentences.append(line[start..<end.upperBound])
+                start = end.upperBound
+            }
+            // A line with another under it is done, whatever it ends in.
+            if start < line.endIndex, index < lines.count - 1 { sentences.append(line[start...]) }
+            if let last = sentences.last(where: { $0.count >= 12 }) {
+                return last.replacing(listItem, with: "").trimmingCharacters(in: .whitespaces)
+            }
         }
-        if start < last.endIndex { sentences.append(String(last[start...])) }
-        let closing = Array(fitting(Array(sentences.reversed()), in: limit, gap: 1).reversed())
-        return (closing.isEmpty ? String(last.suffix(limit)) : closing.joined(separator: " "), true)
+        return unfinished.replacing(listItem, with: "")
     }
 
     /// A thought's paragraphs, each on one line: its lines join, except a list item and a
@@ -197,18 +204,6 @@ struct TurnActivity: Equatable, Sendable {
     }
 
     private static let abbreviations: Set = ["e.g", "i.e", "etc", "vs", "cf", "approx", "incl", "mr", "ms", "dr", "no", "fig"]
-
-    /// The most pieces from the start that fit in `limit` together, each set apart by `gap`.
-    private static func fitting(_ pieces: [String], in limit: Int, gap: Int) -> [String] {
-        var kept: [String] = []
-        var length = 0
-        for piece in pieces {
-            guard length + piece.count + (kept.isEmpty ? 0 : gap) <= limit else { break }
-            length += piece.count + (kept.isEmpty ? 0 : gap)
-            kept.append(piece)
-        }
-        return kept
-    }
 
     /// The step a status line names, as agy's "Reading file…" or "Running command… 19s": two
     /// words or more before the ellipsis, the first a verb in -ing. Claude's one-word spinner

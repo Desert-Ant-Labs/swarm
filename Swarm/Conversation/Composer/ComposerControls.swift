@@ -38,7 +38,9 @@ struct ComposerSendButton: View {
     }
 }
 
+/// Stops the agent. Once tapped it dims until the agent has stopped, and still takes a tap.
 struct ComposerStopButton: View {
+    let stopping: Bool
     let stop: () -> Void
 
     var body: some View {
@@ -48,10 +50,12 @@ struct ComposerStopButton: View {
                     .fill(Theme.onAccent)
                     .frame(width: ChatStyle.size(13), height: ChatStyle.size(13))
             }
+            .opacity(stopping ? 0.4 : 1)
         }
         .buttonStyle(.plain)
         .keyboardShortcut(.escape, modifiers: [])
-        .accessibilityLabel("Stop")
+        .accessibilityLabel(stopping ? "Stopping" : "Stop")
+        .animation(Motion.quick, value: stopping)
         .transition(.opacity)
     }
 }

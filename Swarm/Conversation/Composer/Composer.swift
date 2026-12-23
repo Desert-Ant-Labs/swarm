@@ -183,7 +183,7 @@ struct Composer: View {
             .foregroundStyle(.primary)
             .background(Theme.fill, in: Circle())
         if model.showsStop {
-            ComposerStopButton(stop: model.interrupt)
+            ComposerStopButton(stopping: model.conversation.stopping, stop: model.interrupt)
         } else {
             ComposerSendButton(canSend: model.canSend, send: send)
         }

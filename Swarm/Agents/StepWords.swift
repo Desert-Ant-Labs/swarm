@@ -27,6 +27,11 @@ enum StepWords {
         }
     }
 
+    /// "Didn't edit main.swift" from "Edit main.swift", or nil when the first word isn't a known verb.
+    static func undone(_ summary: String) -> String? {
+        change(summary) { $0 }.map { "Didn't " + $0.prefix(1).lowercased() + $0.dropFirst() }
+    }
+
     /// The summary with its first word changed, keeping its capital, and each later clause's
     /// verb with it ("Make a worktree and check the lists" → "Made a worktree and checked the
     /// lists"); nil when the first word isn't a known verb.

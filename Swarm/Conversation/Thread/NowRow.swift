@@ -1,7 +1,8 @@
 import SwiftUI
 
-/// What the agent is doing right now, under the thread while it works: the step or thought in
-/// words, the command it runs or the end of its thought, and the turn's time, tokens and step.
+/// What the agent is doing right now, under the thread while it works, in two lines: the step in
+/// words with the turn's time, and the command it runs or the last thing it thought. A tap opens
+/// the whole thought, with the turn's tokens and steps.
 /// When it goes quiet while thinking or writing, it says so and offers its terminal.
 struct NowRow: View {
     @Environment(AppModel.self) private var model
@@ -13,10 +14,12 @@ struct NowRow: View {
                                              sentAt: conversation.pending.last { !$0.queued }?.sentAt,
                                              oneWord: conversation.agent.namesStepsInOneWord)
             let quiet = context.date.timeIntervalSince(max(conversation.movedAt, activity.since ?? .distantPast))
-            if !activity.isStep, quiet >= (activity.named ? TurnActivity.quietAfterNamed : TurnActivity.quietAfter) {
+            if conversation.stopping {
+                Live(activity: stopping(activity), now: context.date, agent: conversation.agent.shortName)
+            } else if !activity.isStep, quiet >= (activity.named ? TurnActivity.quietAfterNamed : TurnActivity.quietAfter) {
                 QuietCard(activity: activity, quiet: quiet, now: context.date, agent: conversation.agent.shortName,
                           showTerminal: { withAnimation(Motion.gentle) { model.chosenModes[conversation.session.id] = .terminal } },
-                          interrupt: { Task { await conversation.press("Escape") } })
+                          interrupt: { Task { await conversation.interrupt() } })
             } else {
                 Live(activity: activity, now: context.date, agent: conversation.agent.shortName,
                      progress: conversation.status.flatMap(TurnActivity.fraction),
@@ -25,12 +28,20 @@ struct NowRow: View {
         }
     }
 
+    /// The activity once Stop was tapped, from that moment on.
+    private func stopping(_ activity: TurnActivity) -> TurnActivity {
+        var next = activity
+        next.title = "Stopping"
+        next.detail = nil
+        return next
+    }
+
     /// How far the lines under the title sit in: the icon's column and the gap after it, so
     /// they start where the title does at every text size.
     static var indent: CGFloat { iconWidth + ChatStyle.space(Space.s) }
     static var iconWidth: CGFloat { ChatStyle.size(16) }
 
-    /// The meta line's parts after the turn's clock, which leads it: tokens and steps.
+    /// The turn's tokens and steps, shown with the whole thought.
     static func facts(_ activity: TurnActivity, now: Date) -> [String] {
         var parts: [String] = []
         if let tokens = activity.tokens { parts.append(tokens) }
@@ -45,99 +56,85 @@ struct NowRow: View {
         let now: Date
         let agent: String
         /// How far a step with a known end has come, such as a download, and its percentage
-        /// and size in words: the ring fills, and the facts say it.
+        /// and size in words: the ring fills, and the first line says it.
         var progress: Double?
         var progressDetail: String?
-        /// The newest thought shows its last sentences; a tap shows all of it.
-        @State private var showsWholeThought = false
-        /// The least room under the facts for the command and the thought: the command over
-        /// two lines of thought. Longer thoughts make it taller.
-        static var detailHeight: CGFloat { ChatStyle.size(64) }
-        /// The tallest the command and thought have been this turn: the room keeps it, so the
-        /// thread above doesn't move up and down as they change.
-        @State private var tallest: CGFloat = 0
+        @State private var open = false
+        /// Set once there was a second line: its room stays, so the thread above keeps still
+        /// as lines come and go.
+        @State private var hasDetail = false
+
+        private var command: String? { if case .command(let line) = activity.detail { line } else { nil } }
 
         var body: some View {
             // One clock: the turn's, which only counts up; the phase's when the turn began
             // before the thread's loaded tail.
             let elapsed = (activity.turnStart ?? activity.since).map { TurnActivity.elapsed(now.timeIntervalSince($0)) }
-            VStack(alignment: .leading, spacing: ChatStyle.space(5)) {
+            VStack(alignment: .leading, spacing: ChatStyle.space(Space.xs)) {
                 HStack(spacing: ChatStyle.space(Space.s)) {
                     StatusIndicator(state: .working, size: ChatStyle.size(13), running: true, progress: progress)
                         .frame(width: NowRow.iconWidth)
                     Text(activity.title)
                         .font(ChatStyle.font(14, weight: .medium))
-                        .lineLimit(1)
                         .truncationMode(.middle)
                         .contentTransition(.opacity)
-                        .animation(Motion.quick, value: activity.title)
+                    Text([elapsed, progressDetail].compactMap { $0 }.joined(separator: " · "))
+                        .font(ChatStyle.font(12.5))
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                        .layoutPriority(1)
+                    if activity.thought != nil {
+                        Image(systemName: "chevron.right")
+                            .font(ChatStyle.font(11, weight: .semibold))
+                            .foregroundStyle(.tertiary)
+                            .rotationEffect(.degrees(open ? 90 : 0))
+                    }
                     Spacer(minLength: 0)
                 }
-                // The facts sit above what changes, and what changes keeps at least one height, so the
-                // row doesn't jump as steps come and go. A tap on the thought opens it whole.
-                Text(([elapsed, progressDetail].compactMap { $0 } + NowRow.facts(activity, now: now)).joined(separator: "  ·  "))
-                    .font(ChatStyle.font(11.5))
-                    .monospacedDigit()
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1, reservesSpace: true)
-                    .padding(.leading, NowRow.indent)
-                VStack(alignment: .leading, spacing: ChatStyle.space(5)) {
-                    if case .command(let line) = activity.detail {
-                        Text(line)
-                            .mono(ChatStyle.codeSize(12))
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                            .padding(.horizontal, ChatStyle.space(Space.s))
-                            .padding(.vertical, ChatStyle.space(Space.xs))
-                            .background(Theme.surface, in: RoundedRectangle.rounded(8))
-                    }
-                    if let thought = activity.thought {
-                        Group {
-                            if showsWholeThought {
-                                InlineMarkdown(thought.full)
-                                    .fixedSize(horizontal: false, vertical: true)
-                            } else {
-                                ThoughtWindow(text: thought.latest, cut: thought.cut)
-                            }
-                        }
-                        .font(ChatStyle.font(13))
-                        .foregroundStyle(.secondary)
-                        .contentShape(Rectangle())
-                        .onTapGesture { withAnimation(Motion.quick) { showsWholeThought.toggle() } }
-                        .accessibilityHint(showsWholeThought ? "Shows the newest lines" : "Shows the whole thought")
-                    }
+                .lineLimit(1)
+                Group {
+                    if open, let thought = activity.thought { whole(thought.full) } else { latest }
                 }
+                .font(ChatStyle.font(13))
+                .foregroundStyle(.secondary)
                 .padding(.leading, NowRow.indent)
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { tallest = max(tallest, $0) }
-                .frame(maxWidth: .infinity, minHeight: max(Self.detailHeight, tallest), alignment: .topLeading)
-                .onChange(of: showsWholeThought) { _, whole in if !whole { tallest = 0 } }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+            .onTapGesture { if activity.thought != nil { withAnimation(Motion.quick) { open.toggle() } } }
+            .animation(Motion.quick, value: activity.title)
+            .animation(Motion.quick, value: activity.thought?.latest)
+            .onChange(of: command != nil || activity.thought != nil, initial: true) { _, has in if has { hasDetail = true } }
             .accessibilityElement(children: .combine)
             .accessibilityLabel("\(agent): \(activity.title)\(elapsed.map { ", \($0)" } ?? "")")
+            .accessibilityHint(activity.thought == nil ? "" : open ? "Shows the latest line" : "Shows the whole thought")
         }
-    }
 
-    /// The newest lines of a thought, as it grows: a window a few lines tall on the end of
-    /// it, the oldest line fading out at the top when there's more above.
-    private struct ThoughtWindow: View {
-        let text: String
-        let cut: Bool
-        @State private var height: CGFloat = 0
-        static var window: CGFloat { ChatStyle.size(74) }
-
-        var body: some View {
-            let overflows = cut || height > Self.window
-            InlineMarkdown(text)
-                .fixedSize(horizontal: false, vertical: true)
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
-                .frame(maxWidth: .infinity, maxHeight: Self.window, alignment: .bottomLeading)
-                .clipped()
-                .mask {
-                    LinearGradient(stops: [.init(color: overflows ? .clear : .black, location: 0),
-                                           .init(color: .black, location: overflows ? 0.45 : 0)],
-                                   startPoint: .top, endPoint: .bottom)
+        /// The command that runs, else the last sentence of the thought, in the room of two lines.
+        @ViewBuilder private var latest: some View {
+            if hasDetail {
+                ZStack(alignment: .topLeading) {
+                    Text(verbatim: " ").lineLimit(2, reservesSpace: true).hidden()
+                    if let command {
+                        Text(command).mono(ChatStyle.codeSize(12)).lineLimit(1).truncationMode(.middle)
+                    } else if let thought = activity.thought {
+                        InlineMarkdown(thought.latest).lineLimit(2).id(thought.latest).transition(.opacity)
+                    }
                 }
+            }
+        }
+
+        private func whole(_ thought: String) -> some View {
+            VStack(alignment: .leading, spacing: ChatStyle.space(Space.s)) {
+                let facts = NowRow.facts(activity, now: now)
+                if !facts.isEmpty {
+                    Text(facts.joined(separator: " · ")).font(ChatStyle.font(12.5)).monospacedDigit()
+                }
+                if let command {
+                    Text(command).mono(ChatStyle.codeSize(12)).fixedSize(horizontal: false, vertical: true)
+                }
+                InlineMarkdown(thought).fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 

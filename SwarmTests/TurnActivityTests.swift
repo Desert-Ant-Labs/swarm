@@ -92,23 +92,26 @@ struct TurnActivityTests {
         #expect(activity.detail == .command("ls -la results/"))
     }
 
-    @Test func aThoughtShowsItsNewestLines() throws {
-        let long = String(repeating: "The kernel reads the cache in blocks. ", count: 40) + "\n\nThe flags are missing. So run the suite first."
-        let blocks = [user(0), ChatBlock(id: "s", content: .tools([thought(long, at: 9)]), date: t0 + 9)]
+    /// A stop belongs to one turn: more steps keep it, the next message ends it.
+    @Test func aTurnIsKnownByTheMessageItAnswers() {
+        let first = user(0), step = ChatBlock(id: "s", content: .tools([thought("Reading.", at: 9)]), date: t0 + 9)
+        #expect(TurnActivity.turn(in: [first]) == TurnActivity.turn(in: [first, step]))
+        let next = ChatBlock(id: "next", content: first.content, date: t0 + 20)
+        #expect(TurnActivity.turn(in: [first, step, next]) == "next")
+        #expect(TurnActivity.turn(in: [step]) == "")
+    }
+
+    @Test func aThoughtShowsTheLastSentenceItFinished() {
+        let blocks = [user(0), ChatBlock(id: "s", content: .tools([thought("The flags are missing. So run the suite first. Then I", at: 9)]), date: t0 + 9)]
         let activity = TurnActivity.make(blocks: blocks, status: nil)
-        #expect(activity.phase == .thinking)
-        #expect(activity.thought?.latest == "The flags are missing. So run the suite first.")
-        #expect(activity.thought?.cut == true)
-        let short = try #require(TurnActivity.latest(of: "First idea.\n\nSecond idea. Then a third."))
-        #expect(short.text == "First idea.\nSecond idea. Then a third.")
-        #expect(short.cut == false)
-        // One paragraph too long alone: its closing sentences.
-        let paragraph = String(repeating: "Word word word. ", count: 100) + "Last one."
-        let end = try #require(TurnActivity.latest(of: paragraph))
-        #expect(end.text.hasSuffix("word. Last one."))
-        #expect(end.text.count <= 480)
-        #expect(end.cut)
-        #expect(activity.since == t0 + 9)
+        #expect(activity.phase == .thinking && activity.since == t0 + 9)
+        #expect(activity.thought?.latest == "So run the suite first.")
+        // Growing word by word, it stays the same until the next sentence is done.
+        #expect(TurnActivity.latest(of: "Maybe it is a typo. Actually, let me") == "Maybe it is a typo.")
+        #expect(TurnActivity.latest(of: "Maybe it is a typo. Actually, let me check. Hmm.") == "Actually, let me check.")
+        // Nothing finished yet, and nothing at all.
+        #expect(TurnActivity.latest(of: "The user wants") == "The user wants")
+        #expect(TurnActivity.latest(of: " \n") == nil)
     }
 
     @Test func afterAStepEndsItThinksFromTheResult() {
@@ -218,10 +221,9 @@ struct TurnActivityTests {
         #expect(sentence("Version 1.1.8 is out. Next.") == "Version 1.1.8 is out.")
     }
 
-    @Test func aThoughtsNewestLinesKeepListsAndHeadings() {
-        #expect(TurnActivity.latest(of: "Now implement:\n\n**1. Cache.** Make it Codable.\nAnd store it.")?.text
-                == "Now implement:\n**1. Cache.** Make it Codable. And store it.")
-        #expect(TurnActivity.latest(of: "## Plan\nSteps:\n- Read\n- Edit")?.text == "**Plan**\nSteps:\n- Read\n- Edit")
+    @Test func aThoughtsLastLineReadsWithoutItsListMark() {
+        #expect(TurnActivity.latest(of: "Now implement:\n\n- Make the cache Codable\n- And st") == "Make the cache Codable")
+        #expect(TurnActivity.latest(of: "First idea is this\n\nSecond") == "First idea is this")
     }
 
     @Test func aLongThoughtReadsAsTheTimeItTook() {

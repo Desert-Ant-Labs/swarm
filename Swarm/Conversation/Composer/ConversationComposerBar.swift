@@ -33,6 +33,7 @@ struct ConversationComposerBar: View {
             }
             Composer(conversation: conversation)
                 .environment(\.composerSingleRow, crease.compact)
+                .zIndex(1)
             if hasStatusRow {
                 HStack(alignment: .center, spacing: Space.s) {
                     Spacer(minLength: 0)
@@ -47,6 +48,9 @@ struct ConversationComposerBar: View {
                     }
                 }
                 .padding(.top, -Space.s)
+                #if os(iOS)
+                .background { threadEnd }
+                #endif
                 .transition(.opacity)
             }
         }
@@ -75,6 +79,22 @@ struct ConversationComposerBar: View {
         }
         #endif
     }
+
+    #if os(iOS)
+    /// Behind the model line, from under the composer's lower edge to the screen's: the thread
+    /// ends there, so its text doesn't run through the line.
+    private var threadEnd: some View {
+        VStack(spacing: 0) {
+            LinearGradient(colors: [Theme.canvas.opacity(0), Theme.canvas], startPoint: .top, endPoint: .bottom)
+                .frame(height: Space.m)
+            Theme.canvas
+        }
+        .padding(.top, -(Space.l + Space.m))
+        .padding(.horizontal, -Space.m)
+        .ignoresSafeArea(.container, edges: .bottom)
+        .allowsHitTesting(false)
+    }
+    #endif
 }
 
 extension ConversationComposerBar {

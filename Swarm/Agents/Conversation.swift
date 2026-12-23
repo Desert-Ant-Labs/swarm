@@ -442,6 +442,11 @@ final class Conversation: ScreenShowing {
             shownProgress = progress
             movedAt = .now
         }
+        if !state.working, stoppedTurn != nil {
+            // Stopped just now, however long ago it was asked to.
+            lastInterruptedAt = .now
+            set(\.stoppedTurn, nil)
+        }
         set(\.working, state.working)
         set(\.status, state.working ? state.status : nil)
         set(\.prompt, state.prompt)
@@ -572,9 +577,19 @@ final class Conversation: ScreenShowing {
     /// When the user last interrupted the agent, so stopping manually doesn't trigger a finished haptic.
     @ObservationIgnored private(set) var lastInterruptedAt: Date?
 
+    /// The turn that was asked to stop, by the message it answers.
+    private var stoppedTurn: String?
+    /// The agent was asked to stop and hasn't yet: a local model finishes reading its prompt
+    /// first, which can take a minute.
+    var stopping: Bool { working && stoppedTurn != nil && stoppedTurn == TurnActivity.turn(in: blocks) }
+
     func interrupt() async {
         lastInterruptedAt = .now
-        await input.interrupt()
+        set(\.stoppedTurn, TurnActivity.turn(in: blocks))
+        #if DEBUG
+        if DemoMode.isOn { return }
+        #endif
+        if await !input.interrupt() { set(\.stoppedTurn, nil) }
     }
     func sendQueuedNow(_ message: PendingMessage? = nil) async { await input.sendQueuedNow(message) }
     func deleteQueued(_ message: PendingMessage? = nil) async { await input.deleteQueued(message) }

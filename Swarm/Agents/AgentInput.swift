@@ -221,16 +221,19 @@ final class AgentInput {
         }
     }
 
-    func press(_ key: String) async {
+    /// False when the key didn't get to the agent.
+    @discardableResult
+    func press(_ key: String) async -> Bool {
         await serialized {
-            guard await runKeys({ try await $0.press(key) }) else { return }
+            guard await runKeys({ try await $0.press(key) }) else { return false }
             screen?.assume { $0.prompt = nil }
             try? await Task.sleep(for: Timing.afterKey)
             await readScreen()
+            return true
         }
     }
 
-    func interrupt() async { await press(source.interruptKey) }
+    func interrupt() async -> Bool { await press(source.interruptKey) }
 
     /// Sends one queued message now, the oldest without `message`, and leaves the rest queued in
     /// order. Interrupting the agent makes it take its whole queue, so with more than one queued,

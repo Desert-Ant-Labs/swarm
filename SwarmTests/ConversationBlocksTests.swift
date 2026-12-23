@@ -69,6 +69,21 @@ struct ConversationBlocksTests {
         }
     }
 
+    @Test func aFailedEditReadsAsNotDone() {
+        func step(_ id: String, _ category: ToolCall.Category, _ summary: String, _ path: String, failed: Bool = false) -> ToolCall {
+            ToolCall(id: id, name: "x", category: category, summary: summary, detail: path, result: "out", isError: failed)
+        }
+        let read = step("1", .read, "Read post.md", "/a/post.md")
+        let missed = step("2", .edit, "Edit post.md", "/a/post.md", failed: true)
+        let edited = step("3", .edit, "Edit post.md", "/a/post.md")
+        let ran = step("4", .command, "Run the tests", "swift test", failed: true)
+        #expect(StepsRow.describe([missed]) == "Didn't edit post.md")
+        #expect(StepsRow.describe([read, missed]) == "Read post.md, didn't edit post.md")
+        #expect(StepsRow.describe([read, missed, edited]) == "Read post.md, edited post.md")
+        // A command that failed still ran; the row's mark says it failed.
+        #expect(StepsRow.describe([ran]) == "Ran the tests")
+    }
+
     @Test func thinkingFoldsIntoToolRunsAndIsSearchable() {
         let items = [
             ChatItem(id: "t1", kind: .tool(toolCall("1"))),
