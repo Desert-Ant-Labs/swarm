@@ -241,7 +241,7 @@ struct PromptCard: View {
 }
 
 /// A scoped approval, such as an edit or a page read: what the chat asks in a line with its
-/// size, the change, Decline and Allow side by side, and the ways to stop asking in one quiet
+/// size, the change, Allow and Decline sized to their words, and the ways to stop asking in one quiet
 /// line under them. One the chat always asks about, such as a locked line, a protected file or
 /// a risky command, offers no scopes: it says so, shows the chat's warning, and words its
 /// buttons as the chat does ("Edit once", "Run once"). Keys show on the Mac, where they answer
@@ -308,10 +308,9 @@ struct ScopedApproval: View {
                     .background(Theme.elevated, in: RoundedRectangle.card)
             }
             HStack(spacing: ChatStyle.space(Space.s)) {
-                if let no = option("n") { button(forced ? no.label : "Decline", no, prominent: false) }
                 if let yes = option("y") { button(forced ? yes.label : "Allow", yes, prominent: true) }
+                if let no = option("n") { button(forced ? no.label : "Decline", no, prominent: false) }
             }
-            .frame(maxWidth: ChatStyle.size(440))
             if !scopes.isEmpty {
                 WrappingRow(spacing: ChatStyle.space(Space.m)) {
                     Text(Self.alwaysAllow(prompt.options))
@@ -336,16 +335,16 @@ struct ScopedApproval: View {
     private func button(_ title: String, _ option: AgentPrompt.Option, prominent: Bool) -> some View {
         Button { pick(option) } label: {
             HStack(spacing: ChatStyle.space(Space.s)) {
-                Text(title).font(ChatStyle.font(15, weight: .semibold))
+                Text(title).font(ChatStyle.font(14, weight: .semibold))
                 #if os(macOS)
                 KeyCap(key: option.key, onAccent: prominent)
                 #endif
             }
-            .frame(maxWidth: .infinity)
-            .frame(minHeight: ChatStyle.size(40))
+            .padding(.horizontal, ChatStyle.space(Space.l))
+            .frame(minWidth: ChatStyle.size(88), minHeight: ChatStyle.size(36))
             .foregroundStyle(prominent ? AnyShapeStyle(Theme.onAccent) : AnyShapeStyle(.primary))
-            .background(prominent ? AnyShapeStyle(Theme.accent) : AnyShapeStyle(Theme.fill), in: RoundedRectangle.card)
-            .contentShape(RoundedRectangle.card)
+            .background(prominent ? AnyShapeStyle(Theme.accent) : AnyShapeStyle(Theme.fill), in: Capsule())
+            .contentShape(Capsule())
         }
         .buttonStyle(RowPressStyle())
         .help(option.label)
