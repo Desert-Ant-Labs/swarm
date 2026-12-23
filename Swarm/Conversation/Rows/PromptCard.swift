@@ -242,26 +242,31 @@ struct PromptCard: View {
 
 /// A scoped approval, such as an edit or a page read: what the chat asks in a line with its
 /// size, the change, Decline and Allow side by side, and the ways to stop asking in one quiet
-/// line under them. A locked line asks every time, so it offers no scopes. Keys show on the
-/// Mac, where they answer from the keyboard.
+/// line under them. One the chat always asks about, such as a locked line, a protected file or
+/// a risky command, offers no scopes: it says so, shows the chat's warning, and words its
+/// buttons as the chat does ("Edit once", "Run once"). Keys show on the Mac, where they answer
+/// from the keyboard.
 struct ScopedApproval: View {
     let prompt: AgentPrompt
     let choose: (AgentPrompt.Option) -> Void
 
     private func option(_ key: String) -> AgentPrompt.Option? { prompt.options.first { $0.key == key } }
     private var scopes: [AgentPrompt.Option] { ["a", "p", "w"].compactMap(option) }
-    /// A locked line's approval, which the chat words as overriding the lock.
-    private var locked: Bool { option("y")?.label.localizedCaseInsensitiveContains("lock") == true }
+    /// The chat asks each time, whatever's allowed: no way to stop it asking.
+    private var forced: Bool { scopes.isEmpty }
 
     var body: some View {
         let heading = Self.heading(prompt.question)
         VStack(alignment: .leading, spacing: ChatStyle.space(Space.m)) {
+            if forced {
+                Label("Requires confirmation", systemImage: "lock.fill")
+                    .font(ChatStyle.font(.footnote, weight: .semibold))
+                    .foregroundStyle(Theme.warning)
+                    .padding(.horizontal, ChatStyle.space(Space.s))
+                    .padding(.vertical, ChatStyle.space(Space.xs))
+                    .background(Theme.warning.opacity(0.12), in: Capsule())
+            }
             HStack(alignment: .firstTextBaseline, spacing: ChatStyle.space(Space.s)) {
-                if locked {
-                    Image(systemName: "lock.fill")
-                        .font(ChatStyle.font(14))
-                        .foregroundStyle(Theme.warning)
-                }
                 InlineMarkdown(heading.title)
                     .font(ChatStyle.font(16, weight: .semibold))
                     .fixedSize(horizontal: false, vertical: true)
@@ -279,10 +284,11 @@ struct ScopedApproval: View {
                         .help(diff.label)
                 }
             }
-            if locked {
-                Text("This line is locked, so it asks each time.")
+            ForEach(prompt.warnings, id: \.self) { warning in
+                Label { Text(warning) } icon: { Image(systemName: "exclamationmark.triangle.fill") }
                     .font(ChatStyle.font(.footnote))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.warning)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             if let folder = prompt.folder {
                 Label { Text("Outside the session folder: \(folder)") } icon: { Image(systemName: "folder") }
@@ -302,13 +308,13 @@ struct ScopedApproval: View {
                     .background(Theme.elevated, in: RoundedRectangle.card)
             }
             HStack(spacing: ChatStyle.space(Space.s)) {
-                if let no = option("n") { button(locked ? "Keep Locked" : "Decline", no, prominent: false) }
-                if let yes = option("y") { button(locked ? "Override Once" : "Allow", yes, prominent: true) }
+                if let no = option("n") { button(forced ? no.label : "Decline", no, prominent: false) }
+                if let yes = option("y") { button(forced ? yes.label : "Allow", yes, prominent: true) }
             }
             .frame(maxWidth: ChatStyle.size(440))
             if !scopes.isEmpty {
                 WrappingRow(spacing: ChatStyle.space(Space.m)) {
-                    Text("Always allow")
+                    Text(Self.alwaysAllow(prompt.options))
                         .foregroundStyle(.secondary)
                         .padding(.vertical, ChatStyle.space(Space.xxs))
                     ForEach(scopes, id: \.key) { scope in
@@ -355,6 +361,14 @@ struct ScopedApproval: View {
         .foregroundStyle(Theme.accent)
         .padding(.vertical, ChatStyle.space(Space.xxs))
         .contentShape(Rectangle())
+    }
+
+    /// "Always allow", or for a command the prefix a rule would cover: the session choice names it,
+    /// "Yes to run:swift test for this session".
+    nonisolated static func alwaysAllow(_ options: [AgentPrompt.Option]) -> String {
+        let scope = options.lazy.compactMap { $0.label.firstMatch(of: #/^Yes to (.+) for this session$/#)?.output.1 }.first
+        guard let scope, scope.hasPrefix("run:") else { return "Always allow" }
+        return "Always allow \u{201C}\(scope.dropFirst(4))\u{201D}"
     }
 
     /// "Edit notes.md (+1 line)" as what it does and its size; a question without one is all title.

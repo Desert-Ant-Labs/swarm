@@ -41,6 +41,9 @@ struct DesertAntPlugin: AgentPlugin {
         case .allow(let rule): ["/allow \(rule)"]
         case .disallow(let rule): ["/allow rm \(rule)"]
         case .clearAllowList: ["/allow clear"]
+        case .protect(let path): ["/protect add \(path)"]
+        case .unprotect(let path): ["/protect rm \(path)"]
+        case .clearProtected: ["/protect clear"]
         case .context(let mode): ["/context \(mode)"]
         case .compact: ["/compact"]
         case .tools(let on): [on ? "/tools on" : "/tools off"]
@@ -211,11 +214,17 @@ struct DesertAntPlugin: AgentPlugin {
         let ask = lines[..<row].lastIndex { $0.hasPrefix("? ") }
         let named = options.lazy.compactMap { $0.label.firstMatch(of: #/^Yes to (\S+) for this session$/#)?.output.1 }.first
         var question = ask.map { String(lines[$0].dropFirst(2)).trimmingCharacters(in: .whitespaces) }
-        let shown = ask.map { Array(lines[($0 + 1)..<row]) } ?? diffLines(above: row, in: lines)
+        var shown = ask.map { Array(lines[($0 + 1)..<row]) } ?? diffLines(above: row, in: lines)
         let file = question?.firstMatch(of: #/^\w+(?: to)? (\S+)/#).map { String($0.output.1) } ?? named.map(String.init)
         if question == nil { question = file.map { "Change \($0)" } ?? "Allow this?" }
         var prompt = AgentPrompt(question: question ?? "", options: options)
         prompt.isScopedApproval = AgentPrompt.isScoped(options.map(\.key))
+        // The chat's warnings sit over the change: "  ! Protected path (manifest): ..."
+        prompt.warnings = shown.compactMap { line in
+            let t = line.trimmingCharacters(in: .whitespaces)
+            return t.hasPrefix("! ") ? String(t.dropFirst(2)) : nil
+        }
+        shown.removeAll { $0.trimmingCharacters(in: .whitespaces).hasPrefix("! ") }
         if let changes = diff(in: shown), let file {
             prompt.edit = .init(file: file, changes: changes)
         } else {

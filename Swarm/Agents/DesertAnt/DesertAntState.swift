@@ -55,6 +55,8 @@ struct DesertAntState: Decodable, Equatable, Sendable {
     var autoEdit: Bool?
     var autoEditScope: String?
     var projectAllowRules: [String]?
+    var protectedPaths: [String]?
+    var workspaceKind: String?
     var contextMode: String?
     /// The connected folder, missing while none is.
     var dir: String?
@@ -130,6 +132,8 @@ struct DesertAntState: Decodable, Equatable, Sendable {
         next.working = isWorking
         next.status = status
         next.prompt = agentPrompt ?? (state == "awaiting_approval" ? screen.prompt : nil)
+        // The file leaves out the warnings over the change, which the screen shows.
+        if next.prompt?.warnings.isEmpty == true, let warnings = screen.prompt?.warnings { next.prompt?.warnings = warnings }
         next.queued = queued ?? []
         if let displayName { next.model = displayName }
         if let edition { next.effort = edition }
@@ -148,6 +152,8 @@ struct DesertAntState: Decodable, Equatable, Sendable {
         s.allowRules = projectAllowRules
         s.contextMode = contextMode.map(ChatSettings.contextMode(reported:))
         s.maxContext = maxContextWindow
+        s.protectedPaths = protectedPaths
+        s.workspaceKind = workspaceKind
         // From v1.2 (which reports the context mode) the file names the folder whenever one is connected.
         if contextMode != nil { s.hasFolder = dir != nil }
         s.tools = toolsEnabled

@@ -283,6 +283,34 @@ struct DesertAntChatTests {
         #expect(PendingSetting.shown(always, with: [PendingSetting(change: .web(.off), before: always, at: .now)]).webAccess == .off)
     }
 
+    @Test func aProtectedEditKeepsTheChatsWarningAndWords() throws {
+        let screen = ["? Edit Package.swift (+1 line)",
+                      "  ! Protected path (manifest): 'Package.swift' always asks for explicit confirmation.",
+                      "  y edit once  ·  d full diff  ·  n no  ›"]
+        let prompt = try #require(DesertAntPlugin.approval(in: screen))
+        #expect(prompt.warnings == ["Protected path (manifest): 'Package.swift' always asks for explicit confirmation."])
+        #expect(prompt.isScopedApproval)
+        #expect(prompt.options.map(\.label) == ["Edit once", "Full diff", "No"])
+        #expect(!prompt.context.contains { $0.hasPrefix("!") })
+    }
+
+    @Test func protectedPathsAndCommandRulesGoToTheChat() throws {
+        let plugin = DesertAntPlugin()
+        #expect(plugin.commands(for: .protect("pricing.md"), from: ChatSettings()) == ["/protect add pricing.md"])
+        #expect(plugin.commands(for: .unprotect("pricing.md"), from: ChatSettings()) == ["/protect rm pricing.md"])
+        #expect(plugin.commands(for: .clearProtected, from: ChatSettings()) == ["/protect clear"])
+        let file = #"{"schema":1,"pid":7,"state":"idle","working":false,"updatedAt":1,"contextMode":"auto","dir":"/v","workspaceKind":"writing","protectedPaths":["pricing.md"]}"#
+        let s = try #require(DesertAntState.parse(file)).settings
+        #expect(s.isWriting && s.protectedPaths == ["pricing.md"])
+        #expect(ChatSettings.ruleProblem("run:swift test") == nil)
+        #expect(ChatSettings.ruleProblem("run:pytest") == nil)
+        #expect(ChatSettings.ruleProblem("run:*") != nil)
+        #expect(ChatSettings.ruleProblem("run:python3") != nil)
+        #expect(ChatSettings.ruleProblem("run:make && rm x") != nil)
+        #expect(ScopedApproval.alwaysAllow([.init(key: "a", label: "Yes to run:swift test for this session")]) == "Always allow \u{201C}swift test\u{201D}")
+        #expect(ScopedApproval.alwaysAllow([.init(key: "a", label: "Yes to notes.md for this session")]) == "Always allow")
+    }
+
     @Test func anApprovalsHeadingSplitsOffItsSize() {
         #expect(ScopedApproval.heading("Edit notes.md (+1 line)") == ("Edit notes.md", "+1 line"))
         #expect(ScopedApproval.heading("Edit post.md (+3 -2 lines)") == ("Edit post.md", "+3 -2 lines"))

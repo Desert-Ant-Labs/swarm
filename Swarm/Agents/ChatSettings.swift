@@ -25,6 +25,13 @@ struct ChatSettings: Hashable, Codable, Sendable {
     var hasFolder: Bool?
     /// The largest context window the model takes, in tokens.
     var maxContext: Int?
+    /// Paths in the project that always ask before an edit, beyond the built-in ones (AGENTS.md,
+    /// manifests, CI), which no allowlist rule or auto-edit passes.
+    var protectedPaths: [String]?
+    /// What the folder holds: "code", "writing" or "mixed", so the copy fits a writer or a coder.
+    var workspaceKind: String?
+    /// The folder holds writing, such as a vault or Markdown notes, rather than code.
+    var isWriting: Bool { workspaceKind == "writing" }
 
     enum Web: String, Hashable, Codable, Sendable { case off, ask, always }
 
@@ -55,6 +62,8 @@ struct ChatSettings: Hashable, Codable, Sendable {
         next.writable = report.writable ?? writable
         next.hasFolder = report.hasFolder ?? hasFolder
         next.maxContext = report.maxContext ?? maxContext
+        next.protectedPaths = report.protectedPaths ?? protectedPaths
+        next.workspaceKind = report.workspaceKind ?? workspaceKind
         next.allowRules = report.isComplete ? report.allowRules : report.allowRules ?? allowRules
         next.replyLimit = report.isComplete ? report.replyLimit : report.replyLimit ?? replyLimit
         return next
@@ -97,12 +106,29 @@ struct ChatSettings: Hashable, Codable, Sendable {
     /// Why a typed rule can't go on the allowlist, as the chat would say it, before sending it.
     static func ruleProblem(_ rule: String) -> String? {
         let lower = rule.trimmingCharacters(in: .whitespaces).lowercased()
+        if lower.hasPrefix("run:") { return runProblem(String(lower.dropFirst(4))) }
         guard lower.hasPrefix("git:") else { return nil }
         if ["git:commit", "git:checkout", "git:discard", "git:stash"].contains(lower) {
             return "\(lower) always asks, so it can't be allowed."
         }
         return ["git:stage", "git:unstage", "git:*"].contains(lower) ? nil : "Git rules are git:stage, git:unstage and git:*."
     }
+
+    /// The commands the chat never runs unasked, caught before it's asked: a wildcard, shell
+    /// syntax, or a runner alone, which would run any script. The chat checks the rest.
+    private static func runProblem(_ command: String) -> String? {
+        let words = command.split(whereSeparator: \.isWhitespace)
+        guard let first = words.first else { return "Name a command after run:, such as run:swift test." }
+        if command.contains("*") { return "run: takes a command, not a wildcard, such as run:swift test or run:pytest." }
+        if command.contains(where: { ";&|<>`$()'\"\\".contains($0) }) { return "Commands with shell syntax always ask, so they can't be allowed." }
+        if words.count == 1, Self.runners.contains(String(first)) { return "\(first) alone would run anything. Name what it runs, such as run:\(first == "git" ? "git status" : "\(first) -m pytest")." }
+        return nil
+    }
+
+    private static let runners: Set<String> = [
+        "python", "python3", "node", "deno", "bun", "ruby", "perl", "php", "git", "sh", "bash", "zsh", "fish",
+        "npm", "npx", "yarn", "pnpm",
+    ]
 }
 
 /// A setting changed from Swarm: shown at once, then sent as the chat's command.
@@ -112,6 +138,9 @@ enum ChatSettingChange: Equatable, Sendable {
     case allow(String)
     case disallow(String)
     case clearAllowList
+    case protect(String)
+    case unprotect(String)
+    case clearProtected
     case context(String)
     case compact
     case tools(Bool)
@@ -129,6 +158,9 @@ enum ChatSettingChange: Equatable, Sendable {
         case .allow(let rule): s.allowRules = (s.allowRules ?? []) + [rule]
         case .disallow(let rule): s.allowRules = s.allowRules?.filter { $0 != rule }
         case .clearAllowList: s.allowRules = s.allowRules.map { _ in [] }
+        case .protect(let path): s.protectedPaths = (s.protectedPaths ?? []) + [path]
+        case .unprotect(let path): s.protectedPaths = s.protectedPaths?.filter { $0 != path }
+        case .clearProtected: s.protectedPaths = s.protectedPaths.map { _ in [] }
         case .context(let mode): s.contextMode = mode
         case .compact: break
         case .tools(let on): s.tools = on
@@ -142,6 +174,7 @@ enum ChatSettingChange: Equatable, Sendable {
     /// ("docs/*.md" as "edit:docs/*.md"), the rules moved.
     func isMade(in report: ChatSettings, before: ChatSettings) -> Bool {
         if case .allow = self { return report.allowRules != before.allowRules }
+        if case .protect = self { return report.protectedPaths != before.protectedPaths }
         var made = report
         apply(to: &made)
         return made == report

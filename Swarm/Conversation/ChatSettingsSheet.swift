@@ -24,8 +24,12 @@ struct ChatSettingsSheet: View {
                 if conversation.workingFolder != nil { folderSection(folder) }
                 if settings.web != nil || settings.autoEdit != nil { permissionsSection.id("permissions") }
                 if let rules = settings.allowRules, folder != nil {
-                    AllowListSection(conversation: conversation, rules: rules, folder: folderName)
+                    AllowListSection(conversation: conversation, rules: rules, folder: folderName, writing: settings.isWriting)
                         .id("allow")
+                }
+                if let paths = settings.protectedPaths, folder != nil {
+                    ProtectedSection(conversation: conversation, paths: paths, writing: settings.isWriting)
+                        .id("protect")
                 }
                 contextSection.id("context")
                 if hasAdvanced {
@@ -74,7 +78,9 @@ struct ChatSettingsSheet: View {
             }
             Button("Cancel", role: .cancel) {}
         } message: { _ in
-            Text("The model edits unlocked files in \(folderName) without asking. Locked lines and Git actions still ask, and every edit saves a backup (/revert or /history).")
+            Text(settings.isWriting
+                 ? "The model edits unlocked files in \(folderName) without asking. Locked lines and protected files still ask, and every edit saves a backup (/revert or /history)."
+                 : "The model edits unlocked files in \(folderName) without asking. Locked lines, protected files and Git actions still ask, and every edit saves a backup (/revert or /history).")
         }
         #if DEBUG
         .onAppear { if DebugFlag.chatAdvanced.isSet { advanced = true } }
@@ -131,7 +137,7 @@ struct ChatSettingsSheet: View {
 
     private func folderRow(_ folder: String) -> some View {
         HStack(spacing: Space.m) {
-            Image(systemName: "folder")
+            Image(systemName: kindSymbol)
                 .font(.body)
                 .foregroundStyle(.secondary)
                 .frame(width: Size.rowIcon)
@@ -140,7 +146,8 @@ struct ChatSettingsSheet: View {
                     Text(folderName).lineLimit(1)
                     if let writable = settings.writable { AccessBadge(writable: writable) }
                 }
-                PathText(folder).font(.footnote).foregroundStyle(.secondary)
+                if let kind = kindTitle { Text(kind).font(.footnote).foregroundStyle(.secondary) }
+                PathText(folder).font(.footnote).foregroundStyle(.tertiary)
             }
         }
     }
@@ -242,6 +249,24 @@ struct ChatSettingsSheet: View {
     /// The folder the chat's file tools reach: none when it reports none connected, though its
     /// pane sits in one.
     private var folder: String? { settings.hasFolder == false ? nil : conversation.workingFolder }
+
+    /// The folder as the chat reads it, for the words and icon that fit a writer or a coder.
+    private var kindTitle: String? {
+        switch settings.workspaceKind {
+        case "writing": "Writing folder"
+        case "code": "Code project"
+        case "mixed": "Code and writing"
+        default: nil
+        }
+    }
+
+    private var kindSymbol: String {
+        switch settings.workspaceKind {
+        case "writing": "doc.text"
+        case "code": "chevron.left.forwardslash.chevron.right"
+        default: "folder"
+        }
+    }
 
     private var folderName: String {
         let name = ((folder ?? "") as NSString).lastPathComponent
@@ -367,6 +392,7 @@ private struct AllowListSection: View {
     let conversation: Conversation
     let rules: [String]
     let folder: String
+    var writing = false
     @State private var draft = ""
     @FocusState private var focused: Bool
 
@@ -382,7 +408,7 @@ private struct AllowListSection: View {
                 .onDelete { offsets in offsets.map { rules[$0] }.forEach { remove($0) } }
             #endif
             addRow
-            if let problem = ChatSettings.ruleProblem(draft), !draft.isEmpty {
+            if let problem = typed.lazy.compactMap(ChatSettings.ruleProblem).first {
                 Text(problem).font(.footnote).foregroundStyle(Theme.warning)
             }
             if !rules.isEmpty {
@@ -394,7 +420,8 @@ private struct AllowListSection: View {
         } header: {
             Text("Allowed in \(folder)")
         } footer: {
-            Text("Saved outside your folder so Git stays clean. Locked lines and Git commits always ask.")
+            Text(writing ? "Saved outside your folder. Locked lines and protected files always ask."
+                         : "Saved outside your folder so Git stays clean. Locked lines, protected files and Git commits always ask.")
         }
     }
 
@@ -428,7 +455,7 @@ private struct AllowListSection: View {
             Image(systemName: "plus")
                 .foregroundStyle(.tertiary)
                 .frame(width: Size.rowIcon)
-            TextField("Add a rule", text: $draft, prompt: Text(verbatim: "docs/*.md, src/**, web:docs.swift.org"))
+            TextField("Add a rule", text: $draft, prompt: Text(verbatim: writing ? "chapters/*.md, notes/**, web:en.wikipedia.org" : "docs/*.md, src/**, run:swift test"))
                 .font(.system(.subheadline, design: .monospaced))
                 .labelsHidden()
                 .focused($focused)
@@ -444,15 +471,16 @@ private struct AllowListSection: View {
         }
     }
 
-    private var canAdd: Bool {
-        let rule = draft.trimmingCharacters(in: .whitespaces)
-        return !rule.isEmpty && ChatSettings.ruleProblem(rule) == nil
+    /// The rules typed, several at once as the placeholder shows them.
+    private var typed: [String] {
+        draft.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
     }
+
+    private var canAdd: Bool { !typed.isEmpty && typed.allSatisfy { ChatSettings.ruleProblem($0) == nil } }
 
     private func add() {
         guard canAdd else { return }
-        // Several at once, as the placeholder shows them.
-        let typed = draft.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        let typed = typed
         draft = ""
         Haptics.confirm()
         Task { for rule in typed { await conversation.change(.allow(rule)) } }
@@ -464,13 +492,14 @@ private struct AllowListSection: View {
     }
 
     enum Kind {
-        case edit, git, web
+        case edit, git, web, run
 
         var symbol: String {
             switch self {
             case .edit: "pencil"
             case .git: "arrow.triangle.branch"
             case .web: "globe"
+            case .run: "terminal"
             }
         }
 
@@ -479,6 +508,7 @@ private struct AllowListSection: View {
             case .edit: "Edit"
             case .git: "Git"
             case .web: "Web"
+            case .run: "Command"
             }
         }
     }
@@ -488,6 +518,7 @@ private struct AllowListSection: View {
         if rule.hasPrefix("edit:") { return (.edit, String(rule.dropFirst(5))) }
         if rule.hasPrefix("web:") { return (.web, String(rule.dropFirst(4))) }
         if rule.hasPrefix("git:") { return (.git, rule) }
+        if rule.hasPrefix("run:") { return (.run, String(rule.dropFirst(4))) }
         return (.edit, rule)
     }
 }
@@ -608,5 +639,88 @@ private struct AdvancedSettings: View {
     private func change(_ change: ChatSettingChange) {
         Haptics.selection()
         Task { await conversation.change(change) }
+    }
+}
+
+/// The project's own files that always ask before an edit, which no rule or auto-edit passes,
+/// with a field to add more and a note on the files that always do.
+private struct ProtectedSection: View {
+    let conversation: Conversation
+    let paths: [String]
+    var writing = false
+    @State private var draft = ""
+
+    var body: some View {
+        Section {
+            ForEach(paths, id: \.self) { path in
+                HStack(spacing: Space.m) {
+                    Image(systemName: "lock")
+                        .foregroundStyle(.secondary)
+                        .frame(width: Size.rowIcon)
+                    Text(verbatim: path)
+                        .font(.system(.subheadline, design: .monospaced))
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    Spacer(minLength: Space.s)
+                    Button {
+                        remove(path)
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .symbolRenderingMode(.hierarchical)
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Stop confirming \(path)")
+                }
+            }
+            #if os(iOS)
+            .onDelete { offsets in offsets.map { paths[$0] }.forEach { remove($0) } }
+            #endif
+            HStack(spacing: Space.m) {
+                Image(systemName: "plus")
+                    .foregroundStyle(.tertiary)
+                    .frame(width: Size.rowIcon)
+                TextField("Add a path", text: $draft, prompt: Text(verbatim: writing ? "chapters/final/**, contract.md" : "chapters/final/**, pricing.md"))
+                    .font(.system(.subheadline, design: .monospaced))
+                    .labelsHidden()
+                    .autocorrectionDisabled()
+                    #if os(iOS)
+                    .textInputAutocapitalization(.never)
+                    .keyboardType(.URL)
+                    #endif
+                    .submitLabel(.done)
+                    .onSubmit(add)
+                Button("Add", action: add)
+                    .disabled(typed.isEmpty)
+            }
+            if paths.count > 1 {
+                Button("Clear All", role: .destructive) {
+                    Haptics.selection()
+                    Task { await conversation.change(.clearProtected) }
+                }
+            }
+        } header: {
+            Text("Always Confirm")
+        } footer: {
+            Text(writing ? "Edits to these ask every time, even with auto-edit or a rule. AGENTS.md and your Obsidian settings always do."
+                         : "Edits to these ask every time, even with auto-edit or a rule. AGENTS.md, package manifests and CI files always do.")
+        }
+    }
+
+    private var typed: [String] {
+        draft.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+    }
+
+    private func add() {
+        let typed = typed
+        guard !typed.isEmpty else { return }
+        draft = ""
+        Haptics.confirm()
+        Task { for path in typed { await conversation.change(.protect(path)) } }
+    }
+
+    private func remove(_ path: String) {
+        Haptics.selection()
+        Task { await conversation.change(.unprotect(path)) }
     }
 }

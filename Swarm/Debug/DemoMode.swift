@@ -88,10 +88,20 @@ enum DemoMode {
     ]
 
     /// `da chat` asking before an edit: with v1.2's choices when `demoApproval` is set, or
-    /// "lock" for a locked line's, or "web" for a page read.
+    /// "lock" for a locked line's, "protect" for a protected file's, "run" for a risky command's,
+    /// "cmd" for a safe one's, or "web" for a page read.
     private static var antApproval: [String] {
         switch DebugFlag.demoApproval.value {
         case "lock": Array(antEdit.dropLast()) + ["  y override lock once  ·  d full diff  ·  n no (keep locked)  ›"]
+        case "protect": ["? Edit Package.swift (+1 line)",
+                         "  ! Protected path (manifest): 'Package.swift' always asks for explicit confirmation.",
+                         "     ...", "  12   ]", "  13 + let strict = true",
+                         "  y edit once  ·  d full diff  ·  n no  ›"]
+        case "run": ["? Run swift test && rm -rf .build",
+                     "  ! Uses shell syntax, chaining, redirection, or quotes. Confirm one time carefully.",
+                     "  y run once  ·  n no  ›"]
+        case "cmd": ["? Run swift test --parallel",
+                     "  y yes  ·  a yes to run:swift test for this session  ·  p always allow in project  ·  n no  ›"]
         case "web": ["  ● web_search(query=\"Desert Ant SDK docs\")  410ms", "? Fetch https://desertant.com/docs/",
                      "  y yes  ·  a yes to desertant.com for this session  ·  p always allow in project  ·  w always allow web  ·  n no  ›"]
         case .some: Array(antEdit.dropLast()) + ["  y yes  ·  a yes to post.md for this session  ·  p always allow in project  ·  d full diff  ·  n no  ›"]
@@ -161,6 +171,10 @@ enum DemoMode {
         s.tools = true
         s.temperature = 0.6
         s.writable = true
+        s.hasFolder = true
+        s.maxContext = 262_144
+        s.workspaceKind = "writing"
+        s.protectedPaths = ["pricing.md", "chapters/final/**"]
         return s
     }
 

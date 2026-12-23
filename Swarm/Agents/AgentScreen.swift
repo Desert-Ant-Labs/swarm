@@ -112,6 +112,9 @@ struct AgentPrompt: Hashable, Codable, Sendable {
     /// the project, w for the web for good, d for the whole diff, n no. One with only y, n and d
     /// can't be allowed for longer, such as a locked line or a Git commit.
     var isScopedApproval = false
+    /// The chat's warnings over the change, such as "Protected path (manifest): 'Package.swift'
+    /// always asks for explicit confirmation."
+    var warnings: [String] = []
 
     struct Edit: Hashable, Codable, Sendable {
         var file: String
