@@ -266,24 +266,19 @@ struct ScopedApproval: View {
                     .padding(.vertical, ChatStyle.space(Space.xs))
                     .background(Theme.warning.opacity(0.12), in: Capsule())
             }
-            HStack(alignment: .firstTextBaseline, spacing: ChatStyle.space(Space.s)) {
-                InlineMarkdown(heading.title)
-                    .font(ChatStyle.font(16, weight: .semibold))
+            // One line of text at one size, so the title, its size and Full Diff share a baseline.
+            HStack(alignment: .firstTextBaseline, spacing: ChatStyle.space(Space.m)) {
+                headingText(heading)
                     .fixedSize(horizontal: false, vertical: true)
                     .textSelection(.enabled).selectableTextTint()
-                if let size = heading.size {
-                    Text(size)
-                        .font(ChatStyle.font(14))
-                        .foregroundStyle(.secondary)
-                        .monospacedDigit()
-                }
                 Spacer(minLength: 0)
                 if let diff = option("d") {
-                    Button { pick(diff) } label: { link("Full Diff", key: "d") }
+                    Button { pick(diff) } label: { link("Full Diff", key: "d", padded: false) }
                         .buttonStyle(.plain)
                         .help(diff.label)
                 }
             }
+            .font(ChatStyle.font(15))
             ForEach(prompt.warnings, id: \.self) { warning in
                 Label { Text(warning) } icon: { Image(systemName: "exclamationmark.triangle.fill") }
                     .font(ChatStyle.font(.footnote))
@@ -350,16 +345,23 @@ struct ScopedApproval: View {
         .help(option.label)
     }
 
-    private func link(_ title: String, key: String) -> some View {
-        HStack(spacing: ChatStyle.space(Space.xs)) {
+    private func link(_ title: String, key: String, padded: Bool = true) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: ChatStyle.space(Space.xs)) {
             Text(title).fontWeight(.medium)
             #if os(macOS)
             KeyCap(key: key)
             #endif
         }
         .foregroundStyle(Theme.accent)
-        .padding(.vertical, ChatStyle.space(Space.xxs))
+        .padding(.vertical, padded ? ChatStyle.space(Space.xxs) : 0)
         .contentShape(Rectangle())
+    }
+
+    /// "**Edit post.md**  +3 -2 lines": the title in the chat's Markdown, its size quieter.
+    private func headingText(_ heading: (title: String, size: String?)) -> Text {
+        let title = Text(InlineMarkdown.attributed(heading.title) ?? AttributedString(heading.title)).fontWeight(.semibold)
+        guard let size = heading.size else { return title }
+        return Text("\(title)  \(Text(size).foregroundStyle(.secondary).monospacedDigit())")
     }
 
     /// "Always allow", or for a command the prefix a rule would cover: the session choice names it,
