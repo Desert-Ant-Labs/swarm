@@ -37,7 +37,7 @@ echo "== $(. /etc/os-release; echo "$PRETTY_NAME"), sh is $(readlink -f /bin/sh)
 P="$HOME/proj"
 mkdir -p "$P" "$HOME/.cache/swarm" "$HOME/.local/state/swarm" "$HOME/.claude/sessions" "$HOME/.claude/projects/-home-swarm-proj"
 (cd "$P" && git init -q 2>/dev/null && git checkout -q -b feature 2>/dev/null)
-tmux new-session -d -s agent -c "$P" "sh -c 'sleep 100000 & echo \$! > $HOME/agent.pid; wait'"
+tmux new-session -d -s agent -c "$P" "sh -c 'echo ready; sleep 100000 & echo \$! > $HOME/agent.pid; wait'"
 tmux new-session -d -s loop 'echo started; while :; do sleep 1; done'
 tmux new-session -d -s 'my work' -c "$P"
 tmux new-session -d -s codex -c "$P" "perl -e '\$0 = \"codex\"; sleep 100000'"

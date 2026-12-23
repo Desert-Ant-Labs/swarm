@@ -14,13 +14,22 @@ enum DebugLaunch {
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         var frames = ""
         defer { try? frames.write(to: dir.appendingPathComponent("\(name)-frames.txt"), atomically: true, encoding: .utf8) }
-        for (n, window) in NSApp.windows.enumerated() where window.isVisible && window.frame.width > 300 {
+        for (n, window) in NSApp.windows.enumerated() where window.isVisible && window.frame.width > 150 {
             frames += "\(n) \(type(of: window)) \(NSStringFromRect(window.frame)) sheet=\(window.isSheet)\n"
+            let url = dir.appendingPathComponent("\(name)-\(n).png")
+            // As the window server composes it, with glass and vibrancy, which an app may read of
+            // its own windows. Loaded by name, since the SDK no longer declares it.
+            typealias Capture = @convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?
+            if let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImage"),
+               let image = unsafeBitCast(symbol, to: Capture.self)(.null, 1 << 3, UInt32(window.windowNumber), 1)?.takeRetainedValue(),
+               image.width > 1 {
+                try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: url)
+                continue
+            }
             // The frame view draws the title bar and toolbar too.
             guard let view = window.contentView?.superview ?? window.contentView,
                   let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { continue }
             view.cacheDisplay(in: view.bounds, to: rep)
-            let url = dir.appendingPathComponent("\(name)-\(n).png")
             try? rep.representation(using: .png, properties: [:])?.write(to: url)
         }
     }
@@ -33,7 +42,8 @@ enum DebugLaunch {
         if DebugFlag.offscreen.isSet {
             Task { @MainActor in
                 for _ in 0..<40 {
-                    for w in NSApp.windows where w.frame.minX > -5000 {
+                    // Not an open menu, which would be stretched to the window's size.
+                    for w in NSApp.windows where w.frame.minX > -5000 && w.canBecomeMain {
                         w.setFrameAutosaveName("")
                         w.isRestorable = false
                         w.setFrame(NSRect(x: CGFloat(Double(DebugFlag.x.value ?? "") ?? -9000), y: 80,
@@ -101,21 +111,6 @@ enum DebugLaunch {
                 model.files.browseFiles(for: id, from: start)
                 if let note = DebugFlag.notice.value { model.files.panelNotice[id] = note }
             }
-            if let click = DebugFlag.click.value {
-                let n = click.split(separator: ",").compactMap { Double($0) }
-                try? await Task.sleep(for: .seconds(n.count > 2 ? n[2] : 12))
-                if n.count >= 2, let w = NSApp.windows.first(where: { $0.isVisible && $0.contentView != nil && $0.frame.width > 800 }) {
-                    let p = NSPoint(x: n[0], y: w.frame.height - n[1])
-                    NSLog("SWARMDEBUG click %@ in %@", NSStringFromPoint(p), w)
-                    for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-                        if let e = NSEvent.mouseEvent(with: type, location: p, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
-                                                      windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) {
-                            w.sendEvent(e)
-                        }
-                    }
-                    NSLog("SWARMDEBUG clicked")
-                }
-            }
             if let target = DebugFlag.clickLink.value {
                 try? await Task.sleep(for: .seconds(Double(DebugFlag.clickDelay.value ?? "") ?? 20))
                 guard let w = NSApp.windows.first(where: { $0.isVisible && $0.frame.width > 800 }) else { return }
@@ -156,6 +151,27 @@ enum DebugLaunch {
                     keepSelected = false
                     model.selectedID = other
                     NSLog("SWARMDEBUG switched to %@", other)
+                }
+            }
+            if let click = DebugFlag.click.value {
+                let n = click.split(separator: ",").compactMap { Double($0) }
+                try? await Task.sleep(for: .seconds(n.count > 2 ? n[2] : 12))
+                if n.count >= 2, let w = NSApp.windows.first(where: { $0.isVisible && $0.contentView != nil && $0.frame.width > 800 }) {
+                    let p = NSPoint(x: n[0], y: w.frame.height - n[1])
+                    NSLog("SWARMDEBUG click %@ in %@", NSStringFromPoint(p), w)
+                    func event(_ type: NSEvent.EventType) -> NSEvent? {
+                        NSEvent.mouseEvent(with: type, location: p, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                           windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)
+                    }
+                    // From the run loop, not this task: an open menu runs a loop of its own, and
+                    // the main queue, with the snapshot on it, stands still under a task's.
+                    RunLoop.main.perform(inModes: [.common]) {
+                        MainActor.assumeIsolated {
+                            if let up = event(.leftMouseUp) { NSApp.postEvent(up, atStart: false) }
+                            if let down = event(.leftMouseDown) { w.sendEvent(down) }
+                        }
+                    }
+                    NSLog("SWARMDEBUG clicked")
                 }
             }
         }
