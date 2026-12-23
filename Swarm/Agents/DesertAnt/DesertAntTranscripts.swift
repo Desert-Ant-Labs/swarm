@@ -174,10 +174,33 @@ struct DesertAntTranscripts: TranscriptSource {
     static func commands(in json: String) -> [SlashCommand] {
         guard let d = try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any],
               let list = d["commands"] as? [[String: Any]] else { return [] }
-        return list.compactMap { c in
+        let built = list.compactMap { c -> SlashCommand? in
             guard let name = c["name"] as? String else { return nil }
             let bare = name.hasPrefix("/") ? String(name.dropFirst()) : name
             return bare.isEmpty ? nil : SlashCommand(name: bare, detail: c["description"] as? String ?? "")
+        }
+        let skills = skills(in: d["skills"])
+        let named = Set(skills.map(\.name))
+        return skills + built.filter { !named.contains($0.name) }
+    }
+
+    /// The chat's skills, from `skills` in its command list or status file: each a command of its
+    /// own, tagged with what it's for, or Project or Global when it's one of yours.
+    static func skills(in value: Any?) -> [SlashCommand] {
+        (value as? [[String: Any]] ?? []).compactMap { s in
+            guard let raw = s["name"] as? String else { return nil }
+            let name = raw.hasPrefix("/") ? String(raw.dropFirst()) : raw
+            guard !name.isEmpty, !name.contains(where: \.isWhitespace) else { return nil }
+            let source = s["source"] as? String
+            let category = s["category"] as? String
+            let tag: String? = switch source {
+            case "project": "Project"
+            case "global": "Global"
+            default: category.flatMap { ["writing": "Writing", "coding": "Coding"][$0] }
+            }
+            var detail = s["description"] as? String ?? ""
+            if s["requiresArg"] as? Bool == true, !detail.isEmpty { detail += " …" }
+            return SlashCommand(name: name, detail: detail, tag: tag)
         }
     }
 }

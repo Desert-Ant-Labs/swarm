@@ -49,6 +49,15 @@ struct SlashCommandList: View {
                             .foregroundStyle(.primary)
                             .lineLimit(1)
                             .layoutPriority(1)
+                        if let tag = command.tag {
+                            Text(tag)
+                                .font(ChatStyle.font(11, weight: .medium))
+                                .foregroundStyle(.secondary)
+                                .padding(.horizontal, Space.xs + 1)
+                                .padding(.vertical, 1)
+                                .background(Theme.fill, in: .capsule)
+                                .fixedSize()
+                        }
                         Text(command.detail)
                             .font(ChatStyle.font(14))
                             .foregroundStyle(.secondary)

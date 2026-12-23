@@ -508,6 +508,15 @@ struct DesertAntChatTests {
         #expect(StepWords.done(symbols.summary) == "Found symbols for TurnActivity")
     }
 
+    @Test func skillsJoinTheSlashCommandsWithATag() {
+        let json = #"{"commands":[{"name":"/model","description":"Switch language model"},{"name":"/proofread","description":"Old entry"}],"skills":[{"name":"proofread","description":"Fix typos and grammar","category":"writing","source":"builtin"},{"name":"release-notes","description":"Draft release notes","category":"custom","source":"project","requiresArg":true},{"name":"bad name","description":"x"}]}"#
+        #expect(DesertAntTranscripts.commands(in: json) == [
+            SlashCommand(name: "proofread", detail: "Fix typos and grammar", tag: "Writing"),
+            SlashCommand(name: "release-notes", detail: "Draft release notes …", tag: "Project"),
+            SlashCommand(name: "model", detail: "Switch language model"),
+        ])
+    }
+
     @Test func slashCommandsFromTheCLI() {
         let json = #"{"commands":[{"name":"/model","arguments":"[model]","description":"Switch language model"},{"name":"/new","description":"Start a fresh chat"}]}"#
         #expect(DesertAntTranscripts.commands(in: json) == [SlashCommand(name: "model", detail: "Switch language model"),

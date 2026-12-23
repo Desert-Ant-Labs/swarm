@@ -92,6 +92,9 @@ struct AgentAccount: Equatable {
 struct SlashCommand: Identifiable, Hashable, Sendable {
     let name: String
     let detail: String
+    /// A word beside a skill's name saying what it's for or where it comes from: Writing,
+    /// Coding, Project.
+    var tag: String? = nil
     var id: String { name }
 
     /// "name<TAB>description" lines, as a plugin reads them from the host.
