@@ -15,6 +15,7 @@ import Foundation
         log.write("start \(describe(start))")
         guard start.isComplete else { log.write("EXIT the chat reported no settings"); return }
         var failures = 0
+        let trace = folder.hasSuffix("-trace")
 
         func step(_ change: ChatSettingChange, made expected: Bool = true) async {
             let before = conversation.reportedSettings
@@ -25,8 +26,14 @@ import Foundation
             change.apply(to: &target)
             let showsAtOnce = target == shown || change.isRule
             var fellBack = false
+            var traced = 0
             while conversation.hasPendingSettings, Date.now.timeIntervalSince(began) < 20 {
                 try? await Task.sleep(for: .milliseconds(50))
+                let waited = Int(Date.now.timeIntervalSince(began))
+                if trace, waited >= 2, waited > traced {
+                    traced = waited
+                    log.write("  \(waited)s working=\(conversation.working) reported \(describe(conversation.reportedSettings))")
+                }
                 shown = conversation.chatSettings
                 var again = shown
                 change.apply(to: &again)
@@ -45,6 +52,12 @@ import Foundation
             try? await Task.sleep(for: .milliseconds(300))
         }
 
+        if trace {
+            for change: ChatSettingChange in [.context("64k"), .mode(.plan), .context("64k"), .mode(.ask), .context("auto"),
+                                              .mode(.plan), .context("64k"), .mode(.ask), .context("auto")] { await step(change) }
+            log.write("EXIT \(failures) failed")
+            return
+        }
         for web: ChatSettings.Web in [.off, .ask, .always, .ask, .off, .always, .off] { await step(.web(web)) }
         for scope: ChatSettings.AutoEdit in [.chat, .project, .chat, .off] { await step(.autoEdit(scope)) }
         let rulesBefore = conversation.reportedSettings.allowRules ?? []
