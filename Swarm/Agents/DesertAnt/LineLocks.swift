@@ -170,57 +170,6 @@ enum LineLocks {
                 "source": "user", "createdAt": iso.string(from: now)]
     }
 
-    /// A change to `locks.json` made on the host by the spec's rules: under an exclusive
-    /// `flock` on `locks.json.lock` (opened without following links, tried for up to 2s), the
-    /// file read fresh, the change made with every other field kept, then written to a 0600
-    /// temp file beside it and renamed over it. Perl, since it has `flock` on macOS and Linux
-    /// alike and JSON::PP in its core.
-    enum Change {
-        case add([String: Any])
-        case remove(id: String)
-    }
-
-    static func writeScript(file: String, change: Change) -> String {
-        let (op, arg): (String, String) = switch change {
-        case .add(let entry):
-            ("add", String(data: (try? JSONSerialization.data(withJSONObject: entry, options: [.sortedKeys])) ?? Data(), encoding: .utf8) ?? "{}")
-        case .remove(let id): ("remove", id)
-        }
-        return "perl -e \(shellQuoted(perlWriter)) \(shellQuoted(file)) \(op) \(shellQuoted(arg))"
-    }
-
-    private static let perlWriter = #"""
-    use strict; use warnings; use Fcntl qw(:DEFAULT :flock); use JSON::PP; use File::Basename; use File::Path qw(make_path); use IO::Handle;
-    my ($file, $op, $arg) = @ARGV;
-    my $dir = dirname($file);
-    make_path($dir, { mode => 0700 }) unless -d $dir;
-    sysopen(my $lock, "$file.lock", O_RDWR | O_CREAT | O_NOFOLLOW, 0600) or die "lock file: $!\n";
-    my $waited = 0;
-    until (flock($lock, LOCK_EX | LOCK_NB)) { die "locks.json is busy\n" if $waited >= 2; select(undef, undef, undef, 0.05); $waited += 0.05; }
-    my $json = JSON::PP->new->utf8->canonical->pretty;
-    my $doc = { schemaVersion => 1, locks => [] };
-    if (open(my $in, '<', $file)) {
-        local $/; my $raw = <$in>; close $in;
-        if (defined $raw && $raw =~ /\S/) { my $d = $json->decode($raw); $doc = ref $d eq 'ARRAY' ? { schemaVersion => 1, locks => $d } : $d; }
-    }
-    $doc->{schemaVersion} //= 1;
-    $doc->{locks} = [] unless ref $doc->{locks} eq 'ARRAY';
-    if ($op eq 'add') { push @{ $doc->{locks} }, $json->decode($arg); }
-    elsif ($op eq 'remove') { $doc->{locks} = [ grep { ($_->{id} // '') ne $arg } @{ $doc->{locks} } ]; }
-    else { die "unknown change $op\n"; }
-    my $tmp = "$file.swarm.$$";
-    sysopen(my $out, $tmp, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0600) or die "temp file: $!\n";
-    print $out $json->encode($doc); $out->flush; $out->sync; close $out or die "write: $!\n";
-    rename($tmp, $file) or do { unlink $tmp; die "rename: $!\n" };
-    print "ok\n";
-    """#
-
-    /// The working folder's `locks.json`, from `da paths --json`.
-    static func locksFile(inPaths json: String) -> String? {
-        let d = try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any]
-        return (d?["workspace"] as? [String: Any])?["locksFile"] as? String
-    }
-
     // MARK: Commands
 
     static func lockCommand(path: String, start: Int, end: Int) -> String {
@@ -274,14 +223,11 @@ final class LockBook {
     }
 
     private var settings: ChatSettings { conversation.reportedSettings }
-    /// The working folder's `locks.json`, from `da paths --json` once the CLI has it.
-    @ObservationIgnored private var locksFile: (root: String, path: String)?
 
     func refresh() async {
         if let folder = conversation.workingFolder, folder != root {
             root = folder
             stored = []
-            locksFile = nil
         }
         #if DEBUG
         if DemoMode.isOn {
@@ -310,16 +256,7 @@ final class LockBook {
         }
     }
 
-    /// The folder's `locks.json` as `da paths --json` names it, for a CLI with `paths-discovery`.
-    private func file() async -> String? {
-        guard settings.can("paths-discovery") else { return nil }
-        if let locksFile, locksFile.root == root { return locksFile.path }
-        let cmd = "\(DesertAntTranscripts.path)\nda paths --json --dir \(shellQuoted(root)) 2>/dev/null"
-        let read = RemoteCommand(.script(cmd), timeout: 10, retry: .idempotent, parse: LineLocks.locksFile(inPaths:))
-        guard let path = try? await ConnectionPool.shared.run(read, on: conversation.host) else { return nil }
-        locksFile = (root, path)
-        return path
-    }
+    private func file() async -> String? { await conversation.desertAntPaths()?.locksFile }
 
     /// Locks lines of `path`, whose text is `text`. A CLI that takes direct writes gets the lock
     /// in `locks.json`, with its text; an older one gets `/lock`.
@@ -331,11 +268,11 @@ final class LockBook {
             return
         }
         #endif
-        if settings.can("direct-locks-write"), let file = await file() {
+        if settings.can(all: DesertAntFiles.locksWrite), let file = await file() {
             let entry = LineLocks.entry(path: rel, start: start, end: end, in: text)
             stored.append(LineLock(id: entry["id"] as? String ?? "", path: rel, start: start, end: end, label: nil,
                                    anchor: entry["anchorText"] as? String ?? "", inline: false, text: entry["lockedText"] as? String))
-            await write(file, .add(entry))
+            await write(file, .append("locks", entry, match: ["id": entry["id"] ?? ""]))
         } else {
             await send(LineLocks.lockCommand(path: rel, start: start, end: end))
         }
@@ -348,17 +285,15 @@ final class LockBook {
         demoUntouched = false
         if DemoMode.isOn { return }
         #endif
-        if settings.can("direct-locks-write"), let file = await file() {
-            await write(file, .remove(id: lock.id))
+        if settings.can(all: DesertAntFiles.locksWrite), let file = await file() {
+            await write(file, .removeMatching("locks", ["id": lock.id]))
         } else {
             await send(LineLocks.unlockCommand(path: lock.path, start: lock.start, end: lock.end))
         }
     }
 
-    private func write(_ file: String, _ change: LineLocks.Change) async {
-        let run = RemoteCommand(.script(LineLocks.writeScript(file: file, change: change)), timeout: 10, retry: .unsent,
-                                parse: { $0 })
-        _ = try? await ConnectionPool.shared.run(run, on: conversation.host)
+    private func write(_ file: String, _ op: DesertAntFiles.Op) async {
+        await conversation.writeDesertAntFile(file, listKey: "locks", ops: [.fallback("locks", [Any]()), op])
         try? await Task.sleep(for: .milliseconds(300))
         await refresh()
     }

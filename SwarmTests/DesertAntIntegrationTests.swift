@@ -51,8 +51,59 @@ struct DesertAntIntegrationTests {
         #expect(entry["source"] as? String == "user" && entry["createdAt"] as? String == "1970-01-01T00:00:00Z")
     }
 
-    @Test func thePathsCommandNamesTheLocksFile() throws {
-        #expect(LineLocks.locksFile(inPaths: try fixture("paths.json"))?.hasSuffix("/locks.json") == true)
+    @Test func thePathsCommandNamesTheFiles() throws {
+        let paths = try #require(DesertAntFiles.paths(in: try fixture("paths.json")))
+        #expect(paths.locksFile?.hasSuffix("/locks.json") == true)
+        #expect(paths.permissionsFile?.hasSuffix("/permissions.json") == true)
+        #expect(paths.commandsDir?.hasSuffix("/.desertant/commands") == true)
+        #expect(paths.globalCommandsDir != nil)
+    }
+
+    @Test func allowRulesAreKeptAsTheCLIKeepsThem() throws {
+        #expect(DesertAntFiles.rule("edit:docs/*.md") as? [String: String] == ["kind": "write", "pattern": "docs/*.md"])
+        #expect(DesertAntFiles.rule("drafts/*.md") as? [String: String] == ["kind": "write", "pattern": "drafts/*.md"])
+        #expect(DesertAntFiles.rule("run:swift test") as? [String: String] == ["kind": "command", "pattern": "run:swift test"])
+        #expect(DesertAntFiles.rule("web:Docs.Swift.org") as? [String: String] == ["kind": "network", "pattern": "docs.swift.org"])
+        #expect(DesertAntFiles.rule("git:Stage") as? [String: String] == ["kind": "write", "pattern": "git:stage"])
+        #expect(DesertAntFiles.rule("  ") == nil)
+        // The rules in the spec's sample read back as the chat shows them.
+        let sample = try #require(try JSONSerialization.jsonObject(with: Data(try fixture("permissions.json").utf8)) as? [String: Any])
+        let rules = try #require(sample["rules"] as? [[String: String]])
+        #expect(rules.contains(["kind": "command", "pattern": "run:swift test"]))
+    }
+
+    @Test func permissionChangesBecomeFileChanges() {
+        func ops(_ change: ChatSettingChange, _ s: ChatSettings = ChatSettings()) -> [String]? {
+            DesertAntFiles.permissionOps(for: change, from: s)?.map { "\($0.json["op"]!) \($0.json["key"]!)" }
+                .filter { !$0.hasPrefix("fallback") }
+        }
+        #expect(ops(.protect("pricing.md")) == ["append protectedPaths"])
+        #expect(ops(.unprotect("pricing.md")) == ["remove protectedPaths"])
+        #expect(ops(.clearProtected) == ["set protectedPaths"])
+        #expect(ops(.allow("run:swift test")) == ["append rules"])
+        #expect(ops(.disallow("run:swift test")) == ["removeMatching rules"])
+        #expect(ops(.autoEdit(.project)) == ["set autoEdit"])
+        var project = ChatSettings()
+        project.autoEdit = .project
+        #expect(ops(.autoEdit(.off), project) == ["set autoEdit"])
+        // This chat's own state, the web and the rest stay commands.
+        #expect(ops(.autoEdit(.chat)) == nil && ops(.autoEdit(.off)) == nil)
+        #expect(ops(.web(.ask)) == nil && ops(.mode(.plan)) == nil && ops(.context("64k")) == nil)
+    }
+
+    @Test func aChatWritesFilesOnlyWithEveryCapabilityItNeeds() throws {
+        var s = ChatSettings()
+        #expect(!s.can(all: DesertAntFiles.locksWrite))
+        s.capabilities = ["direct-locks-write", "paths-discovery"]
+        #expect(!s.can(all: DesertAntFiles.locksWrite))
+        s = try #require(DesertAntState.parse(try fixture("status.json"))).settings
+        #expect(s.can(all: DesertAntFiles.locksWrite) && s.can(all: DesertAntFiles.permissionsWrite))
+    }
+
+    @Test func theWriteScriptCarriesItsChangesWithTheVersionFirst() {
+        let script = DesertAntFiles.writeScript(file: "/s/locks.json", listKey: "locks", ops: [.removeMatching("locks", ["id": "lock_A"])])
+        #expect(script.hasPrefix("perl -e '"))
+        #expect(script.hasSuffix(#"'/s/locks.json' 'locks' '[{"key":"schemaVersion","op":"fallback","value":1},{"key":"locks","match":{"id":"lock_A"},"op":"removeMatching"}]'"#))
     }
 
     @Test func theCommandListsSkillsGetTheirTags() throws {

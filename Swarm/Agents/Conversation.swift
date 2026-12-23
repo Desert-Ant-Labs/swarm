@@ -496,6 +496,28 @@ final class Conversation: ScreenShowing {
     }
     @ObservationIgnored private var _lockBook: LockBook?
 
+    /// Where the Desert Ant CLI keeps this chat's files, from `da paths --json`, for a chat whose
+    /// CLI reports `paths-discovery`. Asked once per working folder.
+    func desertAntPaths() async -> DesertAntFiles.Paths? {
+        guard agent.kind == AgentKind("desert-ant"), reportedSettings.can("paths-discovery"),
+              reportedSettings.hasFolder != false, let root = workingFolder else { return nil }
+        if let cached = _desertAntPaths, cached.root == root { return cached.paths }
+        let read = RemoteCommand(.script(DesertAntFiles.pathsScript(root: root)), timeout: 10, retry: .idempotent,
+                                 parse: DesertAntFiles.paths(in:))
+        guard let paths = try? await ConnectionPool.shared.run(read, on: host) else { return nil }
+        _desertAntPaths = (root, paths)
+        return paths
+    }
+    @ObservationIgnored private var _desertAntPaths: (root: String, paths: DesertAntFiles.Paths)?
+
+    /// Changes one of the CLI's JSON files on the host by the spec's write rules. Whether it worked.
+    @discardableResult
+    func writeDesertAntFile(_ file: String, listKey: String? = nil, ops: [DesertAntFiles.Op]) async -> Bool {
+        let run = RemoteCommand(.script(DesertAntFiles.writeScript(file: file, listKey: listKey, ops: ops)), timeout: 10,
+                                retry: .unsent, parse: { $0.contains("ok") })
+        return (try? await ConnectionPool.shared.run(run, on: host)) == true
+    }
+
     /// Moves the agent's file tools to `path`, for an agent that can.
     func useWorkingFolder(_ path: String) async {
         guard let command = agent.workingFolderCommand(path) else { return }
@@ -511,10 +533,13 @@ final class Conversation: ScreenShowing {
     /// reported yet over it, so a tap shows at once and the next report doesn't undo it.
     var chatSettings: ChatSettings { PendingSetting.shown(reportedSettings, with: pendingSettings) }
 
-    /// Makes a change in the chat with its command, showing it at once.
+    /// Makes a change in the chat, showing it at once: in the CLI's `permissions.json` for a
+    /// Desert Ant chat that takes direct writes and watches the file, otherwise with its command.
     func change(_ change: ChatSettingChange) async {
         let commands = agent.commands(for: change, from: chatSettings)
-        guard !commands.isEmpty else { return }
+        let ops = reportedSettings.can(all: DesertAntFiles.permissionsWrite)
+            ? DesertAntFiles.permissionOps(for: change, from: chatSettings) : nil
+        guard !commands.isEmpty || ops != nil else { return }
         #if DEBUG
         if DemoMode.isOn {
             var next = reportedSettings
@@ -525,6 +550,10 @@ final class Conversation: ScreenShowing {
         #endif
         if change != .compact {
             set(\.pendingSettings, pendingSettings + [PendingSetting(change: change, before: reportedSettings, at: .now)])
+        }
+        if let ops, let file = await desertAntPaths()?.permissionsFile,
+           await writeDesertAntFile(file, ops: ops) {
+            return
         }
         for command in commands { try? await send(command) }
     }
