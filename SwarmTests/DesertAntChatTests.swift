@@ -57,7 +57,8 @@ struct DesertAntChatTests {
         #expect(calls.map(\.call.summary) == ["Edit a.md", "Write b.md"])
         #expect(calls[0].call.edits == [.init(old: "", new: "Two.")])
         #expect(events.contains(.toolResult("c1", text: "Declined", isError: true)))
-        #expect(events.last == .event("Interrupted", id: "r4"))
+        #expect(events.contains(.event("Interrupted", id: "r4")))
+        #expect(events.last == .turnEnded(TurnEnd(stop: .interrupted)))
     }
 
     /// Some models write a tool's name as their reply before they call it.
@@ -718,5 +719,109 @@ struct ShiftTabModeTests {
         #expect(ComposerModel.mode(after: .ask, autoEditAllowed: true) == .autoEdit)
         #expect(ComposerModel.mode(after: .autoEdit, autoEditAllowed: true) == .plan)
         #expect(ComposerModel.mode(after: .ask, autoEditAllowed: false) == .plan)
+    }
+}
+
+/// How turns end, and what the thread keeps when the chat takes one back or drops it.
+struct DesertAntTurnTests {
+    private func thread(_ lines: [String]) -> TranscriptThread {
+        var thread = TranscriptThread(source: DesertAntTranscripts())
+        _ = thread.append(transcriptEvents(lines, parser: DesertAntTranscriptParser()), imagesIn: nil)
+        return thread
+    }
+
+    private func user(_ id: String, _ text: String) -> String { #"{"type":"user","id":"\#(id)","text":"\#(text)"}"# }
+    private func reply(_ id: String, _ text: String) -> String { #"{"type":"assistant","id":"\#(id)","text":"\#(text)"}"# }
+    private func end(_ id: String, _ reason: String, _ more: String = "") -> String {
+        #"{"type":"turn_end","id":"\#(id)","stopReason":"\#(reason)"\#(more)}"#
+    }
+    private func rewind(_ reason: String) -> String { #"{"type":"history_rewind","id":"w","reason":"\#(reason)","removedTurns":1,"remainingTurns":1}"# }
+
+    @Test func aLoopSaysSoAndWhereItWas() {
+        let thinking = thread([user("u", "Hi"), end("e", "stopped", #","error":"Generation stopped: repetition loop detected while thinking.""#)])
+        #expect(thinking.lastTurn == TurnEnd(stop: .repeating(thinking: true), kept: false))
+        #expect(thinking.items.last?.kind == .event("Stopped: the model kept repeating itself while thinking"))
+        let output = thread([user("u", "Hi"), reply("a", "la la la"), end("e", "stopped", #","error":"Generation stopped: repetition loop detected in output.""#)])
+        #expect(output.lastTurn == TurnEnd(stop: .repeating(thinking: false), kept: false))
+    }
+
+    @Test func whyAReplyStopped() {
+        #expect(thread([user("u", "Hi"), reply("a", "Hello"), end("e", "done")]).lastTurn == TurnEnd())
+        #expect(thread([user("u", "Hi"), reply("a", "Hel"), end("e", "stopped")]).lastTurn == TurnEnd(stop: .interrupted))
+        #expect(thread([user("u", "Hi"), end("e", "stopped")]).lastTurn == TurnEnd(stop: .interrupted, kept: false))
+        #expect(thread([user("u", "Hi"), reply("a", "Hel"), end("e", "length")]).lastTurn == TurnEnd(stop: .replyLimit))
+        let full = end("e", "length", #","usage":{"contextUsed":65000,"contextWindow":65536}"#)
+        #expect(thread([user("u", "Hi"), reply("a", "Hel"), full]).lastTurn == TurnEnd(stop: .contextFull))
+        #expect(thread([user("u", "Hi"), end("e", "stopped"), user("u2", "Other")]).lastTurn == nil)
+    }
+
+    /// Undo and retry take the last turn out, as the chat did, and fold what it said into a row.
+    @Test func aTurnTakenBackLeavesTheThread() {
+        let two = [user("u1", "One"), reply("a1", "First"), end("e1", "done"), user("u2", "Two"), reply("a2", "Second"), end("e2", "done")]
+        #expect(thread(two + [rewind("undo")]).items.map(\.id) == ["u1", "a1", "u2-earlier"])
+        let retried = thread(two + [rewind("retry"), user("u3", "Two"), reply("a3", "Better")])
+        #expect(retried.items.map(\.id) == ["u1", "a1", "u2-earlier", "u3", "a3"])
+        #expect(retried.items[2].kind == .summary("> Two\n\nSecond", title: "Earlier version"))
+        #expect(retried.blocks.all.count == 5)
+        // The turn was read before this window: a line says what happened.
+        #expect(thread([rewind("undo")]).items.map(\.kind) == [.event("Undid the last turn")])
+    }
+
+    /// The chat drops a turn stopped before its answer: undoing takes the one before, and trying
+    /// again sends the message again, which the thread shows once.
+    @Test func aDroppedTurnIsPassedOver() {
+        let lines = [user("u1", "One"), reply("a1", "First"), end("e1", "done"), user("u2", "Two"), end("e2", "stopped")]
+        #expect(thread(lines + [user("u3", "Two")]).items.map(\.id) == ["u1", "a1", "u3"])
+        #expect(thread(lines + [user("u3", "Three")]).items.map(\.id) == ["u1", "a1", "u2", "e2", "u3"])
+        #expect(thread(lines + [rewind("undo")]).items.map(\.id) == ["u1-earlier"])
+    }
+
+    /// A summary made in a turn that then stopped isn't in use, and its line says so.
+    @Test func aCompactionUndoneSaysSo() {
+        let compaction = #"{"type":"context_compaction","id":"c","turnId":"t","reason":"threshold","tokensBefore":27000,"tokensAfter":3000,"summary":"So far"}"#
+        let stopped = thread([user("u", "Hi"), compaction, reply("a", "Hel"), end("e", "stopped")])
+        #expect(stopped.lastTurn?.kept == false)
+        #expect(stopped.items.map(\.id) == ["u", "c", "a", "e"])
+        #expect(stopped.items[1].kind == .summary("So far", title: "Compacted, then undone when the reply stopped"))
+    }
+
+    /// A turn's work folds into one row, with the short lines a model writes between its steps;
+    /// a longer message, and the answer, stay messages.
+    @Test func workFoldsIntoOneRow() {
+        func call(_ id: String) -> String {
+            #"{"type":"tool_call","id":"r\#(id)","callId":"\#(id)","tool":"workspace_read_file","arguments":{"path":"\#(id).md"}}"#
+        }
+        func thought(_ id: String) -> String { #"{"type":"thinking","id":"\#(id)","text":"Reading on."}"# }
+        let turn = thread([user("u", "Hi"), thought("t1"), reply("m1", "Let me look at the draft."), call("c1"),
+                           thought("t2"), reply("m2", "Now the notes:"), call("c2"), thought("t3"), reply("a", "Done."), end("e", "done")])
+        #expect(turn.blocks.all.count == 3)
+        guard case .tools(let calls) = turn.blocks.all[1].content else { Issue.record("not a run"); return }
+        #expect(calls.map(\.id) == ["t1", "m1", "c1", "t2", "m2", "c2", "t3"])
+        #expect(calls.filter(\.isRemark).map(\.id) == ["m1", "m2"])
+        #expect(turn.blocks.all[2].content == .assistant("Done."))
+        let long = thread([user("u", "Hi"), reply("m", String(repeating: "Mostly yes. ", count: 30)), call("c")])
+        #expect(long.blocks.all.count == 3)
+    }
+
+    @Test func thinkingIsRead() {
+        let events = transcriptEvents([#"{"type":"thinking_level_change","id":"t","thinkingLevel":"off","thinkingVisible":false}"#],
+                                      parser: DesertAntTranscriptParser())
+        var off = ChatSettings()
+        off.thinking = false
+        #expect(events.contains(.chatSettings(off)))
+        #expect(DesertAntPlugin().commands(for: .thinking(false), from: ChatSettings()) == ["/think off"])
+    }
+
+    @Test func startersFitTheFolder() {
+        let skills: Set = ["summarize", "proofread", "tighten", "outline", "explain", "review"]
+        var s = ChatSettings()
+        s.workspaceKind = "code"
+        #expect(ChatStarter.starters(skills: skills, settings: s).map(\.draft) == ["/explain @", "/review ", "/summarize @"])
+        s.workspaceKind = "writing"
+        #expect(ChatStarter.starters(skills: skills, settings: s).count == 4)
+        s.hasFolder = false
+        #expect(ChatStarter.starters(skills: skills, settings: s).map(\.skill) == ["outline"])
+        // An older CLI has no skills, so there's nothing to offer.
+        #expect(ChatStarter.starters(skills: ["model"], settings: ChatSettings()).isEmpty)
     }
 }

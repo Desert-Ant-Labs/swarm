@@ -52,6 +52,9 @@ protocol AgentPlugin: Sendable {
     /// The commands that make `change` mid-conversation, from the settings shown now, such as
     /// `/web always`. Empty for an agent without the setting.
     func commands(for change: ChatSettingChange, from current: ChatSettings) -> [String]
+    /// The command that takes a turn back or tries it again, or starts a new chat in the session.
+    /// Nil for an agent without one.
+    func command(for action: TurnAction) -> String?
     /// The slash command that names the conversation once the agent is up, for an agent with no
     /// flag for it, e.g. `/rename`.
     var renameCommand: String? { get }
@@ -143,6 +146,7 @@ extension AgentPlugin {
     var namesStepsInOneWord: Bool { false }
     func workingFolderCommand(_ path: String) -> String? { nil }
     var hasChatSettings: Bool { false }
+    func command(for action: TurnAction) -> String? { nil }
     func commands(for change: ChatSettingChange, from current: ChatSettings) -> [String] { [] }
 
     /// Starts the agent, on `model` when given, installing it first when `installIfMissing` is true

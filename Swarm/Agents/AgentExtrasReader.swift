@@ -19,7 +19,11 @@ final class AgentExtrasReader {
 
     #if DEBUG
     /// Demo mode's usage, which no machine reports.
-    func showDemo(_ usage: SessionUsage) { self.usage = usage }
+    func showDemo(_ usage: SessionUsage) {
+        self.usage = usage
+        slashCommands = DemoMode.antCommands
+        lastCommandsRead = .distantFuture
+    }
     #endif
     /// Read from the host's settings, so every session of this agent on the host shares it: a
     /// switch to another account shows in all of them at once, not in each on its own clock.

@@ -18,6 +18,8 @@ struct ChatSettings: Hashable, Codable, Sendable {
     var contextMode: String?
     /// Whether the model may use its local tools: files, Git and the web.
     var tools: Bool?
+    /// Whether the model thinks before it answers.
+    var thinking: Bool?
     /// The reply's token limit: nil is Auto in a chat that reports its settings (`isComplete`).
     var replyLimit: Int?
     var temperature: Double?
@@ -76,6 +78,7 @@ struct ChatSettings: Hashable, Codable, Sendable {
         next.mode = report.mode ?? mode
         next.contextMode = report.contextMode ?? contextMode
         next.tools = report.tools ?? tools
+        next.thinking = report.thinking ?? thinking
         next.temperature = report.temperature ?? temperature
         next.writable = report.writable ?? writable
         next.hasFolder = report.hasFolder ?? hasFolder
@@ -165,6 +168,7 @@ enum ChatSettingChange: Equatable, Sendable {
     case context(String)
     case compact
     case tools(Bool)
+    case thinking(Bool)
     case replyLimit(Int?)
     case temperature(Double)
 
@@ -191,6 +195,7 @@ enum ChatSettingChange: Equatable, Sendable {
         case .context(let mode): s.contextMode = mode
         case .compact: break
         case .tools(let on): s.tools = on
+        case .thinking(let on): s.thinking = on
         case .replyLimit(let limit): s.replyLimit = limit
         case .temperature(let t): s.temperature = ChatSettings.rounded(t)
         }

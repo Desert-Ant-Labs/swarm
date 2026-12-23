@@ -4,7 +4,12 @@ import MarkdownUI
 /// A run of tool calls in words ("Ran a command, read a file"), expanding into each step and its output.
 struct StepsRow: View {
     let calls: [ToolCall]
-    @State private var open = false
+    @State private var open = startsOpen
+    #if DEBUG
+    private static let startsOpen = DebugFlag.demoOpenSteps.isSet
+    #else
+    private static let startsOpen = false
+    #endif
 
     var body: some View {
         VStack(alignment: .leading, spacing: ChatStyle.space(Space.sm)) {
@@ -64,10 +69,14 @@ struct StepsRow: View {
     /// How long a lone thought of several paragraphs took, "3m 29s": its opening sentence
     /// says little of where it went, and opening the row shows it all.
     nonisolated static func longThought(_ calls: [ToolCall]) -> String? {
-        guard calls.count == 1, let thought = calls.first, thought.category == .thinking,
-              TurnActivity.paragraphs(of: thought.detail).count > 2 || thought.detail.count > 600,
+        guard calls.count == 1, let thought = calls.first, isLong(thought),
               let start = thought.startedAt, let end = thought.finishedAt, end.timeIntervalSince(start) >= 1 else { return nil }
         return TurnActivity.elapsed(end.timeIntervalSince(start))
+    }
+
+    nonisolated static func isLong(_ call: ToolCall) -> Bool {
+        call.category == .thinking && !call.isRemark
+            && (TurnActivity.paragraphs(of: call.detail).count > 2 || call.detail.count > 600)
     }
 
     /// The first sentence of a run that is one thought with words, to show beside it: from its
@@ -100,7 +109,8 @@ struct StepsRow: View {
     nonisolated static func describe(_ calls: [ToolCall]) -> String {
         let actions = calls.filter { $0.category != .thinking }
         if actions.isEmpty {
-            return calls.count <= 1 ? "Thought" : "Thought \(calls.count) times"
+            let thoughts = calls.filter { !$0.isRemark }.count
+            return thoughts <= 1 ? "Thought" : "Thought \(thoughts) times"
         }
         if actions.count == 1 { return done(actions[0]) }
         // A read or edit that failed didn't happen; a command that failed still ran.
@@ -214,23 +224,23 @@ private struct StepDetail: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: ChatStyle.space(Space.s)) {
-            if call.category == .thinking, !headless {
-                // In an opened run a thought reads in full, with no header of its own to open.
+            if call.category == .thinking, !headless, !folds {
+                // In an opened run a short thought reads in full, with no header of its own to open.
                 HStack(alignment: .firstTextBaseline, spacing: ChatStyle.space(Space.s)) {
                     Image(systemName: call.symbol)
                         .font(ChatStyle.font(.subheadline))
                         .foregroundStyle(.secondary)
                         .frame(width: ChatStyle.size(Size.stepIcon))
-                    StepProse(text: call.detail.isEmpty ? "Thought" : call.detail)
+                    StepProse(text: call.detail.isEmpty ? "Thought" : call.detail, quiet: true)
                 }
             } else if !headless { header }
-            if call.category == .thinking, !headless {
+            if call.category == .thinking, !headless, !folds {
                 EmptyView()
             } else if open {
                 output
             } else if let line = preview {
                 Text(line)
-                    .mono(ChatStyle.codeSize(11.5))
+                    .font(folds ? ChatStyle.font(13) : Theme.mono(ChatStyle.codeSize(11.5)))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                     .padding(.leading, ChatStyle.size(Size.stepIcon) + ChatStyle.space(Space.s))
@@ -240,8 +250,13 @@ private struct StepDetail: View {
         .menu { call.copyItems }
     }
 
-    /// A command's last line of output, so a closed step still says how it ended.
+    /// A thought too long to read in full among the steps: it opens like one.
+    private var folds: Bool { StepsRow.isLong(call) }
+
+    /// A command's last line of output, so a closed step still says how it ended, or how a
+    /// long thought starts.
     private var preview: String? {
+        if folds { return StepsRow.thoughtSentence([call]) }
         guard call.category == .command, call.edits.isEmpty, let result = call.result else { return nil }
         return result.split(separator: "\n").last { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
             .map { String($0.trimmingCharacters(in: .whitespaces).prefix(200)) }
@@ -254,7 +269,8 @@ private struct StepDetail: View {
             } label: {
                 HStack(alignment: .firstTextBaseline, spacing: ChatStyle.space(Space.s)) {
                     Image(systemName: call.symbol).frame(width: ChatStyle.size(Size.stepIcon))
-                    Text(call.category == .thinking ? call.summary : StepsRow.done(call)).lineLimit(open ? nil : 1)
+                    Text(call.category == .thinking ? StepsRow.longThought([call]).map { "Thought for \($0)" } ?? "Thought" : StepsRow.done(call))
+                        .lineLimit(open ? nil : 1)
                     if !call.edits.isEmpty {
                         let n = DiffView.counts(call.edits)
                         HStack(spacing: ChatStyle.space(Space.xs)) {
@@ -314,11 +330,14 @@ private struct StepDetail: View {
 /// A step's writing, such as a prompt or an agent's report, as Markdown a size under replies.
 private struct StepProse: View {
     let text: String
+    /// Among the steps, where only the answer under them should read as the reply.
+    var quiet = false
 
     var body: some View {
         Markdown(MarkdownDepth.bounded(text))
             .markdownTheme(.chat)
-            .markdownTextStyle { FontSize(ChatStyle.size(15)) }
+            .markdownTextStyle { FontSize(ChatStyle.size(quiet ? 14 : 15)) }
+            .opacity(quiet ? 0.65 : 1)
             .textSelection(.enabled).selectableTextTint()
     }
 }

@@ -84,9 +84,15 @@ struct ConversationView: View {
                 if !conversation.items.isEmpty { scroll.animateArrivalsSoon() }
             }
             .onDisappear { conversation.stop(for: watcher) }
+            #if DEBUG
+            .task {
+                guard let sheet = DebugFlag.demoChatSheet.value.flatMap(ConversationSheet.init) else { return }
+                try? await Task.sleep(for: .seconds(2))
+                conversation.sheet = sheet
+            }
+            #endif
             .overlay(alignment: .top) { UnreadJumpOverlay(conversation: conversation, scroll: scroll, find: find) }
             .overlay(alignment: .top) { ThreadFindOverlay(find: find, conversation: conversation, scroll: scroll) }
-            #if os(iOS)
             .sheet(item: Bindable(conversation).sheet) { sheet in
                 Group {
                     switch sheet {
@@ -96,12 +102,18 @@ struct ConversationView: View {
                         } else if conversation.catalog != nil {
                             ModelSheet(conversation: conversation)
                         } else {
+                            // On the Mac these are a popover on the button under the composer.
+                            #if os(iOS)
                             AgentSettingsSheet(conversation: conversation)
+                            #endif
                         }
+                    case .pastChats: PastChatsSheet(conversation: conversation)
+                    case .schedules: SchedulesSheet(conversation: conversation)
                     }
                 }
                 .leadingSheet()
             }
+            #if os(iOS)
             .sheet(item: Bindable(selection).textToSelect) { message in
                 SelectTextSheet(message: message)
                     .leadingSheet()

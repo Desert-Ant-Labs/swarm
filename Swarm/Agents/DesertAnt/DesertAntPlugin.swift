@@ -51,8 +51,17 @@ struct DesertAntPlugin: AgentPlugin {
         case .context(let mode): ["/context \(mode)"]
         case .compact: ["/compact"]
         case .tools(let on): [on ? "/tools on" : "/tools off"]
+        case .thinking(let on): [on ? "/think on" : "/think off"]
         case .replyLimit(let limit): ["/max-tokens \(limit.map(String.init) ?? "auto")"]
         case .temperature(let t): ["/temp \(String(format: "%.1f", t))"]
+        }
+    }
+
+    func command(for action: TurnAction) -> String? {
+        switch action {
+        case .retry: "/retry"
+        case .undo: "/undo"
+        case .newChat: "/new"
         }
     }
 

@@ -74,7 +74,7 @@ struct ChatSettingsSheet: View {
         .animation(Motion.quick, value: settings)
         .sheet(isPresented: $choosingModel) { ModelSheet(conversation: conversation) }
         .sheet(isPresented: $changingFolder) {
-            WorkingFolderSheet(conversation: conversation, host: conversation.host, home: home)
+            WorkingFolderSheet(conversation: conversation, host: conversation.host, home: conversation.homeFolder)
                 #if os(iOS)
                 .presentationDetents([.medium])
                 #endif
@@ -124,8 +124,21 @@ struct ChatSettingsSheet: View {
         Section {
             OpensRow(title: "Model", value: [conversation.modelName, conversation.effortName].compactMap(\.self).joined(separator: " · "),
                      action: conversation.catalog == nil ? nil : { choosingModel = true })
+            // A chat starts with it on, and a long one's first line, which says so, may not be read.
+            if let thinking = settings.thinking ?? (settings.isComplete ? true : nil) {
+                Toggle(isOn: Binding(get: { thinking }, set: { change(.thinking($0)) })) {
+                    Text("Thinking")
+                    Text("Slower, and better on hard questions.")
+                }
+            }
             if conversation.workingFolder != nil {
                 OpensRow(title: "Working Folder", value: folder == nil ? "None" : folderName, note: folderNote) { changingFolder = true }
+            }
+            if folder != nil {
+                InstructionsRow(conversation: conversation, writing: settings.isWriting) { path in
+                    dismiss()
+                    model.files.open(file: path, for: conversation.session.id, host: conversation.host)
+                }
             }
         }
     }
@@ -281,17 +294,10 @@ struct ChatSettingsSheet: View {
         let name = ((folder ?? "") as NSString).lastPathComponent
         return name.isEmpty ? "the working folder" : name
     }
-
-    /// The user's home on the session's machine, for a path typed with `~`.
-    private var home: String {
-        let parts = conversation.session.path.split(separator: "/")
-        if parts.count >= 2, ["Users", "home"].contains(parts[0]) { return "/\(parts[0])/\(parts[1])" }
-        return "/"
-    }
 }
 
 /// A row with its value at the end that opens more, with a chevron; plain when there's nothing to open.
-private struct OpensRow: View {
+struct OpensRow: View {
     let title: String
     let value: String
     var note: Text? = nil

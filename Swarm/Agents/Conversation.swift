@@ -35,6 +35,8 @@ final class Conversation: ScreenShowing {
     private(set) var agentFolder: String?
     /// Permissions the transcript records, such as Codex's approval and sandbox policy.
     private(set) var permissions: String?
+    /// How the last turn ended, until the next message.
+    private(set) var lastTurn: TurnEnd?
     private(set) var hasEarlier = false
     private(set) var loading = true
     private(set) var error: String?
@@ -370,6 +372,7 @@ final class Conversation: ScreenShowing {
         set(\.runningTasks, thread.runningTasks)
         set(\.finishedTasks, thread.finishedTasks)
         set(\.agentFolder, thread.agentFolder)
+        set(\.lastTurn, thread.lastTurn)
         set(\.hasEarlier, change.hasEarlier)
     }
 
@@ -529,6 +532,48 @@ final class Conversation: ScreenShowing {
         try? await send(command)
     }
 
+    // MARK: - The last turn
+
+    /// Whether the agent takes `action` now: it has the command, and waits for you.
+    func can(_ action: TurnAction) -> Bool {
+        agent.command(for: action) != nil && !working && prompt == nil && signIn == nil && pending.isEmpty
+    }
+
+    /// Whether the agent lists the slash command, which an older one may not.
+    func takes(_ command: String) -> Bool { slashCommands.contains { $0.name == command } }
+
+    /// Your last message, for an agent that can take it back: its block and its words.
+    var lastMessage: (id: String, text: String)? {
+        for block in blocks.reversed() {
+            if case .user(let text, _) = block.content { return (block.id, text) }
+        }
+        return nil
+    }
+
+    /// The reply that ends the thread, which Try Again replaces.
+    var lastReplyID: String? {
+        guard let block = blocks.last(where: { if case .event = $0.content { false } else { true } }),
+              case .assistant = block.content else { return nil }
+        return block.id
+    }
+
+    func perform(_ action: TurnAction) async {
+        guard let command = agent.command(for: action) else { return }
+        #if DEBUG
+        if DemoMode.isOn { return }
+        #endif
+        // What the turn offered goes as it's taken, not when the agent has caught up.
+        set(\.lastTurn, nil)
+        try? await send(command)
+    }
+
+    /// Sends `text` in place of your last message. A turn the chat dropped when it stopped isn't
+    /// taken back, since that would take the one before it.
+    func resend(_ text: String) async throws {
+        if lastTurn?.kept != false, let undo = agent.command(for: .undo) { try await send(undo) }
+        try await send(text)
+    }
+
     // MARK: - Chat settings
 
     /// Whether the model line opens Chat Settings: the agent keeps settings Swarm can change.
@@ -629,7 +674,7 @@ final class Conversation: ScreenShowing {
 }
 
 enum ConversationSheet: String, Identifiable {
-    case settings
+    case settings, pastChats, schedules
     var id: String { rawValue }
 }
 

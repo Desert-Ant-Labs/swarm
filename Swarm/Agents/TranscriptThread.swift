@@ -27,6 +27,8 @@ struct TranscriptThread: Sendable {
     private(set) var finishedTasks: [BackgroundTask] = []
     /// The agent's working directory from its transcript, often deeper than the session's.
     private(set) var agentFolder: String?
+    /// How the last turn ended, until the next message.
+    private(set) var lastTurn: TurnEnd?
 
     private let source: any TranscriptSource
     private var toolIndex: [String: Int] = [:]
@@ -87,6 +89,7 @@ struct TranscriptThread: Sendable {
         sentImagePaths = []
         changedFrom = nil
         lineDate = nil
+        lastTurn = nil
         blocks.removeAll()
         guard !keepingDetails else { return }
         title = nil
@@ -110,6 +113,7 @@ struct TranscriptThread: Sendable {
                 self.title = title
             case .user(let text, let images, let id):
                 append(.user(text, images: located(images)), id: id)
+                if !history { lastTurn = nil }
                 if !history { news.arrivals.append(.message(id: id, text: text, images: images.count)) }
             case .imageSource(let path):
                 if !history { news.arrivals.append(.imageSource(path)) }
@@ -117,6 +121,8 @@ struct TranscriptThread: Sendable {
                 append(.assistant(text), id: id)
             case .thinking(let text, let id):
                 append(.thinking(text), id: id)
+            case .remark(let text, let id):
+                append(.remark(text), id: id)
             case .tool(let call, let id):
                 tool(call, id: id)
             case .toolResult(let toolID, let text, let isError):
@@ -152,6 +158,11 @@ struct TranscriptThread: Sendable {
                 news.settings.permissions = permissions ?? news.settings.permissions
             case .chatSettings(let report):
                 news.settings.chat = news.settings.chat.updated(with: report)
+            case .turnEnded(let end):
+                if !history { lastTurn = end }
+            case .rewind(let id):
+                rewind(to: id)
+                if !history { lastTurn = nil }
             }
         }
         return news
@@ -161,7 +172,13 @@ struct TranscriptThread: Sendable {
         // Live-streaming transcripts (such as Desert Ant) update the active thinking/assistant
         // item in place by repeating its id; replace within the recent tail to avoid duplicates.
         switch kind {
-        case .assistant, .thinking:
+        case .summary:
+            // A summary sent again takes its place, such as one the chat stopped using.
+            if let index = items.lastIndex(where: { $0.id == id }) {
+                replace(index, with: kind)
+                return
+            }
+        case .assistant, .thinking, .remark:
             let floor = max(items.count - 4, 0)
             if let index = items[floor...].lastIndex(where: { $0.id == id }) {
                 replace(index, with: kind)
@@ -172,6 +189,37 @@ struct TranscriptThread: Sendable {
         }
         changedFrom = min(changedFrom ?? items.count, items.count)
         items.append(ChatItem(id: id, kind: kind, date: lineDate))
+    }
+
+    /// The chat no longer has the turn, so it leaves the conversation, but what was said is
+    /// still yours to read: it folds into one row. A turn with no reply leaves nothing.
+    private mutating func rewind(to id: String) {
+        guard let index = items.lastIndex(where: { $0.id == id }) else { return }
+        let earlier = Self.words(of: items[index...])
+        let date = items[index].date
+        items.removeSubrange(index...)
+        toolIndex = toolIndex.filter { $0.value < index }
+        changedFrom = min(changedFrom ?? index, index)
+        if let earlier { items.append(ChatItem(id: "\(id)-earlier", kind: .summary(earlier, title: Self.earlierTitle), date: date)) }
+    }
+
+    static let earlierTitle = "Earlier version"
+
+    /// A turn as Markdown: your message as a quote, and the replies to it. Nil without a reply.
+    private static func words(of turn: ArraySlice<ChatItem>) -> String? {
+        var parts: [String] = []
+        var replied = false
+        for item in turn {
+            switch item.kind {
+            case .user(let text, _):
+                parts.append(text.split(separator: "\n", omittingEmptySubsequences: false).map { "> \($0)" }.joined(separator: "\n"))
+            case .assistant(let text):
+                replied = true
+                parts.append(text)
+            default: break
+            }
+        }
+        return replied ? parts.joined(separator: "\n\n") : nil
     }
 
     /// A call, with its result when that was read first.

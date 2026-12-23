@@ -37,6 +37,9 @@ struct ThreadFooter: View {
                 withAnimation(Motion.gentle) { model.chosenModes[conversation.session.id] = .terminal }
             }
             .transition(ConversationView.arrival)
+        } else if let stop = conversation.lastTurn?.stop, conversation.can(.retry) {
+            TurnStopActions(stop: stop, conversation: conversation)
+                .transition(ConversationView.arrival)
         } else {
             WaitingSlot(conversation: conversation)
         }

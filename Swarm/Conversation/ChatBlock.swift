@@ -94,9 +94,10 @@ struct ChatBlock: Identifiable, Equatable, Sendable {
                 run.append(call)
             case .user(let t, let images): add(.user(t, images))
             case .assistant(let t): add(.assistant(t))
-            case .thinking(let t):
+            case .thinking(let t), .remark(let t):
                 if run.isEmpty { runID = item.id; runDate = date; runStart = index }
-                var thought = ToolCall(id: item.id, name: "thinking", category: .thinking,
+                let name = if case .remark = item.kind { "remark" } else { "thinking" }
+                var thought = ToolCall(id: item.id, name: name, category: .thinking,
                                        summary: ToolCall.thoughtPreview(t), detail: t, detailIsProse: true)
                 thought.startedAt = previous ?? date
                 thought.finishedAt = date

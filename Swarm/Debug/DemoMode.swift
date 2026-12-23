@@ -172,7 +172,8 @@ enum DemoMode {
         s.tools = true
         s.temperature = 0.6
         s.writable = true
-        s.hasFolder = true
+        s.hasFolder = DebugFlag.demoNewChat.value != "nofolder"
+        s.thinking = true
         s.maxContext = 262_144
         s.workspaceKind = "writing"
         s.protectedPaths = ["pricing.md", "chapters/final/**"]
@@ -181,9 +182,59 @@ enum DemoMode {
 
     /// The transcript a demo session shows, in Claude Code's format.
     static func transcript(for session: TmuxSession) -> String {
-        if session.run?.kind == AgentKind("desert-ant") { return antChat }
+        if session.run?.kind == AgentKind("desert-ant") { return DebugFlag.demoNewChat.isSet ? "" : antChat }
         return session.id == mainSession ? webApp : short(for: session.name)
     }
+
+    /// A second turn that ended early, for the demo's stop flag.
+    private static func stoppedTurn(at: (Double) -> String) -> [[String: Any]] {
+        guard let kind = DebugFlag.demoTurnStop.value else { return [] }
+        var end: [String: Any] = ["type": "turn_end", "id": "s_3", "timestamp": at(60), "turnId": "t2", "stopReason": "stopped",
+                                  "usage": ["contextUsed": 6900, "contextWindow": 65536]]
+        switch kind {
+        case "thinking": end["error"] = "Generation stopped: repetition loop detected while thinking."
+        case "limit": end["stopReason"] = "length"
+        case "full": end["stopReason"] = "length"; end["usage"] = ["contextUsed": 65300, "contextWindow": 65536]
+        default: break
+        }
+        return [["type": "user", "id": "s_1", "timestamp": at(50), "turnId": "t2", "text": "Now draft a title and three alternatives."], end]
+    }
+
+    static var pastChats: [PastChat] {
+        func chat(_ id: String, _ title: String, _ folder: String, hours: Double) -> PastChat {
+            PastChat(id: id, title: title, folder: "/Users/you/Developer/\(folder)", date: .now.addingTimeInterval(-hours * 3600))
+        }
+        return [
+            chat("a1", "Write three openings for the launch post, the first with a number in it", "launch-post", hours: 3),
+            chat("a2", "Which benchmarks does the post still miss?", "launch-post", hours: 27),
+            chat("a3", "Explain how the theme is saved", "web-app", hours: 50),
+            chat("a4", "Rename the settings route and its tests", "web-app", hours: 96),
+        ]
+    }
+
+    static var scheduledTasks: [ScheduledTask] {
+        let now = Date.now.timeIntervalSince1970
+        return [
+            ScheduledTask(id: "job_1", name: "Sum up what changed in this folder since yesterday", prompt: "Sum up what changed in this folder since yesterday, in five bullets at most.",
+                          scheduleSummary: "Weekdays at 09:00", dir: "/Users/you/Developer/launch-post", readOnly: true, enabled: true,
+                          nextRunAt: now + 58_000, lastRunAt: now - 26_000, lastStatus: "ok", lastSummary: "Two files changed."),
+            ScheduledTask(id: "job_2", name: "Check the notes for open to-dos", prompt: "Check the notes for open to-dos.",
+                          scheduleSummary: "Every hour", dir: "/Users/you/Developer/launch-post", readOnly: true, enabled: true, running: true),
+            ScheduledTask(id: "job_3", name: "Draft the weekly update", prompt: "Draft the weekly update in update.md.",
+                          scheduleSummary: "Fridays at 16:00", dir: "/Users/you/Developer/launch-post", readOnly: false, enabled: false),
+        ]
+    }
+
+    static var scheduledRuns: [ScheduledRun] {
+        let now = Date.now.timeIntervalSince1970
+        return [
+            ScheduledRun(runId: "r1", startedAt: now - 26_000, status: "ok", output: "Two files changed: **post.md** has a new intro, and **bench.md** two new rows."),
+            ScheduledRun(runId: "r2", startedAt: now - 112_400, status: "error", output: "", error: "Not enough free memory for the model."),
+        ]
+    }
+
+    /// The skills a new demo chat offers.
+    nonisolated static let antCommands = ["summarize", "proofread", "tighten", "outline", "explain", "review", "sessions", "cron"].map { SlashCommand(name: $0, detail: "") }
 
     /// A `da chat` turn as the CLI writes it: thinking, two reads, an approved edit and the reply.
     private static var antChat: String {
@@ -212,6 +263,7 @@ enum DemoMode {
              "text": "Tighten the intro in post.md and put in the benchmark numbers from bench.md."],
             ["type": "thinking", "id": id(), "timestamp": at(9), "turnId": "t1", "itemId": "i1",
              "text": "The intro says fast three times without a number. Read both files, then replace the intro with the two numbers that matter most."],
+            ["type": "assistant", "id": id(), "timestamp": at(9), "turnId": "t1", "itemId": "i3", "text": "Let me read both files first."],
             ["type": "tool_call", "id": id(), "timestamp": at(10), "turnId": "t1", "callId": "c1",
              "tool": "workspace_read_file", "arguments": ["path": "post.md"]],
             ["type": "tool_result", "id": id(), "timestamp": at(10), "turnId": "t1", "callId": "c1",
@@ -220,6 +272,17 @@ enum DemoMode {
              "tool": "workspace_read_file", "arguments": ["path": "bench.md"]],
             ["type": "tool_result", "id": id(), "timestamp": at(11), "turnId": "t1", "callId": "c2",
              "tool": "workspace_read_file", "text": "bench.md (1 KB)", "isError": false, "declined": false],
+            ["type": "thinking", "id": id(), "timestamp": at(17), "turnId": "t1", "itemId": "i4",
+             "text": """
+             The intro makes one claim three ways and never backs it up. bench.md has eleven rows, and most readers need two of them.
+
+             The first is the range across the specialized models, up to 3x. That's the broad claim, so it goes in the opening line, with "on the device" next to it because that's what makes it surprising.
+
+             The second is the one people will repeat: Qwen4 on a Mac mini at 689 tok/s. It names a machine and a price, so anyone can check it. The comparison with llama.cpp belongs in the same line.
+
+             The memory rows are useful, but they answer a question nobody has asked yet at this point in the post. I'll leave them for the section further down.
+             """],
+            ["type": "assistant", "id": id(), "timestamp": at(17), "turnId": "t1", "itemId": "i5", "text": "Now the intro, with the two numbers that matter:"],
             ["type": "tool_call", "id": id(), "timestamp": at(18), "turnId": "t1", "callId": "c3",
              "tool": "workspace_edit_file", "arguments": ["path": "post.md", "start_line": 3, "end_line": 4,
                                                           "new_text": "Our 18 specialized models run up to 3x faster than generic runtimes, on the device."]],
@@ -234,7 +297,7 @@ enum DemoMode {
              "text": "The intro now leads with the numbers:\n\n- **3x faster** than generic runtimes, across 18 specialized models\n- **689 tok/s** for Qwen4 on a €2,000 Mac mini, 1.7x llama.cpp\n\nI left the rest of the post as it was."],
             ["type": "turn_end", "id": id(), "timestamp": at(37), "turnId": "t1", "stopReason": "done",
              "usage": ["contextUsed": 6200, "contextWindow": 65536]],
-        ]
+        ] + stoppedTurn(at: at)
         return records.compactMap { try? JSONSerialization.data(withJSONObject: $0) }
             .compactMap { String(data: $0, encoding: .utf8) }.joined(separator: "\n")
     }

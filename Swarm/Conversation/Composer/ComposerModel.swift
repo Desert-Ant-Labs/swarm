@@ -13,6 +13,8 @@ final class ComposerModel {
     let personalData = PersonalDataChecker()
     let voice = VoiceInput()
     var sendError: String?
+    /// The draft is your last message, and sending it takes that message's place.
+    private(set) var editing = false
     /// Bumped when a send is held back for what the check found.
     private(set) var nudge = 0
     /// The slash commands or files that match what's typed, found once per change of the draft or
@@ -48,6 +50,12 @@ final class ComposerModel {
     var canSend: Bool {
         !attachments.uploading && (!isEmpty || !attachments.uploadedPaths.isEmpty || suggestion != nil)
     }
+    /// Leaves your last message as it was.
+    func endEditing() {
+        editing = false
+        draft = ""
+    }
+
     var showsStop: Bool { isEmpty && attachments.isEmpty && conversation.working }
 
     // MARK: - Draft
@@ -62,7 +70,11 @@ final class ComposerModel {
     }
 
     func workingChanged() {
-        if conversation.working { heldSuggestion = nil }
+        if conversation.working {
+            heldSuggestion = nil
+            // The turn moved on, so there's no last message to replace.
+            editing = false
+        }
     }
 
     func promptChanged() {
@@ -91,6 +103,13 @@ final class ComposerModel {
         switch material.kind {
         case .quote(let text):
             draft = ComposerDraft.quoting(text, into: draft)
+            focused = true
+        case .edit(let text):
+            draft = text
+            editing = true
+            focused = true
+        case .draft(let text):
+            draft = text
             focused = true
         case .image(let data, let ext, let marksUp):
             let image = PastedImage(data: data, ext: ext, preview: PlatformImage(data: data))
@@ -233,6 +252,8 @@ final class ComposerModel {
         Haptics.confirm()
         heldSuggestion = nil
         personalData.reset()
+        let edits = editing
+        editing = false
         draft = ""
         // Written to disk now: a relaunch right after sending brought the sent text back.
         UserDefaults.standard.removeObject(forKey: draftKey)
@@ -241,8 +262,9 @@ final class ComposerModel {
         sendError = nil
         Task {
             do {
-                try await conversation.send(text)
+                if edits { try await conversation.resend(text) } else { try await conversation.send(text) }
             } catch {
+                editing = edits
                 draft = ComposerDraft.restoring(typed, into: draft)
                 attachments.putBack(sent)
                 sendError = (error as? AgentSendError)?.message ?? "Couldn't send. Your message is back in the field."

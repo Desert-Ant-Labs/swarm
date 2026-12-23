@@ -34,7 +34,7 @@ struct ThreadRow: View, Equatable {
             UserBubble(text: text, images: images, host: conversation.host, segments: conversation.segments)
                 .menu {
                     guard !isSelecting else { return [] }
-                    return copyItems(text) + selectTextAction(text) + [pinAction(text)] + unreadAction + selectAction
+                    return editAction(text) + copyItems(text) + selectTextAction(text) + [pinAction(text)] + unreadAction + selectAction
                 } preview: {
                     MessageMenuPreview(maxWidth: previewWidth, maxHeight: 280, background: Theme.surface,
                                        padding: 0, shrinkToFit: true) {
@@ -47,7 +47,7 @@ struct ThreadRow: View, Equatable {
                 .environment(\.selectThreadBlock, isSelecting ? nil : onSelect)
                 .menu {
                     guard !isSelecting else { return [] }
-                    return copyItems(text) + selectTextAction(text) + [
+                    return retryAction + copyItems(text) + selectTextAction(text) + [
                         MenuAction("Quote in Reply", symbol: "text.quote") {
                             conversation.replyWith = ReplyMaterial(kind: .quote(text))
                         },
@@ -163,6 +163,22 @@ struct ThreadRow: View, Equatable {
                 ThreadExport.export(Data(text.utf8), suggestedName: "\(stem).md", contentType: .plainText)
             }
         )
+    }
+
+    /// Your last message goes back to the composer, to change and send in its place.
+    private func editAction(_ text: String) -> [MenuAction] {
+        guard conversation.can(.undo), conversation.lastMessage?.id == block.id else { return [] }
+        return [MenuAction("Edit Message", symbol: "pencil") {
+            conversation.replyWith = ReplyMaterial(kind: .edit(text))
+        }]
+    }
+
+    private var retryAction: [MenuAction] {
+        guard conversation.can(.retry), conversation.lastReplyID == block.id else { return [] }
+        return [MenuAction("Try Again", symbol: "arrow.clockwise") {
+            Haptics.confirm()
+            Task { await conversation.perform(.retry) }
+        }]
     }
 
     private var selectAction: [MenuAction] {

@@ -44,9 +44,15 @@ struct DesertAntTranscripts: TranscriptSource {
 
     func makeParser() -> any TranscriptParser { DesertAntTranscriptParser() }
 
+    /// `/sessions <id>` goes over to a saved chat's file, as `/new` does to a new one.
+    func startsNewConversation(_ command: String) -> Bool {
+        let words = command.split(whereSeparator: \.isWhitespace)
+        return ["/new", "/clear"].contains(words.first?.lowercased()) || words.count > 1 && words[0].lowercased() == "/sessions"
+    }
+
     func modelCommand(_ model: String) -> String? { "/model \(model)" }
-    /// Silver and Standard are the model's two editions, the faster and the 4-bit; `/think` only
-    /// shows or hides the reasoning, so the edition takes the effort's place.
+    /// Silver and Standard are the model's two editions, the faster and the 4-bit. `/think` is
+    /// only on or off, so the edition takes the effort's place.
     func effortCommand(_ level: String) -> String? { "/edition \(level)" }
     var effortLevels: [String] { ["silver", "standard"] }
     var effortTitle: String { "Edition" }
@@ -122,16 +128,19 @@ struct DesertAntTranscripts: TranscriptSource {
         return "\(Int(count))"
     }
 
-    /// "Compacted from 27K to 3.4K tokens", or plainer from a `da` that didn't count.
     /// Why a reply stopped short: the conversation filled the model's context, often with a file
     /// it read, or the reply reached the most it may write.
     static func lengthStop(_ usage: [String: Any]?) -> String {
+        guard let window = filledContext(usage) else { return "The reply reached its token limit" }
+        return "The reply stopped: the conversation filled the \(tokens(Double(window))) context"
+    }
+
+    /// The context's size when the conversation filled it, else nil.
+    static func filledContext(_ usage: [String: Any]?) -> Int? {
         func number(_ key: String) -> Int? { (usage?[key] as? NSNumber)?.intValue }
-        if let used = number("contextUsed") ?? number("promptTokens"), let window = number("contextWindow"),
-           window > 0, used + 1024 >= window {
-            return "The reply stopped: the conversation filled the \(tokens(Double(window))) context"
-        }
-        return "The reply reached its token limit"
+        guard let used = number("contextUsed") ?? number("promptTokens"), let window = number("contextWindow"),
+              window > 0, used + 1024 >= window else { return nil }
+        return window
     }
 
     /// The files a message named with `@`, as the chat attached them: "Attached notes.md, lines
@@ -148,6 +157,7 @@ struct DesertAntTranscripts: TranscriptSource {
         return files.isEmpty ? nil : "Attached " + files.joined(separator: " · ")
     }
 
+    /// "Compacted from 27K to 3.4K tokens", or plainer from a `da` that didn't count.
     static func compactionTitle(_ d: [String: Any]) -> String {
         let manual = d["reason"] as? String == "manual"
         guard let before = (d["tokensBefore"] as? NSNumber)?.intValue, let after = (d["tokensAfter"] as? NSNumber)?.intValue else {
@@ -230,9 +240,56 @@ final class DesertAntTranscriptParser: TranscriptParser {
     /// A reply that is only a tool's name, which some models write before each call. The call
     /// that follows says it, so it's shown only if the turn ends without one.
     private var toolName: (text: String, id: String)?
+    /// The last thing the model said, until something else follows it.
+    private var said: (text: String, id: String)?
+
+    /// Whether a message right before a step only says what comes next, "Let me check the
+    /// tests": a small model writes one before most steps, which cut a turn into a dozen pieces.
+    /// Longer ones may answer something, so they stay messages.
+    static func isRemark(_ text: String) -> Bool { text.count <= 200 && !text.contains("\n\n") }
+
+    /// A turn as far as undoing it goes, from its message on.
+    private struct Turn {
+        let id: String
+        let text: String
+        /// A reply since the last tool call, which is what the CLI counts as the turn's answer.
+        var answered = false
+        var thought = false
+        /// The context was compacted during the turn, by this record.
+        var compaction: (id: String, summary: String)?
+        var kept = true
+    }
+    /// The turns read, oldest first.
+    private var turns: [Turn] = []
+    private var toolsOn = true
+
+    /// Why a turn ended early, or nil when it was done.
+    private static func stop(_ d: [String: Any]) -> TurnEnd.Stop? {
+        switch d["stopReason"] as? String {
+        case "stopped":
+            // From v1.2.1 a loop the CLI stopped says so: "Generation stopped: repetition loop
+            // detected while thinking."
+            guard let error = d["error"] as? String, error.contains("repetition") else { return .interrupted }
+            return .repeating(thinking: error.contains("thinking"))
+        case "error": return .failed
+        case "length": return DesertAntTranscripts.filledContext(d["usage"] as? [String: Any]) == nil ? .replyLimit : .contextFull
+        default: return nil
+        }
+    }
+
+    /// Whether the CLI keeps the turn that ended with `stop` in its conversation, by its own
+    /// rules (`ChatREPL`, v1.2.1).
+    private func keeps(_ turn: Turn, stop: TurnEnd.Stop?) -> Bool {
+        switch stop {
+        case nil, .replyLimit, .contextFull: true
+        case .repeating: false
+        case .interrupted, .failed: turn.compaction == nil && (turn.answered || !toolsOn && turn.thought)
+        }
+    }
 
     private func assistant(_ text: String, id: String, into c: TranscriptBuilder) {
         toolName = text.wholeMatch(of: /(?:workspace|web|desertant)_[a-z_]*/) == nil ? nil : (text, id)
+        said = toolName == nil ? (text, id) : nil
         if toolName == nil { c.assistant(text, id: id) }
     }
 
@@ -248,7 +305,9 @@ final class DesertAntTranscriptParser: TranscriptParser {
         // The chat's name is the session's, which Swarm gave it, so it isn't shown as a title.
         case "session", "session_info":
             if let cwd = d["cwd"] as? String { c.workingDirectory(cwd) }
+            if let on = d["toolsEnabled"] as? Bool { toolsOn = on }
             var chat = ChatSettings()
+            chat.thinking = (d["thinkingLevel"] as? String).map { $0 != "off" }
             chat.web = d["webEnabled"] as? Bool
             chat.tools = d["toolsEnabled"] as? Bool
             chat.writable = (d["workspaceMode"] as? String).map { $0 != "ro" }
@@ -256,12 +315,24 @@ final class DesertAntTranscriptParser: TranscriptParser {
             if type == "session" { settings(d, into: c) }
         case "model_change":
             settings(d, into: c)
+        case "thinking_level_change":
+            var chat = ChatSettings()
+            chat.thinking = (d["thinkingLevel"] as? String).map { $0 != "off" }
+            if chat.thinking != nil { c.chatSettings(chat) }
         case "user":
             for a in d["attachments"] as? [[String: Any]] ?? [] where a["kind"] as? String == "image" {
                 if let path = a["path"] as? String { c.imageSource(path) }
             }
             let t = text()
-            if !t.isEmpty { c.user(t, images: [], id: id) }
+            // The CLI tries a turn it dropped again by sending its message again.
+            if let last = turns.last, !last.kept, last.text == t {
+                c.rewind(to: last.id)
+                turns.removeLast()
+            }
+            if !t.isEmpty {
+                turns.append(Turn(id: id, text: t))
+                c.user(t, images: [], id: id)
+            }
             if let attached = DesertAntTranscripts.attached(d["mentions"] as? [[String: Any]] ?? []) {
                 c.event(attached, id: id + "-files")
             }
@@ -277,9 +348,20 @@ final class DesertAntTranscriptParser: TranscriptParser {
             streaming[item] = nil
             let t = text()
             guard !t.isEmpty else { return }
-            if type == "thinking" { c.thinking(t, id: item) } else { assistant(t, id: item, into: c) }
+            if !turns.isEmpty {
+                if type == "thinking" { turns[turns.count - 1].thought = true } else { turns[turns.count - 1].answered = true }
+            }
+            if type == "thinking" {
+                said = nil
+                c.thinking(t, id: item)
+            } else {
+                assistant(t, id: item, into: c)
+            }
         case "tool_call":
             toolName = nil
+            if let said, Self.isRemark(said.text) { c.remark(said.text, id: said.id) }
+            said = nil
+            if !turns.isEmpty { turns[turns.count - 1].answered = false }
             let call = Self.call(d)
             if call.category == .edit {
                 held.append((call, id))
@@ -298,19 +380,42 @@ final class DesertAntTranscriptParser: TranscriptParser {
         case "turn_end":
             for h in held { c.tool(h.call, id: h.id) }
             held.removeAll()
+            said = nil
             streaming.removeAll()
             if let toolName { c.assistant(toolName.text, id: toolName.id) }
             toolName = nil
-            switch d["stopReason"] as? String {
-            case "stopped": c.event("Interrupted", id: id)
-            case "error": c.event(text("error").isEmpty ? "Error" : "Error: \(text("error"))", id: id)
-            case "length": c.event(DesertAntTranscripts.lengthStop(d["usage"] as? [String: Any]), id: id)
-            default: break
+            let stop = Self.stop(d)
+            var kept = true
+            if let turn = turns.last {
+                kept = keeps(turn, stop: stop)
+                turns[turns.count - 1].kept = kept
+                // The CLI goes back to what it had before the turn, so the summary isn't in use.
+                if !kept, let made = turn.compaction {
+                    c.summary(made.summary, id: made.id, title: "Compacted, then undone when the reply stopped")
+                }
             }
+            switch stop {
+            case .interrupted: c.event("Interrupted", id: id)
+            case .repeating(let thinking):
+                c.event(thinking ? "Stopped: the model kept repeating itself while thinking" : "Stopped: the model kept repeating itself", id: id)
+            case .failed: c.event(text("error").isEmpty ? "Error" : "Error: \(text("error"))", id: id)
+            case .replyLimit, .contextFull: c.event(DesertAntTranscripts.lengthStop(d["usage"] as? [String: Any]), id: id)
+            case nil: break
+            }
+            c.turnEnded(TurnEnd(stop: stop, kept: kept))
         case "context_compaction":
-            c.summary(DesertAntTranscripts.compaction(d), id: id, title: DesertAntTranscripts.compactionTitle(d))
+            let summary = DesertAntTranscripts.compaction(d)
+            if d["turnId"] is String, !turns.isEmpty { turns[turns.count - 1].compaction = (id, summary) }
+            c.summary(summary, id: id, title: DesertAntTranscripts.compactionTitle(d))
         case "history_rewind":
-            c.event(d["reason"] as? String == "retry" ? "Retried the last reply" : "Undid the last turn", id: id)
+            // The chat takes out the last turn it kept, so the thread does too. One read before
+            // this window started can't be taken out, so then a line says what happened.
+            if let i = turns.lastIndex(where: \.kept) {
+                c.rewind(to: turns[i].id)
+                turns.removeSubrange(i...)
+            } else {
+                c.event(d["reason"] as? String == "retry" ? "Retried the last reply" : "Undid the last turn", id: id)
+            }
         default:
             break
         }

@@ -5,7 +5,7 @@ struct EventLine: View {
     var body: some View {
         Text(text)
             .font(ChatStyle.font(.caption))
-            .foregroundStyle(.tertiary)
+            .foregroundStyle(.secondary)
             .lineLimit(2)
             .frame(maxWidth: .infinity)
     }

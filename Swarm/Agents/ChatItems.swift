@@ -9,6 +9,8 @@ struct ChatItem: Identifiable, Equatable, Sendable {
         case tool(ToolCall)
         /// Reasoning the agent wrote down before acting, folded away.
         case thinking(String)
+        /// A line on what comes next, such as "Let me check the tests", folded in with the steps.
+        case remark(String)
         /// A quiet line, not a bubble: background task updates, slash commands.
         case event(String)
         /// The summary a compacted session continues from, folded away; titled when the agent
@@ -71,6 +73,9 @@ struct ToolCall: Equatable, Sendable {
         return t.contains("question") || t.contains("user_input")
     }
 
+    /// Something the agent said between steps, kept in the run beside its thoughts.
+    var isRemark: Bool { category == .thinking && name == "remark" }
+
     /// The file a read or an edit names, to open in Files: one path, not a command or a pattern.
     var file: String? {
         guard category == .read || category == .edit, !detail.isEmpty, !detail.contains("\n"),
@@ -87,7 +92,7 @@ struct ToolCall: Equatable, Sendable {
         case .web: "globe"
         case .agent: "sparkles"
         case .plan: "checklist"
-        case .thinking: "brain"
+        case .thinking: isRemark ? "text.bubble" : "brain"
         case .other, .question: "wrench.and.screwdriver"
         }
     }
@@ -193,7 +198,13 @@ struct PendingMessage: Identifiable, Equatable {
 /// Material taken from an agent's message into a reply: a quote, or an image to
 /// attach (optionally marked up first).
 struct ReplyMaterial: Identifiable, Equatable {
-    enum Kind: Equatable, Sendable { case quote(String), image(Data, ext: String, markUp: Bool) }
+    enum Kind: Equatable, Sendable {
+        case quote(String), image(Data, ext: String, markUp: Bool)
+        /// Your last message, to change and send again in its place.
+        case edit(String)
+        /// A draft to go on from, such as a skill's command.
+        case draft(String)
+    }
     let id = UUID()
     let kind: Kind
 }

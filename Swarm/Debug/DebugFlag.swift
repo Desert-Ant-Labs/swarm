@@ -75,6 +75,16 @@ enum DebugFlag: String, CaseIterable {
     /// Demo mode: the Desert Ant chat asks to edit a file, with the choices v1.2 offers, or
     /// with "lock" only yes and no, as for a locked line.
     case demoApproval = "SWARM_DEMO_APPROVAL"
+    /// Demo mode: opens the Desert Ant chat's sheet: pastChats or schedules.
+    case demoChatSheet = "SWARM_DEMO_CHAT_SHEET"
+    /// Demo mode: the page Scheduled Tasks opens on: new, or a task's id.
+    case demoSchedulePage = "SWARM_DEMO_SCHEDULE_PAGE"
+    /// Rows of steps start open.
+    case demoOpenSteps = "SWARM_DEMO_OPEN_STEPS"
+    /// Demo mode: the Desert Ant chat is new, "nofolder" without a working folder.
+    case demoNewChat = "SWARM_DEMO_NEW_CHAT"
+    /// Demo mode: the Desert Ant chat's last reply stopped: interrupted, thinking, limit or full.
+    case demoTurnStop = "SWARM_DEMO_TURN_STOP"
     /// Opens text files in the editor.
     case fileEdit = "SWARM_FILE_EDIT"
     /// Shows the open file as if its chat had just changed it.

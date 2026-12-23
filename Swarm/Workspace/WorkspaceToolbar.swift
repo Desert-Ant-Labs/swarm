@@ -168,6 +168,20 @@ struct WorkspaceToolbar: ToolbarContent {
                         }
                         Divider()
                     }
+                    if let conversation = model.openConversation(id: id), conversation.agent.command(for: .newChat) != nil {
+                        Button("New Chat", systemImage: "square.and.pencil") {
+                            Haptics.confirm()
+                            Task { await conversation.perform(.newChat) }
+                        }
+                        .disabled(!conversation.can(.newChat) || conversation.items.isEmpty)
+                        if conversation.takes("sessions") {
+                            Button("Past Chats…", systemImage: "clock.arrow.circlepath") { conversation.sheet = .pastChats }
+                        }
+                        if conversation.takes("cron") {
+                            Button("Scheduled Tasks…", systemImage: "calendar.badge.clock") { conversation.sheet = .schedules }
+                        }
+                        Divider()
+                    }
                     if hasConversation {
                         Button("Find", systemImage: "magnifyingglass") { window.findInConversation += 1 }
                         Button("Select Messages", systemImage: "checkmark.circle") { window.selectInConversation += 1 }

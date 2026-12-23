@@ -136,6 +136,12 @@ protocol TranscriptBuilder: AnyObject {
     func settings(model: String?, effort: String?, permissions: String?)
     /// Chat settings the transcript records, such as whether web is on.
     func chatSettings(_ settings: ChatSettings)
+    /// How the turn just read ended.
+    func turnEnded(_ end: TurnEnd)
+    /// Takes the message `id` and everything after it out, as the chat did.
+    func rewind(to id: String)
+    /// The message `id` turned out to be a line between steps: it moves in with them.
+    func remark(_ text: String, id: String)
 }
 
 extension TranscriptBuilder {
@@ -146,6 +152,9 @@ extension TranscriptBuilder {
     func taskList(_ ids: Set<String>, at: Date?) {}
     func settings(model: String?, effort: String?, permissions: String?) {}
     func chatSettings(_ settings: ChatSettings) {}
+    func turnEnded(_ end: TurnEnd) {}
+    func rewind(to id: String) {}
+    func remark(_ text: String, id: String) {}
 }
 
 /// One call a parser made, recorded and then played into a `TranscriptThread`.
@@ -156,6 +165,7 @@ enum TranscriptEvent: Equatable, Sendable {
     case imageSource(String)
     case assistant(String, id: String)
     case thinking(String, id: String)
+    case remark(String, id: String)
     case tool(ToolCall, id: String)
     case toolResult(String, text: String, isError: Bool)
     case toolImages(String, [Data])
@@ -170,6 +180,8 @@ enum TranscriptEvent: Equatable, Sendable {
     case taskList(Set<String>, at: Date?)
     case settings(model: String?, effort: String?, permissions: String?)
     case chatSettings(ChatSettings)
+    case turnEnded(TurnEnd)
+    case rewind(to: String)
 }
 
 /// A builder that only records, so the parser stays apart from the thread it feeds: earlier
@@ -190,6 +202,7 @@ final class TranscriptRecorder: TranscriptBuilder {
     func imageSource(_ path: String) { events.append(.imageSource(path)) }
     func assistant(_ text: String, id: String) { events.append(.assistant(text, id: id)) }
     func thinking(_ text: String, id: String) { events.append(.thinking(text, id: id)) }
+    func remark(_ text: String, id: String) { events.append(.remark(text, id: id)) }
     func tool(_ call: ToolCall, id: String) { events.append(.tool(call, id: id)) }
     func toolResult(of toolID: String, text: String, isError: Bool) { events.append(.toolResult(toolID, text: text, isError: isError)) }
     func toolImages(of toolID: String, _ images: [Data]) { events.append(.toolImages(toolID, images)) }
@@ -205,4 +218,6 @@ final class TranscriptRecorder: TranscriptBuilder {
         events.append(.settings(model: model, effort: effort, permissions: permissions))
     }
     func chatSettings(_ settings: ChatSettings) { events.append(.chatSettings(settings)) }
+    func turnEnded(_ end: TurnEnd) { events.append(.turnEnded(end)) }
+    func rewind(to id: String) { events.append(.rewind(to: id)) }
 }

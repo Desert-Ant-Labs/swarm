@@ -28,7 +28,8 @@ struct SummaryRow: View {
     /// A summary's row: a continued session's, or a titled one as a compaction's divider.
     static func of(_ text: String, title: String?) -> SummaryRow {
         guard let title else { return SummaryRow(text: text) }
-        return SummaryRow(text: text, title: title, symbol: "arrow.down.right.and.arrow.up.left", divider: true)
+        let symbol = title == TranscriptThread.earlierTitle ? "clock.arrow.circlepath" : "arrow.down.right.and.arrow.up.left"
+        return SummaryRow(text: text, title: title, symbol: symbol, divider: true)
     }
 
     var body: some View {

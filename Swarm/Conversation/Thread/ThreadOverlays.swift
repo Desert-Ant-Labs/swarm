@@ -32,7 +32,7 @@ struct ThreadEmptyState: View {
             .transition(.opacity)
         } else if conversation.items.isEmpty, conversation.pending.isEmpty, conversation.prompt == nil,
                   conversation.signIn == nil, !conversation.working, !WaitingSlot.shows(conversation, in: model) {
-            NewConversation(agent: conversation.agent.shortName)
+            NewConversation(conversation: conversation)
                 .transition(.opacity)
         }
     }

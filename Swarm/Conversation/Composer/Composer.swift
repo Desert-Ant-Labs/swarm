@@ -36,6 +36,19 @@ struct Composer: View {
                     .padding(.top, Space.xs)
                     .transition(.opacity)
             }
+            if model.editing {
+                HStack {
+                    Label("Editing your last message", systemImage: "pencil")
+                    Spacer(minLength: Space.s)
+                    Button("Cancel", action: model.endEditing)
+                        .buttonStyle(.borderless)
+                }
+                .font(ChatStyle.font(.footnote))
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, Space.sm)
+                .padding(.top, Space.xs)
+                .transition(.opacity)
+            }
             if !model.suggestions.matches.isEmpty {
                 SuggestionList(picker: model.suggestions) { suggestion in
                     Haptics.selection()
@@ -129,6 +142,7 @@ struct Composer: View {
         .modifier(pickers(active: !showsExpandedEditor))
         .animation(Motion.quick, value: model.showsStop)
         .animation(Motion.quick, value: model.sendError)
+        .animation(Motion.quick, value: model.editing)
         .animation(Motion.quick, value: model.attachments.items)
         .onChange(of: photos) { _, items in
             guard !items.isEmpty else { return }

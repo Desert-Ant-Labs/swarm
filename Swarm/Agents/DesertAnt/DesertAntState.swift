@@ -143,7 +143,8 @@ struct DesertAntState: Decodable, Equatable, Sendable {
         if let displayName { next.model = displayName }
         if let edition { next.effort = edition }
         next.settings = (next.settings ?? ChatSettings()).updated(with: settings)
-        next.notice = isWorking ? nil : notice
+        // The thread already says that a loop was stopped, with what to do about it.
+        next.notice = isWorking || notice?.contains("repetition loop") == true ? nil : notice
         return next
     }
 

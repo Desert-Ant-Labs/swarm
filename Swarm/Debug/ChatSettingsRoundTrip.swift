@@ -60,6 +60,7 @@ import Foundation
         }
         for web: ChatSettings.Web in [.off, .ask, .always, .ask, .off, .always, .off] { await step(.web(web)) }
         for scope: ChatSettings.AutoEdit in [.chat, .project, .chat, .off] { await step(.autoEdit(scope)) }
+        for on in [false, true] { await step(.thinking(on)) }
         let rulesBefore = conversation.reportedSettings.allowRules ?? []
         await step(.allow("docs/*.md"))
         if let added = (conversation.reportedSettings.allowRules ?? []).first(where: { !rulesBefore.contains($0) }) {
@@ -164,6 +165,7 @@ import Foundation
         case .context(let m): "context \(m)"
         case .compact: "compact"
         case .tools(let on): "tools \(on ? "on" : "off")"
+        case .thinking(let on): "thinking \(on ? "on" : "off")"
         case .replyLimit(let n): "reply limit \(n.map(String.init) ?? "auto")"
         case .temperature(let t): "temperature \(t)"
         }
