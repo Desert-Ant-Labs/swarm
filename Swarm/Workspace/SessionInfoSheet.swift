@@ -74,7 +74,7 @@ struct SessionInfoSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             #endif
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) { Button("Done", action: done) }
+                ToolbarItem(placement: .confirmationAction) { ConfirmButton("Done", action: done) }
             }
             .sheet(isPresented: $choosingTag) {
                 SessionIconPicker(name: session.name, current: model.sessions.icons[id], tag: model.sessions.tags[id],

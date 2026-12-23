@@ -8,6 +8,8 @@ struct DiffView: View {
     var fileName: String = ""
     /// How many lines show before the rest is summed up: a step in the chat shows a glance.
     var maxLines = 80
+    /// The column's width, so short lines still tint across it while long ones scroll.
+    @State private var width: CGFloat = 0
 
     struct Line: Identifiable {
         enum Kind { case same, added, removed, fold }
@@ -69,6 +71,7 @@ struct DiffView: View {
                 let lines = Self.diff(change)
                 ScrollView(.horizontal, showsIndicators: false) {
                     VStack(alignment: .leading, spacing: 0) {
+                        Color.clear.frame(width: width, height: 0)
                         ForEach(lines.prefix(maxLines)) { line in
                             row(line, lang)
                         }
@@ -81,6 +84,7 @@ struct DiffView: View {
                     .fixedSize(horizontal: true, vertical: false)
                 }
                 .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+                .onGeometryChange(for: CGFloat.self, of: \.size.width) { width = $0 }
                 .clipShape(RoundedRectangle.rounded(Radius.s))
             }
         }
