@@ -80,7 +80,9 @@ struct ChatSettingsSheet: View {
         .onAppear { if DebugFlag.chatAdvanced.isSet { advanced = true } }
         #endif
         #if os(macOS)
-        .frame(minWidth: 480, idealWidth: 540, minHeight: 560, idealHeight: 720)
+        // A grouped form takes all the width it's offered, so the sheet's width is set outright.
+        .frame(width: 560)
+        .frame(minHeight: 520, idealHeight: 720, maxHeight: 860)
         .presentationSizing(.fitted)
         #else
         // Half height and drawn up on iPhone; a centered form on iPad.

@@ -12,7 +12,10 @@ enum DebugLaunch {
     @MainActor static func snapshot(to folder: String, name: String = "window") {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(folder)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        var frames = ""
+        defer { try? frames.write(to: dir.appendingPathComponent("\(name)-frames.txt"), atomically: true, encoding: .utf8) }
         for (n, window) in NSApp.windows.enumerated() where window.isVisible && window.frame.width > 300 {
+            frames += "\(n) \(type(of: window)) \(NSStringFromRect(window.frame)) sheet=\(window.isSheet)\n"
             // The frame view draws the title bar and toolbar too.
             guard let view = window.contentView?.superview ?? window.contentView,
                   let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { continue }
