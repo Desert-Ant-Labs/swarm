@@ -8,6 +8,8 @@ struct MarkdownBlock: Identifiable {
     let text: String
     /// 1 to 6 for a heading.
     let heading: Int?
+    /// Its last line in the file.
+    var endLine: Int = 0
     var id: Int { line }
 }
 
@@ -36,7 +38,7 @@ enum MarkdownBlocks {
             if isBlank(lines[i]) || references.contains(lines[i]) { i += 1; continue }
             let start = i
             if let level = heading(lines[i]) {
-                blocks.append(MarkdownBlock(line: firstLine + start, text: lines[i], heading: level))
+                blocks.append(MarkdownBlock(line: firstLine + start, text: lines[i], heading: level, endLine: firstLine + start))
                 i += 1
                 continue
             }
@@ -57,7 +59,9 @@ enum MarkdownBlocks {
                 i += 1
             }
             let body = lines[start..<i].filter { !references.contains($0) }.joined(separator: "\n")
-            blocks.append(MarkdownBlock(line: firstLine + start, text: body + suffix, heading: nil))
+            var last = i - 1
+            while last > start, isBlank(lines[last]) { last -= 1 }
+            blocks.append(MarkdownBlock(line: firstLine + start, text: body + suffix, heading: nil, endLine: firstLine + last))
         }
         return blocks
     }

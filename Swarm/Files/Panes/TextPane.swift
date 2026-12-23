@@ -51,6 +51,7 @@ struct TextPane: View {
     /// Large type for notes on a call or a shared screen, per window.
     @SceneStorage("files.presenter") private var presenterMode = false
     @Environment(\.isFileWindow) private var isFileWindow
+    @Environment(\.lockBook) private var lockBook
     private var presenting: Bool { presenterMode && isFileWindow }
     static let presenterSize: CGFloat = 28
     /// A narrow panel moves Edit into the menu.
@@ -97,6 +98,14 @@ struct TextPane: View {
         .onChange(of: presenting) { _, on in if on { selection.clear() } }
         .animation(Motion.gentle, value: loaded)
         .animation(Motion.quick, value: doc.isDirty)
+        .task(id: lockBook.map(ObjectIdentifier.init)) {
+            // The chat's locks, read again while the file is open, since the chat moves them with their text.
+            guard let lockBook else { return }
+            while !Task.isCancelled {
+                await lockBook.refresh()
+                try? await Task.sleep(for: .seconds(4))
+            }
+        }
         .task(id: doc.id) {
             selection.clear()
             previewImage = nil
@@ -339,6 +348,7 @@ struct TextPane: View {
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(Array(blocks.enumerated()), id: \.element.id) { index, block in
                         let isChosen = selecting && selection.selected.contains(block.id)
+                        let blockLock = locks.first { $0.overlaps(block.line, max(block.line, block.endLine)) }
                         let topPad = index == 0 ? 0 : max(Self.topMargin(block, size: bodySize) - Self.bottomMargin(blocks[index - 1], size: bodySize), 0)
                         let bottomPad = index == blocks.count - 1 ? 0 : Self.bottomMargin(block, size: bodySize)
                         HStack(alignment: .top, spacing: Space.m) {
@@ -359,12 +369,18 @@ struct TextPane: View {
                         .padding(.top, topPad)
                         .padding(.bottom, bottomPad)
                         .background {
-                            if isChosen {
+                            if isChosen || blockLock != nil {
                                 RoundedRectangle.rounded(Radius.m)
-                                    .fill(Theme.accent.opacity(0.08))
+                                    .fill(isChosen ? Theme.accent.opacity(0.08) : Theme.fill.opacity(0.55))
                                     .padding(.horizontal, -Space.s)
                                     .padding(.top, max(topPad - Space.xs, 0))
                                     .padding(.bottom, max(bottomPad - Space.xs, 0))
+                            }
+                        }
+                        .overlay(alignment: .topLeading) {
+                            if let blockLock, !selecting, !presenting {
+                                LockMark(lock: blockLock) { unlock(blockLock) }
+                                    .offset(x: -Space.s - LockMark.width, y: topPad + 3)
                             }
                         }
                         .menu(enabled: !presenting && !selecting) {
@@ -502,6 +518,29 @@ struct TextPane: View {
         #endif
     }
 
+    /// The locks on this file, placed on their text as it reads now.
+    private var locks: [LineLock] { lockBook?.locks(for: doc.path, text: preview) ?? [] }
+
+    /// Lock or Unlock for a block, in a chat that keeps locks. A lock written into the file is
+    /// taken off by removing its markers, so it has no Unlock.
+    private func lockActions(_ block: MarkdownBlock) -> [MenuAction] {
+        guard let lockBook, LineLocks.relative(doc.path, in: lockBook.root) != nil else { return [] }
+        let end = max(block.line, block.endLine)
+        if let lock = locks.first(where: { $0.overlaps(block.line, end) }) {
+            return lock.inline ? [] : [MenuAction("Unlock", symbol: "lock.open") { unlock(lock) }]
+        }
+        return [MenuAction("Lock", symbol: "lock") {
+            Haptics.tap()
+            Task { await lockBook.lock(path: doc.path, start: block.line, end: end, text: preview) }
+        }]
+    }
+
+    private func unlock(_ lock: LineLock) {
+        guard let lockBook, !lock.inline else { return }
+        Haptics.tap()
+        Task { await lockBook.unlock(lock) }
+    }
+
     private func blockMenuItems(
         block: MarkdownBlock,
         index: Int,
@@ -537,6 +576,7 @@ struct TextPane: View {
         ]
         return [
             MenuAction("Edit", symbol: "pencil") { edit(at: block.line) },
+        ] + lockActions(block) + [
             MenuAction("Copy Section", symbol: "doc.on.doc") {
                 Pasteboard.setMarkdownRichText(sectionMarkdown)
                 Haptics.success()
@@ -746,5 +786,36 @@ struct TextPane: View {
 
     private func abbreviated(_ path: String) -> String {
         path.replacingOccurrences(of: #"^/(Users|home)/[^/]+"#, with: "~", options: .regularExpression)
+    }
+}
+
+/// A locked block's mark in the margin: what the lock does, and Unlock.
+private struct LockMark: View {
+    /// Narrow enough to sit in the column's margin beside the block's tint.
+    static let width: CGFloat = 12
+    let lock: LineLock
+    let unlock: () -> Void
+
+    var body: some View {
+        Menu {
+            Section(lock.inline ? "Locked in the File" : "Locked") {
+                Text("The chat asks before changing this text. It can write around it, and the lock moves with the text.")
+            }
+            if !lock.inline {
+                Button("Unlock", systemImage: "lock.open", action: unlock)
+            }
+        } label: {
+            Image(systemName: "lock.fill")
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(.secondary)
+                .frame(width: Self.width, height: Size.stepIcon)
+                .contentShape(Rectangle())
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help("Locked: the chat asks before changing this text")
+        .accessibilityLabel("Locked")
     }
 }

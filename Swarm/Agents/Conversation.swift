@@ -486,6 +486,16 @@ final class Conversation: ScreenShowing {
         return agentFolder ?? session.path
     }
 
+    /// The locks on the files it works on, for a Desert Ant chat with a working folder.
+    var lockBook: LockBook? {
+        guard agent.kind == AgentKind("desert-ant"), reportedSettings.hasFolder != false, let folder = workingFolder else { return nil }
+        if let book = _lockBook { return book }
+        let book = LockBook(conversation: self, root: folder)
+        _lockBook = book
+        return book
+    }
+    @ObservationIgnored private var _lockBook: LockBook?
+
     /// Moves the agent's file tools to `path`, for an agent that can.
     func useWorkingFolder(_ path: String) async {
         guard let command = agent.workingFolderCommand(path) else { return }

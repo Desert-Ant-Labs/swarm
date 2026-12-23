@@ -144,6 +144,7 @@ struct FileInspector: View {
                 open: { model.files.openParentFolder(of: doc.path, for: id) }
             ))
             .environment(\.fileWindowActions, windowActions(doc))
+            .environment(\.lockBook, model.openConversation(id: id)?.lockBook)
     }
 
     private func windowActions(_ doc: RemoteDocument) -> FileWindowActions {

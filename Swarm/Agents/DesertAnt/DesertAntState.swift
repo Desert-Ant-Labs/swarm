@@ -62,6 +62,10 @@ struct DesertAntState: Decodable, Equatable, Sendable {
     /// The connected folder, missing while none is.
     var dir: String?
     var maxContextWindow: Int?
+    /// From the integration spec: what the CLI supports, such as `direct-locks-write`, and the
+    /// folder's locks when it reports `status-locks`.
+    var capabilities: [String]?
+    var locks: [Lock]?
     var toolsEnabled: Bool?
     var maxTokens: Int?
     var temperature: Double?
@@ -156,12 +160,30 @@ struct DesertAntState: Decodable, Equatable, Sendable {
         s.protectedPaths = protectedPaths
         s.mode = mode.flatMap(ChatSettings.Mode.init)
         s.workspaceKind = workspaceKind
+        s.capabilities = capabilities.map(Set.init)
+        s.locks = locks?.map(\.lineLock)
         // From v1.2 (which reports the context mode) the file names the folder whenever one is connected.
         if contextMode != nil { s.hasFolder = dir != nil }
         s.tools = toolsEnabled
         s.replyLimit = maxTokens
         s.temperature = temperature.map(ChatSettings.rounded)
         return s
+    }
+
+    /// A lock as the status file lists it, the same as an entry of `locks.json`.
+    struct Lock: Decodable, Equatable {
+        var id: String
+        var relativePath: String
+        var startLine: Int
+        var endLine: Int?
+        var label: String?
+        var anchorText: String?
+        var lockedText: String?
+
+        var lineLock: LineLock {
+            LineLock(id: id, path: relativePath, start: startLine, end: max(startLine, endLine ?? startLine), label: label,
+                     anchor: anchorText ?? "", inline: false, text: lockedText.flatMap { $0.isEmpty ? nil : $0 })
+        }
     }
 
     /// The scan's status for a chat by its pid: the state alone, read without a JSON parser.

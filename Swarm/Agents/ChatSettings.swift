@@ -35,6 +35,13 @@ struct ChatSettings: Hashable, Codable, Sendable {
     var workspaceKind: String?
     /// The folder holds writing, such as a vault or Markdown notes, rather than code.
     var isWriting: Bool { workspaceKind == "writing" }
+    /// What the chat's CLI supports, from the integration spec's capability list.
+    var capabilities: Set<String>?
+    /// The folder's locks, for a chat that reports them (`status-locks`).
+    var locks: [LineLock]?
+
+    /// Whether the chat's CLI reports `capability`, such as `direct-locks-write`.
+    func can(_ capability: String) -> Bool { capabilities?.contains(capability) == true }
 
     enum Web: String, Hashable, Codable, Sendable { case off, ask, always }
 
@@ -75,6 +82,8 @@ struct ChatSettings: Hashable, Codable, Sendable {
         next.maxContext = report.maxContext ?? maxContext
         next.protectedPaths = report.protectedPaths ?? protectedPaths
         next.workspaceKind = report.workspaceKind ?? workspaceKind
+        next.capabilities = report.capabilities ?? capabilities
+        next.locks = report.locks ?? locks
         next.allowRules = report.isComplete ? report.allowRules : report.allowRules ?? allowRules
         next.replyLimit = report.isComplete ? report.replyLimit : report.replyLimit ?? replyLimit
         return next
