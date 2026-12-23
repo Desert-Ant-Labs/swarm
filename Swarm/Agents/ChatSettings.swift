@@ -20,6 +20,11 @@ struct ChatSettings: Hashable, Codable, Sendable {
     var temperature: Double?
     /// Whether the working folder takes edits: false for one connected read-only.
     var writable: Bool?
+    /// Whether a folder is connected at all: false for a chat started without one, whose file
+    /// tools, auto-edit and allowlist do nothing until `/dir` connects one.
+    var hasFolder: Bool?
+    /// The largest context window the model takes, in tokens.
+    var maxContext: Int?
 
     enum Web: String, Hashable, Codable, Sendable { case off, ask, always }
 
@@ -48,6 +53,8 @@ struct ChatSettings: Hashable, Codable, Sendable {
         next.tools = report.tools ?? tools
         next.temperature = report.temperature ?? temperature
         next.writable = report.writable ?? writable
+        next.hasFolder = report.hasFolder ?? hasFolder
+        next.maxContext = report.maxContext ?? maxContext
         next.allowRules = report.isComplete ? report.allowRules : report.allowRules ?? allowRules
         next.replyLimit = report.isComplete ? report.replyLimit : report.replyLimit ?? replyLimit
         return next
@@ -57,11 +64,25 @@ struct ChatSettings: Hashable, Codable, Sendable {
     /// report's 0.30000001 read as the same 0.3.
     static func rounded(_ t: Double) -> Double { (t * 10).rounded() / 10 }
 
-    /// The context sizes a chat takes, as `/context` names them, with their labels.
-    static let contextModes: [(mode: String, label: String)] = [
-        ("auto", "Auto"), ("32k", "32K"), ("64k", "64K"), ("128k", "128K"),
-        ("256k", "256K"), ("1m", "1M"), ("max", "Max"),
+    /// The context sizes a chat takes, as `/context` names them, with their labels and sizes.
+    static let contextModes: [(mode: String, label: String, tokens: Int?)] = [
+        ("auto", "Auto", nil), ("32k", "32K", 32_768), ("64k", "64K", 65_536), ("128k", "128K", 131_072),
+        ("256k", "256K", 262_144), ("1m", "1M", 1_048_576), ("max", "Max", nil),
     ]
+
+    /// The sizes this model takes: none past its largest window, which Max already names.
+    var contextChoices: [(mode: String, label: String, tokens: Int?)] {
+        Self.contextModes.filter { choice in
+            guard let tokens = choice.tokens, let maxContext else { return true }
+            return tokens < maxContext || choice.mode == contextMode
+        }
+    }
+
+    /// A size as `/context` names it: the chat reports one it was given as tokens ("65536").
+    static func contextMode(reported: String) -> String {
+        guard let tokens = Int(reported) else { return reported }
+        return contextModes.first { $0.tokens == tokens }?.mode ?? reported
+    }
 
     /// Reply limits to pick from; others are typed.
     static let replyLimits = [2048, 4096, 8192, 16384]
@@ -101,8 +122,9 @@ enum ChatSettingChange: Equatable, Sendable {
     func apply(to s: inout ChatSettings) {
         switch self {
         case .web(let access):
+            // Off keeps the always choice: the chat holds it for when web is back on.
             s.web = access != .off
-            if access != .off || s.webAlways != nil { s.webAlways = access == .always }
+            if access != .off { s.webAlways = access == .always }
         case .autoEdit(let scope): s.autoEdit = scope
         case .allow(let rule): s.allowRules = (s.allowRules ?? []) + [rule]
         case .disallow(let rule): s.allowRules = s.allowRules?.filter { $0 != rule }

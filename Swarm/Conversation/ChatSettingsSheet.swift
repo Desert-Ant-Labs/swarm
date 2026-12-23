@@ -21,9 +21,9 @@ struct ChatSettingsSheet: View {
             ScrollViewReader { proxy in
             Form {
                 modelSection
-                if let folder = conversation.workingFolder { folderSection(folder) }
+                if conversation.workingFolder != nil { folderSection(folder) }
                 if settings.web != nil || settings.autoEdit != nil { permissionsSection.id("permissions") }
-                if let rules = settings.allowRules, conversation.workingFolder != nil {
+                if let rules = settings.allowRules, folder != nil {
                     AllowListSection(conversation: conversation, rules: rules, folder: folderName)
                         .id("allow")
                 }
@@ -105,22 +105,40 @@ struct ChatSettingsSheet: View {
         }
     }
 
-    private func folderSection(_ folder: String) -> some View {
+    private func folderSection(_ folder: String?) -> some View {
         Section("Working Folder") {
             OpensRow(action: { changingFolder = true }) {
-                HStack(spacing: Space.m) {
-                    Image(systemName: "folder")
-                        .font(.body)
-                        .foregroundStyle(.secondary)
-                        .frame(width: Size.rowIcon)
-                    VStack(alignment: .leading, spacing: Space.xxs) {
-                        HStack(spacing: Space.s) {
-                            Text(folderName).lineLimit(1)
-                            if let writable = settings.writable { AccessBadge(writable: writable) }
-                        }
-                        PathText(folder).font(.footnote).foregroundStyle(.secondary)
-                    }
+                if let folder { folderRow(folder) } else { noFolderRow }
+            }
+        }
+    }
+
+    private var noFolderRow: some View {
+        HStack(spacing: Space.m) {
+            Image(systemName: "folder.badge.plus")
+                .font(.body)
+                .foregroundStyle(.secondary)
+                .frame(width: Size.rowIcon)
+            VStack(alignment: .leading, spacing: Space.xxs) {
+                Text("No Folder Connected")
+                Text("Choose a folder so the model can read and edit its files.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func folderRow(_ folder: String) -> some View {
+        HStack(spacing: Space.m) {
+            Image(systemName: "folder")
+                .font(.body)
+                .foregroundStyle(.secondary)
+                .frame(width: Size.rowIcon)
+            VStack(alignment: .leading, spacing: Space.xxs) {
+                HStack(spacing: Space.s) {
+                    Text(folderName).lineLimit(1)
+                    if let writable = settings.writable { AccessBadge(writable: writable) }
                 }
+                PathText(folder).font(.footnote).foregroundStyle(.secondary)
             }
         }
     }
@@ -176,7 +194,7 @@ struct ChatSettingsSheet: View {
 
     /// Why auto-edit can't go on: no folder, or one connected read-only.
     private var autoEditBlocked: String? {
-        if conversation.workingFolder == nil { return "Connect a working folder to use auto-edit." }
+        if folder == nil { return "Connect a working folder to use auto-edit." }
         if settings.writable == false { return "\(folderName) is read-only. Connect it writable to use auto-edit." }
         return nil
     }
@@ -191,7 +209,7 @@ struct ChatSettingsSheet: View {
             }
             if let mode = settings.contextMode {
                 Picker("Context Size", selection: Binding(get: { mode }, set: { change(.context($0)) })) {
-                    ForEach(ChatSettings.contextModes, id: \.mode) { Text($0.label).tag($0.mode) }
+                    ForEach(settings.contextChoices, id: \.mode) { Text($0.label).tag($0.mode) }
                 }
             }
             Button {
@@ -219,8 +237,12 @@ struct ChatSettingsSheet: View {
         Task { await conversation.change(change) }
     }
 
+    /// The folder the chat's file tools reach: none when it reports none connected, though its
+    /// pane sits in one.
+    private var folder: String? { settings.hasFolder == false ? nil : conversation.workingFolder }
+
     private var folderName: String {
-        let name = ((conversation.workingFolder ?? "") as NSString).lastPathComponent
+        let name = ((folder ?? "") as NSString).lastPathComponent
         return name.isEmpty ? "the working folder" : name
     }
 

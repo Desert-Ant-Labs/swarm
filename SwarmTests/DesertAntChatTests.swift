@@ -263,6 +263,26 @@ struct DesertAntChatTests {
         #expect(ClaudePlugin().commands(for: .web(.off), from: off).isEmpty)
     }
 
+    /// As the v1.2 CLI writes its status file, read from a live chat.
+    @Test func liveStatusFileNamesSizesInTokensAndTheFolderWhenThereIsOne() throws {
+        let connected = #"{"schema":1,"pid":7,"state":"idle","working":false,"updatedAt":1,"contextMode":"65536","contextWindow":65536,"maxContextWindow":262144,"dir":"/Users/me/app","projectAllowRules":[],"webEnabled":true,"webAlwaysAllow":false}"#
+        let s = try #require(DesertAntState.parse(connected)).settings
+        #expect(s.contextMode == "64k")
+        #expect(s.hasFolder == true)
+        // Max already names the largest window, and 1M is past it.
+        #expect(s.contextChoices.map(\.mode) == ["auto", "32k", "64k", "128k", "max"])
+        let loose = #"{"schema":1,"pid":7,"state":"idle","working":false,"updatedAt":1,"contextMode":"auto","projectAllowRules":[]}"#
+        #expect(DesertAntState.parse(loose)?.settings.hasFolder == false)
+        #expect(ChatSettings.contextMode(reported: "max") == "max")
+    }
+
+    @Test func webOffKeepsAlwaysForWhenItsBackOn() {
+        let always = ChatSettings(web: true, webAlways: true)
+        // The chat keeps webAlwaysAllow on while web is off.
+        #expect(ChatSettingChange.web(.off).isMade(in: ChatSettings(web: false, webAlways: true), before: always))
+        #expect(PendingSetting.shown(always, with: [PendingSetting(change: .web(.off), before: always, at: .now)]).webAccess == .off)
+    }
+
     @Test func aSlidersTemperatureMatchesTheReportedTenth() {
         let before = ChatSettings(temperature: 0.6)
         let change = ChatSettingChange.temperature(0.1 * 3)

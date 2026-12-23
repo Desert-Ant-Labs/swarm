@@ -56,6 +56,9 @@ struct DesertAntState: Decodable, Equatable, Sendable {
     var autoEditScope: String?
     var projectAllowRules: [String]?
     var contextMode: String?
+    /// The connected folder, missing while none is.
+    var dir: String?
+    var maxContextWindow: Int?
     var toolsEnabled: Bool?
     var maxTokens: Int?
     var temperature: Double?
@@ -143,7 +146,10 @@ struct DesertAntState: Decodable, Equatable, Sendable {
         s.webAlways = webAlwaysAllow
         s.autoEdit = autoEditScope.flatMap(ChatSettings.AutoEdit.init) ?? autoEdit.map { $0 ? .chat : .off }
         s.allowRules = projectAllowRules
-        s.contextMode = contextMode
+        s.contextMode = contextMode.map(ChatSettings.contextMode(reported:))
+        s.maxContext = maxContextWindow
+        // From v1.2 (which reports the context mode) the file names the folder whenever one is connected.
+        if contextMode != nil { s.hasFolder = dir != nil }
         s.tools = toolsEnabled
         s.replyLimit = maxTokens
         s.temperature = temperature.map(ChatSettings.rounded)
