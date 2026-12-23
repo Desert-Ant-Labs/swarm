@@ -283,6 +283,13 @@ struct DesertAntChatTests {
         #expect(PendingSetting.shown(always, with: [PendingSetting(change: .web(.off), before: always, at: .now)]).webAccess == .off)
     }
 
+    @Test func anApprovalsHeadingSplitsOffItsSize() {
+        #expect(ScopedApproval.heading("Edit notes.md (+1 line)") == ("Edit notes.md", "+1 line"))
+        #expect(ScopedApproval.heading("Edit post.md (+3 -2 lines)") == ("Edit post.md", "+3 -2 lines"))
+        #expect(ScopedApproval.heading("Fetch https://desertant.com/docs/") == ("Fetch https://desertant.com/docs/", nil))
+        #expect(ScopedApproval.heading("Run git commit (staged files)") == ("Run git commit (staged files)", nil))
+    }
+
     @Test func aSlidersTemperatureMatchesTheReportedTenth() {
         let before = ChatSettings(temperature: 0.6)
         let change = ChatSettingChange.temperature(0.1 * 3)

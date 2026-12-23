@@ -15,6 +15,20 @@ struct PromptCard: View {
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
+        Group {
+            if prompt.isScopedApproval {
+                ScopedApproval(prompt: prompt, choose: choose)
+            } else {
+                questionCard
+            }
+        }
+        .padding(.top, ChatStyle.space(Space.xs))
+        .disabled(busy)
+        .opacity(busy ? 0.55 : 1)
+        .animation(Motion.quick, value: busy)
+    }
+
+    private var questionCard: some View {
         VStack(alignment: .leading, spacing: ChatStyle.space(Space.l)) {
             if let folder = prompt.folder {
                 HStack(alignment: .firstTextBaseline, spacing: ChatStyle.space(Space.s)) {
@@ -69,9 +83,6 @@ struct PromptCard: View {
                 review
             }
 
-            if prompt.isScopedApproval {
-                ScopedApprovalChoices(options: prompt.options, choose: choose)
-            } else {
             VStack(spacing: ChatStyle.space(Space.s)) {
                 ForEach(Array(prompt.options.enumerated()), id: \.offset) { index, option in
                     if option.isFreeText, answer != nil {
@@ -85,10 +96,8 @@ struct PromptCard: View {
                     }
                 }
             }
-            }
 
-            // A scoped approval's Decline is its Escape.
-            if (prompt.canCancel && !prompt.isScopedApproval) || (prompt.canGoBack && back != nil) {
+            if prompt.canCancel || (prompt.canGoBack && back != nil) {
                 HStack(spacing: ChatStyle.space(Space.xl)) {
                     if prompt.canGoBack, let back {
                         Button("Back", systemImage: "chevron.left") {
@@ -96,7 +105,7 @@ struct PromptCard: View {
                             back()
                         }
                     }
-                    if prompt.canCancel, !prompt.isScopedApproval {
+                    if prompt.canCancel {
                         Button("Cancel") {
                             Haptics.tap()
                             cancel()
@@ -110,10 +119,6 @@ struct PromptCard: View {
                 .padding(.top, -ChatStyle.space(Space.xs))
             }
         }
-        .padding(.top, ChatStyle.space(Space.xs))
-        .disabled(busy)
-        .opacity(busy ? 0.55 : 1)
-        .animation(Motion.quick, value: busy)
     }
 
     /// The free-text row: a field to type your own answer, sent with Return.
@@ -235,87 +240,85 @@ struct PromptCard: View {
     }
 }
 
-/// A scoped approval's choices with their weight: Allow Once first and filled; the ways to stop
-/// asking, for the session, the project or the web, as quiet pills under it; then the whole
-/// diff and Decline, kept small. One that can't be allowed for longer, such as a locked line or
-/// a Git commit, says it needs your yes and offers no scopes.
-struct ScopedApprovalChoices: View {
-    let options: [AgentPrompt.Option]
+/// A scoped approval, such as an edit or a page read: what the chat asks in a line with its
+/// size, the change, Decline and Allow side by side, and the ways to stop asking in one quiet
+/// line under them. A locked line asks every time, so it offers no scopes. Keys show on the
+/// Mac, where they answer from the keyboard.
+struct ScopedApproval: View {
+    let prompt: AgentPrompt
     let choose: (AgentPrompt.Option) -> Void
 
-    private func option(_ key: String) -> AgentPrompt.Option? { options.first { $0.key == key } }
+    private func option(_ key: String) -> AgentPrompt.Option? { prompt.options.first { $0.key == key } }
     private var scopes: [AgentPrompt.Option] { ["a", "p", "w"].compactMap(option) }
     /// A locked line's approval, which the chat words as overriding the lock.
     private var locked: Bool { option("y")?.label.localizedCaseInsensitiveContains("lock") == true }
 
     var body: some View {
+        let heading = Self.heading(prompt.question)
         VStack(alignment: .leading, spacing: ChatStyle.space(Space.m)) {
-            if scopes.isEmpty {
-                Label("Requires confirmation", systemImage: "lock.fill")
-                    .font(ChatStyle.font(.footnote, weight: .semibold))
-                    .foregroundStyle(Theme.warning)
-                    .padding(.horizontal, ChatStyle.space(Space.s))
-                    .padding(.vertical, ChatStyle.space(Space.xs))
-                    .background(Theme.warning.opacity(0.12), in: Capsule())
-            }
-            if let yes = option("y") {
-                Button { pick(yes) } label: {
-                    HStack(spacing: ChatStyle.space(Space.s)) {
-                        Text(locked ? "Override Lock Once" : "Allow Once").font(ChatStyle.font(16, weight: .semibold))
-                        KeyCap(key: "y", onAccent: true)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .frame(minHeight: ChatStyle.size(44))
-                    .foregroundStyle(Theme.onAccent)
-                    .background(Theme.accent, in: RoundedRectangle.card)
-                    .contentShape(RoundedRectangle.card)
+            HStack(alignment: .firstTextBaseline, spacing: ChatStyle.space(Space.s)) {
+                if locked {
+                    Image(systemName: "lock.fill")
+                        .font(ChatStyle.font(14))
+                        .foregroundStyle(Theme.warning)
                 }
-                .buttonStyle(RowPressStyle())
-                .help(yes.label)
-            }
-            if !scopes.isEmpty {
-                VStack(alignment: .leading, spacing: ChatStyle.space(Space.s)) {
-                    Text("Or stop asking")
-                        .font(ChatStyle.font(.footnote))
+                InlineMarkdown(heading.title)
+                    .font(ChatStyle.font(16, weight: .semibold))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled).selectableTextTint()
+                if let size = heading.size {
+                    Text(size)
+                        .font(ChatStyle.font(14))
                         .foregroundStyle(.secondary)
-                    WrappingRow(spacing: ChatStyle.space(Space.s)) {
-                        ForEach(scopes, id: \.key) { scope in
-                            Button { pick(scope) } label: {
-                                HStack(spacing: ChatStyle.space(Space.xs + Space.xxs)) {
-                                    Image(systemName: Self.symbol(scope.key))
-                                        .font(ChatStyle.font(13))
-                                        .foregroundStyle(.secondary)
-                                    Text(Self.title(scope))
-                                        .font(ChatStyle.font(14, weight: .medium))
-                                    KeyCap(key: scope.key)
-                                }
-                                .padding(.leading, ChatStyle.space(Space.m))
-                                .padding(.trailing, ChatStyle.space(Space.s))
-                                .frame(minHeight: ChatStyle.size(34))
-                                .background(Theme.elevated, in: Capsule())
-                                .overlay { Capsule().strokeBorder(Theme.hairline, lineWidth: 0.5) }
-                                .contentShape(Capsule())
-                            }
-                            .buttonStyle(RowPressStyle())
-                            .help(scope.label)
-                        }
-                    }
+                        .monospacedDigit()
                 }
-            }
-            HStack(spacing: ChatStyle.space(Space.l)) {
+                Spacer(minLength: 0)
                 if let diff = option("d") {
-                    Button { pick(diff) } label: { quiet("Full Diff", key: "d") }
+                    Button { pick(diff) } label: { link("Full Diff", key: "d") }
                         .buttonStyle(.plain)
                         .help(diff.label)
                 }
-                Spacer(minLength: 0)
-                if let no = option("n") {
-                    Button { pick(no) } label: { quiet(locked ? "Keep Locked" : "Decline", key: "n") }
-                        .buttonStyle(.plain)
-                        .help(no.label)
-                }
             }
-            .padding(.top, -ChatStyle.space(Space.xxs))
+            if locked {
+                Text("This line is locked, so it asks each time.")
+                    .font(ChatStyle.font(.footnote))
+                    .foregroundStyle(.secondary)
+            }
+            if let folder = prompt.folder {
+                Label { Text("Outside the session folder: \(folder)") } icon: { Image(systemName: "folder") }
+                    .font(ChatStyle.font(.footnote))
+                    .foregroundStyle(Theme.attention)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if let edit = prompt.edit {
+                DiffView(changes: edit.changes, fileName: edit.file, maxLines: 24)
+            } else if prompt.context.count > 1 {
+                Text(prompt.context.dropFirst().joined(separator: "\n"))
+                    .mono(ChatStyle.size(12))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled).selectableTextTint()
+                    .padding(ChatStyle.space(Space.m))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Theme.elevated, in: RoundedRectangle.card)
+            }
+            HStack(spacing: ChatStyle.space(Space.s)) {
+                if let no = option("n") { button(locked ? "Keep Locked" : "Decline", no, prominent: false) }
+                if let yes = option("y") { button(locked ? "Override Once" : "Allow", yes, prominent: true) }
+            }
+            .frame(maxWidth: ChatStyle.size(440))
+            if !scopes.isEmpty {
+                WrappingRow(spacing: ChatStyle.space(Space.m)) {
+                    Text("Always allow")
+                        .foregroundStyle(.secondary)
+                        .padding(.vertical, ChatStyle.space(Space.xxs))
+                    ForEach(scopes, id: \.key) { scope in
+                        Button { pick(scope) } label: { link(Self.title(scope), key: scope.key) }
+                            .buttonStyle(.plain)
+                            .help(scope.label)
+                    }
+                }
+                .font(ChatStyle.font(14))
+            }
         }
     }
 
@@ -324,14 +327,43 @@ struct ScopedApprovalChoices: View {
         choose(option)
     }
 
-    private func quiet(_ title: String, key: String) -> some View {
-        HStack(spacing: ChatStyle.space(Space.xs + Space.xxs)) {
-            Text(title).font(ChatStyle.font(14, weight: .medium))
-            KeyCap(key: key)
+    private func button(_ title: String, _ option: AgentPrompt.Option, prominent: Bool) -> some View {
+        Button { pick(option) } label: {
+            HStack(spacing: ChatStyle.space(Space.s)) {
+                Text(title).font(ChatStyle.font(15, weight: .semibold))
+                #if os(macOS)
+                KeyCap(key: option.key, onAccent: prominent)
+                #endif
+            }
+            .frame(maxWidth: .infinity)
+            .frame(minHeight: ChatStyle.size(40))
+            .foregroundStyle(prominent ? AnyShapeStyle(Theme.onAccent) : AnyShapeStyle(.primary))
+            .background(prominent ? AnyShapeStyle(Theme.accent) : AnyShapeStyle(Theme.fill), in: RoundedRectangle.card)
+            .contentShape(RoundedRectangle.card)
         }
-        .foregroundStyle(.secondary)
-        .padding(.vertical, ChatStyle.space(Space.xs))
+        .buttonStyle(RowPressStyle())
+        .help(option.label)
+    }
+
+    private func link(_ title: String, key: String) -> some View {
+        HStack(spacing: ChatStyle.space(Space.xs)) {
+            Text(title).fontWeight(.medium)
+            #if os(macOS)
+            KeyCap(key: key)
+            #endif
+        }
+        .foregroundStyle(Theme.accent)
+        .padding(.vertical, ChatStyle.space(Space.xxs))
         .contentShape(Rectangle())
+    }
+
+    /// "Edit notes.md (+1 line)" as what it does and its size; a question without one is all title.
+    nonisolated static func heading(_ question: String) -> (title: String, size: String?) {
+        let q = question.trimmingCharacters(in: .whitespaces)
+        guard q.hasSuffix(")"), let open = q.lastIndex(of: "("), open > q.startIndex else { return (q, nil) }
+        let size = q[q.index(after: open)..<q.index(before: q.endIndex)]
+        guard size.contains(where: \.isNumber) else { return (q, nil) }
+        return (q[..<open].trimmingCharacters(in: .whitespaces), String(size))
     }
 
     /// The scope in a few words; the chat's own label, such as "Yes to notes.md for this
@@ -342,14 +374,6 @@ struct ScopedApprovalChoices: View {
         case "p": "This Project"
         case "w": "All Sites"
         default: option.label
-        }
-    }
-
-    static func symbol(_ key: String) -> String {
-        switch key {
-        case "a": "clock"
-        case "p": "folder"
-        default: "globe"
         }
     }
 }
