@@ -481,10 +481,35 @@ struct FileBrowser: View {
         if let git, !git.root.isEmpty, change(entry)?.kind != .new {
             Button("History", systemImage: "clock.arrow.circlepath") { showHistory(entry) }
         }
+        protectToggle(entry)
         #if os(macOS)
         Divider()
         entryActions(entry)
         #endif
+    }
+
+    /// Always Confirm Edits for a file or folder in a chat's working folder: the chat asks before
+    /// every edit to it, even with auto-edit or a rule. For chats that keep a protected list.
+    @ViewBuilder private func protectToggle(_ entry: RemoteEntry) -> some View {
+        if let conversation = sessionID.flatMap(model.openConversation),
+           let protected = conversation.chatSettings.protectedPaths,
+           let pattern = Self.protectPattern(for: entry.path, isFolder: entry.isDirectory, in: conversation.workingFolder) {
+            Divider()
+            Toggle("Always Confirm Edits", systemImage: "lock", isOn: Binding(
+                get: { protected.contains(pattern) },
+                set: { on in Task { await conversation.change(on ? .protect(pattern) : .unprotect(pattern)) } }))
+        }
+    }
+
+    /// The pattern that protects a path: relative to the working folder, with `/**` for a folder's
+    /// contents. Nil outside the folder or for the folder itself.
+    nonisolated static func protectPattern(for path: String, isFolder: Bool, in folder: String?) -> String? {
+        guard let folder, !folder.isEmpty else { return nil }
+        let root = folder.hasSuffix("/") ? folder : folder + "/"
+        guard path.hasPrefix(root), path.count > root.count else { return nil }
+        let relative = String(path.dropFirst(root.count)).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        guard !relative.isEmpty else { return nil }
+        return isFolder ? relative + "/**" : relative
     }
 
     #if os(macOS)

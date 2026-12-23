@@ -83,3 +83,13 @@ struct FilePanelsTests {
         #expect(panels.isOpen(id))
     }
 }
+
+struct ProtectPatternTests {
+    @Test func aFileOrFolderProtectsRelativeToTheWorkingFolder() {
+        #expect(FileBrowser.protectPattern(for: "/u/p/pricing.md", isFolder: false, in: "/u/p") == "pricing.md")
+        #expect(FileBrowser.protectPattern(for: "/u/p/chapters/final", isFolder: true, in: "/u/p/") == "chapters/final/**")
+        #expect(FileBrowser.protectPattern(for: "/u/other/a.md", isFolder: false, in: "/u/p") == nil)
+        #expect(FileBrowser.protectPattern(for: "/u/p", isFolder: true, in: "/u/p") == nil)
+        #expect(FileBrowser.protectPattern(for: "/u/pp/a.md", isFolder: false, in: "/u/p") == nil)
+    }
+}
