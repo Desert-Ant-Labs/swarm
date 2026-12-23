@@ -14,6 +14,8 @@ final class ComposerNSTextView: NSTextView {
     }
 
     var onPasteImage: ((PastedImage) -> Void)?
+    var onDropFiles: ([URL]) -> [URL] = { $0 }
+    var onDropTargeted: ((Bool) -> Void)?
     var onSubmit: (() -> Void)?
     var suggestion: String?
     var completion: String?
@@ -215,7 +217,19 @@ final class ComposerNSTextView: NSTextView {
 
     override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation {
         let op = super.draggingEntered(sender)
-        return Self.takesDrop(sender.draggingPasteboard) ? .copy : op
+        guard Self.takesDrop(sender.draggingPasteboard) else { return op }
+        onDropTargeted?(true)
+        return .copy
+    }
+
+    override func draggingExited(_ sender: (any NSDraggingInfo)?) {
+        super.draggingExited(sender)
+        onDropTargeted?(false)
+    }
+
+    override func draggingEnded(_ sender: any NSDraggingInfo) {
+        super.draggingEnded(sender)
+        onDropTargeted?(false)
     }
 
     override func draggingUpdated(_ sender: any NSDraggingInfo) -> NSDragOperation {
@@ -223,14 +237,15 @@ final class ComposerNSTextView: NSTextView {
         return Self.takesDrop(sender.draggingPasteboard) ? .copy : op
     }
 
-    /// A dropped image, as a file or from an app, becomes an attachment; any other file or a
-    /// folder goes in as its path where it was dropped.
+    /// A dropped image, as a file or from an app, becomes an attachment, and so does any other
+    /// file the agent can't open by its path; the rest go in as paths where they were dropped.
     override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
         let pb = sender.draggingPasteboard
         guard Self.takesDrop(pb) else { return super.performDragOperation(sender) }
-        let (images, paths) = ComposerDrop.read(pb)
-        guard !images.isEmpty || !paths.isEmpty else { return false }
+        let (images, files) = ComposerDrop.read(pb)
+        guard !images.isEmpty || !files.isEmpty else { return false }
         images.forEach { onPasteImage?($0) }
+        let paths = onDropFiles(files).map(\.path)
         if !paths.isEmpty {
             window?.makeFirstResponder(self)
             let at = characterIndexForInsertion(at: convert(sender.draggingLocation, from: nil))
@@ -260,24 +275,23 @@ final class ComposerNSTextView: NSTextView {
     }
 }
 
-/// What's dropped on the composer: image files and images become attachments, other files and
-/// folders their paths.
+/// What's dropped on the composer: images, and any other files and folders.
 enum ComposerDrop {
-    static func read(_ pb: NSPasteboard) -> (images: [PastedImage], paths: [String]) {
+    static func read(_ pb: NSPasteboard) -> (images: [PastedImage], files: [URL]) {
         let urls = pb.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
         if urls.isEmpty {
             guard let (data, ext) = Pasteboard.image(in: pb) else { return ([], []) }
             return ([PastedImage(data: data, ext: ext, preview: NSImage(data: data))], [])
         }
-        var images: [PastedImage] = [], paths: [String] = []
+        var images: [PastedImage] = [], files: [URL] = []
         for url in urls {
-            if let image = image(at: url) { images.append(image) } else { paths.append(url.path) }
+            if let image = image(at: url) { images.append(image) } else { files.append(url) }
         }
-        return (images, paths)
+        return (images, files)
     }
 
     /// An image file's bytes, as long as it's a kind the agent reads; others go in as a path.
-    private static func image(at url: URL) -> PastedImage? {
+    static func image(at url: URL) -> PastedImage? {
         guard let type = UTType(filenameExtension: url.pathExtension),
               [UTType.png, .jpeg, .heic, .gif, .webP, .tiff].contains(where: type.conforms(to:)),
               let data = try? Data(contentsOf: url) else { return nil }

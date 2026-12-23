@@ -263,12 +263,13 @@ enum HostScan {
         "lino=\(shellQuoted(cursor?.inode ?? "")); lfrom=\(cursor?.end ?? 0)"
     }
 
-    /// Once a day: images you sent and usage reports after 30 days, scan caches after 7.
+    /// Once a day: images and files you sent and usage reports after 30 days, scan caches after 7.
     private static let cleanupScript = #"""
     c="$HOME/.cache/swarm"
     if [ -d "$c" ] && [ -z "$(find "$c/.cleaned" -mtime -1 2>/dev/null)" ]; then
       touch "$c/.cleaned"
       find "$c" -maxdepth 1 -name 'image-*' -mtime +30 -delete 2>/dev/null
+      find "$c/files" -mindepth 1 -maxdepth 1 -mtime +30 -exec rm -rf {} + 2>/dev/null
       find "$c/usage" -name '*.json' ! -name limits.json -mtime +30 -delete 2>/dev/null
       find "$c/scan" -type f -mtime +7 -delete 2>/dev/null
     fi

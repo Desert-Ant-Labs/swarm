@@ -1,5 +1,7 @@
 import Foundation
 import Testing
+import UIKit
+import UniformTypeIdentifiers
 @testable import Swarm
 
 /// The slash-command list's arrow keys, and the composer's draft rules.
@@ -106,6 +108,32 @@ struct ComposerTests {
         #expect(ComposerDraft.droppedPaths(["/Users/me/Developer/app"]) == "/Users/me/Developer/app")
         #expect(ComposerDraft.droppedPaths(["/Users/me/My Files", "/tmp/a.txt"]) == "'/Users/me/My Files' /tmp/a.txt")
         #expect(ComposerDraft.droppedPaths(["/tmp/it's"]) == #"'/tmp/it'\''s'"#)
+    }
+
+    @Test func droppedPathsGoAtTheDraftsEnd() {
+        #expect(ComposerDraft.adding(paths: ["/tmp/a.txt"], to: "") == "/tmp/a.txt ")
+        #expect(ComposerDraft.adding(paths: ["/tmp/a.txt", "/tmp/b c"], to: "Read") == "Read /tmp/a.txt '/tmp/b c' ")
+        #expect(ComposerDraft.adding(paths: ["/tmp/a.txt"], to: "Read\n") == "Read\n/tmp/a.txt ")
+    }
+
+    /// A web page's image comes with its link, and a drawing app's with an SVG first.
+    @Test @MainActor func aDroppedImageIsReadInAFormatAgentsGet() async throws {
+        let png = UIGraphicsImageRenderer(size: CGSize(width: 4, height: 4)).pngData { $0.fill(CGRect(x: 0, y: 0, width: 4, height: 4)) }
+        let provider = NSItemProvider(object: URL(string: "https://example.com/a.png")! as NSURL)
+        for (type, data) in [(UTType.svg, Data("<svg/>".utf8)), (.png, png)] {
+            provider.registerDataRepresentation(for: type, visibility: .all) { done in done(data, nil); return nil }
+        }
+        guard case .image(let image)? = await DroppedItem.read(provider) else { Issue.record("no image"); return }
+        #expect(image.data == png)
+        #expect(image.ext == "png")
+        #expect(image.preview != nil)
+    }
+
+    @Test @MainActor func aDropThatIsNoImageReadsAsNothing() async {
+        let broken = NSItemProvider()
+        broken.registerDataRepresentation(for: .png, visibility: .all) { done in done(nil, CocoaError(.fileReadUnknown)); return nil }
+        #expect(await DroppedItem.read(broken).map { _ in true } == nil)
+        #expect(await DroppedItem.read(NSItemProvider(object: "text" as NSString)).map { _ in true } == nil)
     }
 
     @Test func returnSendsASlashCommand() {

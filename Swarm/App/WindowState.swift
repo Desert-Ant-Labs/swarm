@@ -57,6 +57,11 @@ final class WindowState {
     /// The session ⌘W asks to end.
     var confirmEnd: TmuxSession?
     var fullImage: RemoteDocument?
+    /// Something a session takes is dragged over this window. On the Mac the message field takes
+    /// its own drops, so the window's end where the field starts.
+    var dropOverWindow = false
+    var dropOverField = false
+    var isDropTarget: Bool { dropOverWindow || dropOverField }
     /// The layout before going to the background, restored on return: the app switcher's
     /// snapshots redraw the window at other sizes and the split view keeps its sidebar hidden after.
     @ObservationIgnored private var beforeLeaving: (columns: NavigationSplitViewVisibility, isSessionDrawerOpen: Bool)?

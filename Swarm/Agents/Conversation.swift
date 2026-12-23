@@ -86,6 +86,8 @@ final class Conversation: ScreenShowing {
 
     /// Material handed to the composer for a reply, which the composer takes.
     var replyWith: ReplyMaterial?
+    /// What was dropped on the window, for the composer to take.
+    var dropped: [NSItemProvider] = []
     /// The sheet open over the conversation on iPhone and iPad. Held here, not in the footer
     /// buttons, since the footer comes and goes with the keyboard and would take the sheet with it.
     var sheet: ConversationSheet?

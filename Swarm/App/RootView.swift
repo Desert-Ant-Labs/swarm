@@ -31,6 +31,7 @@ struct RootView: View {
         .ignoresSafeArea(.keyboard)
         #endif
         .canvasBackground()
+        .modifier(WindowDrop())
         .sheet(isPresented: Bindable(window).showNewSession) { NewSessionView().leadingSheet() }
         .deviceRequests(model.access)
         .confirmationDialog(window.confirmEnd.map { "End \($0.name)?" } ?? "",

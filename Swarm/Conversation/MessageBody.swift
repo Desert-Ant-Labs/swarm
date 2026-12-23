@@ -13,7 +13,7 @@ struct MessageBody: View {
         return VStack(alignment: .leading, spacing: ChatStyle.space(Space.xs) + 2) {
             ForEach(Array(blocks.enumerated()), id: \.offset) { _, part in
                 // A step under replies, so the bubble stays compact.
-                InlineMarkdown(FileLinks.linkify(part))
+                InlineMarkdown(FileLinks.linkify(FileLinks.namingUploads(part)))
                     .font(ChatStyle.font(15))
                     .lineSpacing(ChatStyle.space(Space.xxs))
             }

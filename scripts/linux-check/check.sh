@@ -193,11 +193,13 @@ quiet pi-newer run_script "$(fill pi-newer.sh "$PI" x x 0 0)"
 rm -f "$N" "$NC" "$NP"
 
 # ---- Daily cleanup (in the container only: it deletes files) -----------------------------------
-c="$HOME/.cache/swarm"; mkdir -p "$c/usage" "$c/scan"
+c="$HOME/.cache/swarm"; mkdir -p "$c/usage" "$c/scan" "$c/files/old/docs" "$c/files/new"
+echo x > "$c/files/old/docs/a.md"; echo x > "$c/files/new/b.md"; touch -t 202001010000 "$c/files/old" "$c/files/new/b.md"
 touch -t 202001010000 "$c/image-old.png" "$c/usage/old.json" "$c/usage/limits.json" "$c/scan/old"
 touch "$c/image-new.png"
 quiet scan-cleanup run_script "$S/scan-cleanup.sh"
 [ ! -e "$c/image-old.png" ] && [ ! -e "$c/usage/old.json" ] && [ ! -e "$c/scan/old" ] && [ -e "$c/usage/limits.json" ] \
+  && [ ! -e "$c/files/old" ] && [ -e "$c/files/new/b.md" ] \
   && [ -e "$c/image-new.png" ] && [ -e "$c/.cleaned" ] && pass "cleanup drops old files only" || bad "cleanup left: $(ls -a "$c" "$c/usage" "$c/scan" | tr '\n' ' ')"
 touch -t 202001010000 "$c/image-old2.png"
 run_script "$S/scan-cleanup.sh" > /dev/null 2>&1

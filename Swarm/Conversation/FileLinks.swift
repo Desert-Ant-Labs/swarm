@@ -112,6 +112,24 @@ enum FileLinks {
         "[\(text)](\(scheme):\(encoded(path)))"
     }
 
+    /// A file or folder Swarm copied to the host, with the command that attaches it when one does.
+    private static let uploaded = NSRegularExpression.fixed(
+        #"(?<!\S)(?:/file )?(/\S*/\.cache/swarm/files/[0-9a-f]{8}/([^\s/]*\w))(?=[.,;:!?)]*(?:\s|$))"#)
+
+    /// Your message with each file you dropped on it shown by its name, linked, not by the path of
+    /// Swarm's copy.
+    static func namingUploads(_ text: String) -> String {
+        guard text.contains("/.cache/swarm/files/") else { return text }
+        let ns = text as NSString
+        var out = "", cursor = 0
+        for m in uploaded.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
+            out += ns.substring(with: NSRange(location: cursor, length: m.range.location - cursor))
+            out += link(ns.substring(with: m.range(at: 2)), to: ns.substring(with: m.range(at: 1)))
+            cursor = m.range.location + m.range.length
+        }
+        return out + ns.substring(from: cursor)
+    }
+
     /// The link that opens `path` in the session's Files panel.
     static func url(_ path: String) -> URL? { URL(string: "\(scheme):\(encoded(path))") }
 

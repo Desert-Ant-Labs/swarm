@@ -154,6 +154,7 @@ struct WorkspaceView: View {
             .scrollEdgeEffectHidden(true, for: .all)
             .ignoresSafeArea(.container, edges: .bottom)
             .overlay { statusOverlay(terminal) }
+            .overlay { DropHint(title: "Drop to Add Its Path") }
             .overlay(alignment: .top) {
                 if terminal.justCopied {
                     CopiedBadge()

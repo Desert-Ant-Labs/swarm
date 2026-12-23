@@ -113,6 +113,49 @@ enum RemoteFiles {
         }
     }
 
+    /// Copies a file or folder from this device into a folder of its own in ~/.cache/swarm/files,
+    /// a piece at a time, and returns its absolute path. Files there go after 30 days.
+    static func upload(_ item: LocalUpload, on host: Host) async throws -> String {
+        try await withSFTP(host, timeout: nil) { sftp in
+            let home = try await sftp.getRealPath(atPath: ".")
+            var privateDir = SFTPFileAttributes()
+            privateDir.permissions = 0o700
+            let dir = "\(home)/.cache/swarm/files/\(UUID().uuidString.prefix(8).lowercased())"
+            for parent in [home + "/.cache", home + "/.cache/swarm", home + "/.cache/swarm/files"] {
+                try? await sftp.createDirectory(atPath: parent)
+            }
+            for folder in [dir] + item.folders.map({ dir + "/" + $0 }) {
+                try Task.checkCancellation()
+                try await sftp.createDirectory(atPath: folder)
+                try? await sftp.setAttributes(at: folder, to: privateDir)
+            }
+            for file in item.files { try await copy(file, to: dir + "/" + file.path, sftp) }
+            return dir + "/" + item.name
+        }
+    }
+
+    /// Takes a half-written copy away again when it fails or is called off.
+    private static func copy(_ file: LocalUpload.File, to path: String, _ sftp: SFTPClient) async throws {
+        let source = try FileHandle(forReadingFrom: file.source)
+        defer { try? source.close() }
+        var privateFile = SFTPFileAttributes()
+        privateFile.permissions = file.runs ? 0o700 : 0o600
+        let target = try await sftp.openFile(filePath: path, flags: [.write, .create, .truncate], attributes: privateFile)
+        do {
+            var offset: UInt64 = 0
+            while let piece = try source.read(upToCount: 1 << 20), !piece.isEmpty {
+                try Task.checkCancellation()
+                try await target.write(ByteBuffer(bytes: piece), at: offset)
+                offset += UInt64(piece.count)
+            }
+            try await target.close()
+        } catch {
+            try? await target.close()
+            try? await sftp.remove(at: path)
+            throw error
+        }
+    }
+
     /// The file's modification time and size, to tell a change apart even within the second
     /// the modification time counts in.
     static func stamp(_ path: String, on host: Host) async throws -> FileStamp {

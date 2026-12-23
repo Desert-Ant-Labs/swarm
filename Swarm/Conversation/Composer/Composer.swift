@@ -4,6 +4,9 @@ import PhotosUI
 /// The reply card: a growing text field over a row of controls.
 /// Its model owns the draft so typing re-renders only this view, not the conversation.
 struct Composer: View {
+    #if os(macOS)
+    @Environment(WindowState.self) private var window
+    #endif
     @State private var model: ComposerModel
     @State private var photos: [PhotosPickerItem] = []
     @State private var showsImagePicker = false
@@ -26,6 +29,64 @@ struct Composer: View {
     /// The glass is the card's background, not a container: content inside glass is drawn vibrant,
     /// which washed typed text out on the Mac in light mode.
     var body: some View {
+        watchedCard
+            .background {
+                Color.clear
+                    .glassEffect(.regular.interactive(), in: .rounded(ChatStyle.cardRadius))
+            }
+            .sheet(isPresented: $showsExpandedEditor) {
+                expandedEditor
+            }
+            .modifier(pickers(active: !showsExpandedEditor))
+            .animation(Motion.quick, value: model.showsStop)
+            .animation(Motion.quick, value: model.sendError)
+            .animation(Motion.quick, value: model.editing)
+            .animation(Motion.quick, value: model.attachments.items)
+            .onChange(of: photos) { _, items in
+                guard !items.isEmpty else { return }
+                photos = []
+                Task { for item in items { model.attach(await ComposerAttachments.image(from: item)) } }
+            }
+    }
+
+    // MARK: - Parts
+
+    /// The card, kept up with the draft and what the agent does.
+    private var watchedCard: some View {
+        card
+            .animation(Motion.quick, value: model.personalData.found?.redactedText)
+            .task(id: checksPersonalData ? model.draft : "") {
+                await model.personalData.follow(model.draft, enabled: checksPersonalData)
+            }
+            .animation(Motion.quick, value: model.suggestions.matches)
+            .onChange(of: conversation.slashCommands) { model.findSuggestions() }
+            .onAppear {
+                model.restoreDraft()
+                #if DEBUG
+                debugDraft()
+                #endif
+            }
+            .onChange(of: model.draft.hasPrefix("/")) { _, typing in
+                if typing { conversation.refreshCommands() }
+            }
+            .onChange(of: conversation.replyWith?.id) { _, _ in
+                guard let material = conversation.replyWith else { return }
+                conversation.replyWith = nil
+                model.take(material)
+            }
+            // Also on the way in: something dropped while messages were being selected waits for the field.
+            .onChange(of: conversation.dropped.count, initial: true) { model.takeDropped() }
+            .onChange(of: model.draft, initial: true) { model.draftChanged() }
+            // Saved as typing pauses, and when the field goes.
+            .task(id: model.draft) { await model.saveDraftSoon() }
+            .onDisappear { model.saveDraft() }
+            .onChange(of: conversation.suggestion, initial: true) { model.suggestionChanged() }
+            .onChange(of: conversation.working) { model.workingChanged() }
+            .onChange(of: conversation.prompt) { model.promptChanged() }
+    }
+
+    /// What was typed and attached, over the row of controls.
+    @ViewBuilder private var card: some View {
         let worthExpanding = ComposerDraft.worthExpanding(model.draft)
         VStack(alignment: .leading, spacing: Space.xs) {
             if let sendError = model.sendError {
@@ -91,67 +152,21 @@ struct Composer: View {
             }
         }
         .animation(Motion.quick, value: worthExpanding)
-        .animation(Motion.quick, value: model.personalData.found?.redactedText)
-        .task(id: checksPersonalData ? model.draft : "") {
-            await model.personalData.follow(model.draft, enabled: checksPersonalData)
-        }
-        .animation(Motion.quick, value: model.suggestions.matches)
-        .onChange(of: conversation.slashCommands) { model.findSuggestions() }
-        .onAppear {
-            model.restoreDraft()
-            #if DEBUG
-            debugDraft()
-            #endif
-        }
-        .onChange(of: model.draft.hasPrefix("/")) { _, typing in
-            if typing { conversation.refreshCommands() }
-        }
-        .onChange(of: conversation.replyWith?.id) { _, _ in
-            guard let material = conversation.replyWith else { return }
-            conversation.replyWith = nil
-            model.take(material)
-        }
-        .onChange(of: model.draft, initial: true) { model.draftChanged() }
-        // Saved once typing pauses, not on every key; at once when the field empties or goes.
-        .task(id: model.draft) {
-            if !model.draft.isEmpty {
-                try? await Task.sleep(for: .milliseconds(600))
-                guard !Task.isCancelled else { return }
-            }
-            model.saveDraft()
-        }
-        .onDisappear { model.saveDraft() }
-        .onChange(of: conversation.suggestion, initial: true) { model.suggestionChanged() }
-        .onChange(of: conversation.working) { model.workingChanged() }
-        .onChange(of: conversation.prompt) { model.promptChanged() }
-        .background {
-            Color.clear
-                .glassEffect(.regular.interactive(), in: .rounded(ChatStyle.cardRadius))
-        }
-        .sheet(isPresented: $showsExpandedEditor) {
-            ExpandedEditor(draft: $model.draft, placeholder: model.replyPrompt, canSend: model.canSend,
-                           onPasteImage: { model.add($0) },
-                           onSend: { send(); showsExpandedEditor = false },
-                           attach: {
-                               attachMenu { Label("Attach Image", systemImage: model.attachments.uploading ? "ellipsis" : "plus") }
-                           },
-                           attachments: { if !model.attachments.isEmpty { attachmentStrip } })
-                .modifier(pickers(active: true))
-                .leadingSheet()
-        }
-        .modifier(pickers(active: !showsExpandedEditor))
-        .animation(Motion.quick, value: model.showsStop)
-        .animation(Motion.quick, value: model.sendError)
-        .animation(Motion.quick, value: model.editing)
-        .animation(Motion.quick, value: model.attachments.items)
-        .onChange(of: photos) { _, items in
-            guard !items.isEmpty else { return }
-            photos = []
-            Task { for item in items { model.attach(await ComposerAttachments.image(from: item)) } }
-        }
     }
 
-    // MARK: - Parts
+    private var expandedEditor: some View {
+        ExpandedEditor(draft: $model.draft, placeholder: model.replyPrompt, canSend: model.canSend,
+                       onPasteImage: { model.add($0) },
+                       onDrop: model.take(dropped:),
+                       onDropFiles: model.attach(files:),
+                       onSend: { send(); showsExpandedEditor = false },
+                       attach: {
+                           attachMenu { Label("Attach Image", systemImage: model.attachments.uploading ? "ellipsis" : "plus") }
+                       },
+                       attachments: { if !model.attachments.isEmpty { attachmentStrip } })
+            .modifier(pickers(active: true))
+            .leadingSheet()
+    }
 
     /// Return makes a new line, or sends one of the agent's commands; the button or Command-Return sends.
     private var field: some View {
@@ -159,6 +174,8 @@ struct Composer: View {
         ComposerTextView(text: $model.draft, focused: $model.focused, placeholder: model.placeholder,
                          font: .systemFont(ofSize: ChatStyle.draftSize),
                          onPasteImage: { image in model.add(image) },
+                         onDropFiles: model.attach(files:),
+                         onDropTargeted: { window.dropOverField = $0 },
                          onSubmit: { if model.canSend { send() } },
                          suggestion: model.suggestion,
                          completion: model.suggestions.highlighted?.draft,
@@ -224,7 +241,7 @@ struct Composer: View {
     private var attachmentStrip: some View {
         AttachmentStrip(attachments: model.attachments) { item in
             #if os(iOS)
-            model.markUp(item.image, replacing: item.id)
+            if case .image(let image) = item.content { model.markUp(image, replacing: item.id) }
             #endif
         }
     }
@@ -249,8 +266,26 @@ struct Composer: View {
     }
 
     #if DEBUG
+    /// SWARM_DROP_FILES: the files as a drop hands them over.
+    private func debugDrop(_ files: String) {
+        Task {
+            try? await Task.sleep(for: .seconds(2))
+            model.take(dropped: files.split(separator: "|").map { NSItemProvider(object: NSURL(fileURLWithPath: String($0))) })
+            guard let text = DebugFlag.draft.value, !text.isEmpty else { return }
+            try? await Task.sleep(for: .seconds(1))
+            while model.attachments.uploading { try? await Task.sleep(for: .milliseconds(200)) }
+            model.draft += text.replacing("_", with: " ")
+            send()
+        }
+    }
+
     /// SWARM_DRAFT: types a draft and focuses the field, or opens it in the expanded editor.
     private func debugDraft() {
+        if let files = DebugFlag.dropFiles.value {
+            // Only in the chat SWARM_OPEN names: others show first as the app starts, and this sends.
+            if conversation.session.id == DebugFlag.open.value { debugDrop(files) }
+            return
+        }
         guard var text = DebugFlag.draft.value else { return }
         let expand = text.hasPrefix("expand:")
         if expand { text.removeFirst("expand:".count) }

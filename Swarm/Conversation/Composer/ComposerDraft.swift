@@ -20,6 +20,12 @@ enum ComposerDraft {
         }.joined(separator: " ")
     }
 
+    /// The draft with dropped files' paths at its end, and a space to type on after.
+    static func adding(paths: [String], to draft: String) -> String {
+        let gap = draft.last.map { $0.isWhitespace } ?? true ? "" : " "
+        return draft + gap + droppedPaths(paths) + " "
+    }
+
     /// One of the agent's slash commands on one line: Return sends it, as in Claude Code, instead
     /// of breaking the line. A path or anything else starting with a slash still breaks the line.
     static func returnSends(_ draft: String, commands: [String]) -> Bool {
@@ -48,7 +54,13 @@ enum ComposerDraft {
         return (draft.isEmpty ? "" : draft.trimmingCharacters(in: .newlines) + "\n\n") + quote + "\n\n"
     }
 
-    /// What's sent: the typed text, then the uploaded images' paths, which the agent reads from disk.
+    /// What's sent along with files that a command attaches: with nothing else to say, their names.
+    static func message(_ typed: String, paths: [String], names: [String]) -> String {
+        let text = message(typed, paths: paths)
+        return text.isEmpty ? names.joined(separator: ", ") : text
+    }
+
+    /// What's sent: the typed text, then the paths of what was uploaded, which the agent reads from disk.
     static func message(_ typed: String, paths: [String]) -> String {
         ([typed.trimmingCharacters(in: .whitespacesAndNewlines)] + paths)
             .filter { !$0.isEmpty }.joined(separator: " ")

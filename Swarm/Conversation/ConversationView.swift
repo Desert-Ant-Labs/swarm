@@ -40,6 +40,7 @@ struct ConversationView: View {
             .overlay { ThreadLoading(conversation: conversation) }
             .overlay { ThreadEmptyState(conversation: conversation) }
             .overlay(alignment: .bottom) { ScrollToBottomButton(conversation: conversation, scroll: scroll) }
+            .overlay { DropHint() }
             .composerBar {
                 if selection.isActive {
                     ThreadSelectionBar(conversation: conversation, selection: selection, crease: layout.crease)
@@ -86,6 +87,7 @@ struct ConversationView: View {
             .onDisappear { conversation.stop(for: watcher) }
             #if DEBUG
             .task {
+                if DebugFlag.demoDrop.isSet { window.dropOverWindow = true }
                 guard let sheet = DebugFlag.demoChatSheet.value.flatMap(ConversationSheet.init) else { return }
                 try? await Task.sleep(for: .seconds(2))
                 conversation.sheet = sheet

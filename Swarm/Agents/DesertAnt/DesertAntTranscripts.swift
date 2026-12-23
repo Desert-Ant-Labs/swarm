@@ -143,7 +143,7 @@ struct DesertAntTranscripts: TranscriptSource {
         return window
     }
 
-    /// The files a message named with `@`, as the chat attached them: "Attached notes.md, lines
+    /// The files that went with a message, by `/file` or named with `@`, as the chat attached them: "Attached notes.md, lines
     /// 1–14". Cut short means the model didn't get all of it.
     static func attached(_ mentions: [[String: Any]]) -> String? {
         let files = mentions.compactMap { m -> String? in
@@ -333,7 +333,9 @@ final class DesertAntTranscriptParser: TranscriptParser {
                 turns.append(Turn(id: id, text: t))
                 c.user(t, images: [], id: id)
             }
-            if let attached = DesertAntTranscripts.attached(d["mentions"] as? [[String: Any]] ?? []) {
+            if let attached = DesertAntTranscripts.attached(
+                (d["attachments"] as? [[String: Any]] ?? []).filter { $0["kind"] as? String == "file" }
+                    + (d["mentions"] as? [[String: Any]] ?? [])) {
                 c.event(attached, id: id + "-files")
             }
         case "thinking_delta", "assistant_delta":

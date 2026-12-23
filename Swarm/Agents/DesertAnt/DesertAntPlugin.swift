@@ -26,6 +26,8 @@ struct DesertAntPlugin: AgentPlugin {
     var namesStepsInOneWord: Bool { true }
     /// The chat's file tools reach one folder, and `/dir` moves them; the rest of the line is the path.
     func workingFolderCommand(_ path: String) -> String? { "/dir \(path)" }
+    /// The rest of the line is the path here too.
+    func fileCommand(_ path: String) -> String? { "/file \(path)" }
     var hasChatSettings: Bool { true }
     /// The chat's slash commands for a change. Ask Each Time from Off turns web on, and then
     /// stops it going unasked, which `/web on` alone keeps when it was allowed for good.

@@ -12,6 +12,10 @@ struct ComposerTextView: NSViewRepresentable {
     /// Takes all the height offered and scrolls inside it, for the expanded editor.
     var fillsHeight = false
     var onPasteImage: (PastedImage) -> Void
+    /// Attaches the dropped files that need it, and gives back those whose path goes in as text.
+    var onDropFiles: ([URL]) -> [URL] = { $0 }
+    /// A file or an image dragged over the field, and off it again.
+    var onDropTargeted: (Bool) -> Void = { _ in }
     var onSubmit: () -> Void = {}
     /// Claude's suggested reply, shown as the placeholder; Space or Tab in the empty field accepts it.
     var suggestion: String? = nil
@@ -31,6 +35,12 @@ struct ComposerTextView: NSViewRepresentable {
     /// The app's light or dark mode. SwiftUI's color scheme inside Liquid Glass follows what's behind the glass.
     static var isDark: Bool {
         NSApp.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+    }
+
+    func droppingFiles(_ attach: @escaping ([URL]) -> [URL]) -> ComposerTextView {
+        var field = self
+        field.onDropFiles = attach
+        return field
     }
 
     /// System colors resolved for the app's appearance and set as plain colors,
@@ -85,6 +95,8 @@ struct ComposerTextView: NSViewRepresentable {
         view.isAutomaticTextReplacementEnabled = false
         view.placeholder = placeholder
         view.onPasteImage = onPasteImage
+        view.onDropFiles = onDropFiles
+        view.onDropTargeted = onDropTargeted
         view.onSubmit = onSubmit
         view.suggestion = suggestion
         view.completion = completion
@@ -101,6 +113,8 @@ struct ComposerTextView: NSViewRepresentable {
         guard let view = scroll.documentView as? ComposerNSTextView else { return }
         context.coordinator.parent = self
         view.onPasteImage = onPasteImage
+        view.onDropFiles = onDropFiles
+        view.onDropTargeted = onDropTargeted
         if view.placeholder != placeholder { view.placeholder = placeholder }
         view.onSubmit = onSubmit
         view.suggestion = suggestion

@@ -92,6 +92,15 @@ final class ComposerModel {
         draftRestored = true
     }
 
+    /// Once typing pauses, not on every key; at once when the field empties.
+    func saveDraftSoon() async {
+        if !draft.isEmpty {
+            try? await Task.sleep(for: .milliseconds(600))
+            guard !Task.isCancelled else { return }
+        }
+        saveDraft()
+    }
+
     func saveDraft() {
         guard draftRestored else { return }
         if draft.isEmpty { UserDefaults.standard.removeObject(forKey: draftKey) }
@@ -189,11 +198,30 @@ final class ComposerModel {
     /// Shows the image at once and uploads it in the background.
     /// With `replacing`, it takes that attachment's place (the same image, marked up).
     func add(_ image: PastedImage, replacing old: ComposerAttachments.Item.ID? = nil) {
-        let item = attachments.insert(image, replacing: old)
         sendError = nil
-        Task {
-            if await !attachments.upload(item, to: conversation.host) { sendError = "Couldn't upload the image." }
+        attachments.add(.image(image), to: conversation.host, replacing: old) { [weak self] in self?.sendError = $0 }
+    }
+
+    /// Attaches the dropped files the agent can't open where they are, and gives back the others,
+    /// whose paths go into the draft.
+    func attach(files: [URL]) -> [URL] {
+        let agent = conversation.agent
+        let folder = conversation.chatSettings.hasFolder == false ? nil : conversation.workingFolder
+        var asPaths: [URL] = []
+        // Once, so a file refused stays named when the next one attaches.
+        if !files.isEmpty { sendError = nil }
+        for url in files {
+            let isFolder = (try? url.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true
+            switch FileDrop.of(name: url.lastPathComponent, isFolder: isFolder, isText: LocalUpload.isText(url),
+                               onThisMac: conversation.host.isThisMac, takesFiles: agent.fileCommand("") != nil,
+                               inFolder: FileDrop.isInside(url.path, folder: folder), agent: agent.shortName) {
+            case .path: asPaths.append(url)
+            case .attach:
+                attachments.add(.file(url), to: conversation.host) { [weak self] in self?.sendError = $0 }
+            case .refuse(let why): sendError = why
+            }
         }
+        return asPaths
     }
 
     /// A picked image file or photo into the attachments, or a word that it couldn't be read.
@@ -204,6 +232,34 @@ final class ComposerModel {
         }
         add(image)
         focused = true
+    }
+
+    /// What was dropped on the window outside the field.
+    func takeDropped() {
+        guard !conversation.dropped.isEmpty else { return }
+        let dropped = conversation.dropped
+        conversation.dropped = []
+        take(dropped: dropped)
+    }
+
+    /// Dropped images and files into the attachments, or a file's path into the draft.
+    func take(dropped providers: [NSItemProvider]) {
+        attachments.reading += 1
+        Task {
+            defer { attachments.reading -= 1 }
+            var files: [URL] = [], unread = false
+            for provider in providers {
+                switch await DroppedItem.read(provider) {
+                case .image(let image): add(image)
+                case .file(let url): files.append(url)
+                case nil: unread = true
+                }
+            }
+            let paths = attach(files: files).map(\.path)
+            if !paths.isEmpty { draft = ComposerDraft.adding(paths: paths, to: draft) }
+            if unread { sendError = providers.count == 1 ? "Couldn't read that image." : "Couldn't read some of those images." }
+            focused = true
+        }
     }
 
     #if os(iOS)
@@ -248,7 +304,13 @@ final class ComposerModel {
         guard canSend else { return }
         let typed = isEmpty && attachments.uploadedPaths.isEmpty ? (suggestion ?? draft) : draft
         let sent = attachments.takeUploaded()
-        let text = ComposerDraft.message(typed, paths: sent.compactMap(\.path))
+        let commands = sent.compactMap { item in
+            item.fileName == nil ? nil : item.path.flatMap(conversation.agent.fileCommand)
+        }
+        let text = commands.isEmpty
+            ? ComposerDraft.message(typed, paths: sent.compactMap(\.path))
+            : ComposerDraft.message(typed, paths: sent.filter { $0.fileName == nil }.compactMap(\.path),
+                                    names: sent.compactMap(\.fileName))
         Haptics.confirm()
         heldSuggestion = nil
         personalData.reset()
@@ -262,6 +324,7 @@ final class ComposerModel {
         sendError = nil
         Task {
             do {
+                for command in commands { try await conversation.send(command) }
                 if edits { try await conversation.resend(text) } else { try await conversation.send(text) }
             } catch {
                 editing = edits

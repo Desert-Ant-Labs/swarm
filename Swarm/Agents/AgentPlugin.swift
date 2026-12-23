@@ -46,6 +46,9 @@ protocol AgentPlugin: Sendable {
     /// The command that moves the agent to another working folder mid-conversation, such as
     /// Desert Ant's `/dir <path>`. Nil for an agent whose folder is fixed at its start.
     func workingFolderCommand(_ path: String) -> String?
+    /// The command that attaches a file from anywhere on its machine to the next message, for an
+    /// agent whose tools open only its working folder. Nil for one that opens any path.
+    func fileCommand(_ path: String) -> String?
     /// Whether the agent keeps chat settings Swarm can show and change, such as Desert Ant's web,
     /// auto-edit and context size: then the model line opens Chat Settings.
     var hasChatSettings: Bool { get }
@@ -145,6 +148,7 @@ extension AgentPlugin {
     var readsInputBox: Bool { false }
     var namesStepsInOneWord: Bool { false }
     func workingFolderCommand(_ path: String) -> String? { nil }
+    func fileCommand(_ path: String) -> String? { nil }
     var hasChatSettings: Bool { false }
     func command(for action: TurnAction) -> String? { nil }
     func commands(for change: ChatSettingChange, from current: ChatSettings) -> [String] { [] }

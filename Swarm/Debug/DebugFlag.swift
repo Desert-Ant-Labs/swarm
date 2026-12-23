@@ -85,6 +85,10 @@ enum DebugFlag: String, CaseIterable {
     case demoNewChat = "SWARM_DEMO_NEW_CHAT"
     /// Demo mode: the Desert Ant chat's last reply stopped: interrupted, thinking, limit or full.
     case demoTurnStop = "SWARM_DEMO_TURN_STOP"
+    /// "path|path": drops these files on the chat SWARM_OPEN names, and with SWARM_DRAFT sends them.
+    case dropFiles = "SWARM_DROP_FILES"
+    /// Demo mode: the chat looks as it does with an image dragged over it.
+    case demoDrop = "SWARM_DEMO_DROP"
     /// Opens text files in the editor.
     case fileEdit = "SWARM_FILE_EDIT"
     /// Shows the open file as if its chat had just changed it.
