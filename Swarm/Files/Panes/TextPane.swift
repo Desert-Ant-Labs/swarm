@@ -50,6 +50,8 @@ struct TextPane: View {
     /// Changed lines on screen in the preview, by block.
     @State private var changedInView: Set<Int> = []
     @State private var noticeHeld = false
+    /// The line of a code file to bring into view.
+    @State private var codeLine: Int?
     @Environment(\.scenePhase) private var scenePhase
     @State private var showsVersions = false
     @State private var debounce: Task<Void, Never>?
@@ -137,11 +139,24 @@ struct TextPane: View {
             if !Task.isCancelled { doc.markNewsSeen() }
         }
         .animation(Motion.gentle, value: doc.conflict)
+        .task(id: doc.goTo) {
+            guard let line = doc.goTo else { return }
+            // The text it's in is laid out first.
+            for _ in 0..<40 where preview != doc.text || (doc.isMarkdown && mode != .edit && place.tops.isEmpty) {
+                try? await Task.sleep(for: .milliseconds(50))
+            }
+            try? await Task.sleep(for: .milliseconds(100))
+            guard !Task.isCancelled else { return }
+            if mode != .preview { editor.show(line: line, focus: false) }
+            if mode != .edit, doc.isMarkdown { withAnimation(Motion.gentle) { place.show(line: line) } }
+            codeLine = line
+            doc.goTo = nil
+        }
         .sheet(isPresented: $showsChange) {
             if let change = doc.hostChange {
                 ChangeSheet(title: change.summary(by: changedBy, on: doc.host.name), name: doc.name,
                             change: .init(old: change.before, new: change.after),
-                            action: ("Undo", { Task { await doc.undoHostChange() } }))
+                            action: change.canUndo ? ("Undo", { Task { await doc.undoHostChange() } }) : nil)
             }
         }
         .sheet(isPresented: $showsVersions) {
@@ -190,6 +205,11 @@ struct TextPane: View {
             showsVersions = DebugFlag.fileVersions.isSet
             if DebugFlag.fileChange.value == "conflict" {
                 doc.conflict = true
+            } else if DebugFlag.fileChange.value == "step" {
+                let steps = chat?.blocks.flatMap { if case .tools(let calls) = $0.content { calls } else { [ToolCall]() } } ?? []
+                if let step = steps.last(where: { !$0.edits.isEmpty && $0.detail.hasSuffix(doc.name) }) {
+                    await doc.pointOut(step.edits, by: chat?.agent.shortName ?? "")
+                }
             } else if DebugFlag.fileChange.isSet {
                 agentWorkedAt = .now
                 doc.demoHostChange { $0.replacingOccurrences(of: "Our 18 specialized models run up to 3x faster than generic runtimes, on the device.", with: "Our 18 specialized models run on the device, up to 3x faster than generic runtimes.\n\nThey start in under a second.") }
@@ -460,8 +480,9 @@ struct TextPane: View {
         case .preview: !changedInView.isEmpty
         case .edit, .split: !changedInView.isEmpty || marks.contains { $0.kind == .change && editor.frames[$0.id] != nil }
         }
-        // Code has no tints, and lines only taken out leave nothing to look at.
-        return inView || !doc.isMarkdown || change.added == 0 ? news : nil
+        // A web page and code being edited have no tints, and lines only taken out leave nothing to look at.
+        let tinted = doc.isMarkdown || (mode == .preview && !doc.isHTML)
+        return inView || !tinted || change.added == 0 ? news : nil
     }
 
     private var notice: some View { FileNotice(doc: doc, changedBy: changedBy, held: $noticeHeld) { showsChange = true } }
@@ -518,7 +539,12 @@ struct TextPane: View {
         } else {
             CodeView(text: preview, fileName: doc.name, wrap: wrapLines,
                      fontSize: presenting ? Self.presenterSize - 6 : CodeView.fontSize,
-                     onEditLine: presenting ? nil : { edit(at: $0) })
+                     onEditLine: presenting ? nil : { edit(at: $0) },
+                     changed: presenting ? [] : doc.newChange?.lines(in: preview) ?? [],
+                     onChangedInView: { line, visible in
+                         if visible { changedInView.insert(line) } else { changedInView.remove(line) }
+                     },
+                     goTo: codeLine)
                 #if os(macOS)
                 .scrollTopFade()
                 #endif

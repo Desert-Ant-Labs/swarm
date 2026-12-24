@@ -19,6 +19,13 @@ struct CodeView: View {
     private func gutter(_ count: Int) -> CGFloat { CGFloat(String(count).count) * fontSize * 0.65 + 4 }
     /// Opens the editor at a line (from 1), offered on each line's context menu.
     var onEditLine: ((Int) -> Void)? = nil
+    /// Lines a chat changed (from 1), in the green they have in a diff.
+    var changed: [ClosedRange<Int>] = []
+    /// Told as a changed line comes into view and leaves it.
+    var onChangedInView: (Int, Bool) -> Void = { _, _ in }
+    /// The line to bring into view.
+    var goTo: Int?
+    @State private var width: CGFloat = 0
 
     var body: some View {
         let lang = CodeHighlighter.language(forFile: fileName)
@@ -32,6 +39,7 @@ struct CodeView: View {
             }
         }
         .background(Theme.document)
+        .onGeometryChange(for: CGFloat.self, of: \.size.width) { width = $0 }
         #if DEBUG
         .defaultScrollAnchor(DebugFlag.fileMiddle.isSet ? .center : nil)
         #endif
@@ -66,15 +74,18 @@ struct CodeView: View {
                             .fixedSize(horizontal: true, vertical: false)
                     }
                     .mono(fontSize)
+                    .padding(.horizontal, Space.gutter)
+                    .frame(minWidth: width, alignment: .leading)
+                    .background { tint(i + 1) }
                     .contentShape(Rectangle())
                     .textMenu(editItems(i + 1))
                 }
             }
-            .padding(.horizontal, Space.gutter)
             .padding(.vertical, Space.l)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .keyScrolling()
+        .bringsIntoView(goTo)
     }
 
     private func block(_ colored: AttributedString, lines: Int) -> some View {
@@ -116,14 +127,27 @@ struct CodeView: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     .mono(fontSize)
+                    .padding(.horizontal, Space.gutter)
+                    .background { tint(i + 1) }
                     .contentShape(Rectangle())
                     .textMenu(editItems(i + 1))
                 }
             }
-            .padding(.horizontal, Space.gutter)
             .padding(.vertical, Space.l)
         }
         .keyScrolling()
+        .bringsIntoView(goTo)
+    }
+
+    /// A changed line's green, across the pane and over half the room to its neighbors, so lines
+    /// changed together read as one block.
+    @ViewBuilder private func tint(_ line: Int) -> some View {
+        if changed.contains(where: { $0.contains(line) }) {
+            Theme.Diff.addedLine
+                .padding(.vertical, -lineSpacing / 2)
+                .onScrollVisibilityChange(threshold: 0.05) { onChangedInView(line, $0) }
+                .onDisappear { onChangedInView(line, false) }
+        }
     }
 
     private func editItems(_ line: Int) -> [TextMenuItem] {
@@ -146,5 +170,17 @@ struct CodeView: View {
             start = text.index(after: end)
         }
         return out
+    }
+}
+
+private extension View {
+    /// Scrolls to a line's row, a little under the top so what's before it shows too.
+    func bringsIntoView(_ line: Int?) -> some View {
+        ScrollViewReader { proxy in
+            task(id: line) {
+                guard let line else { return }
+                withAnimation(Motion.gentle) { proxy.scrollTo(line - 1, anchor: UnitPoint(x: 0, y: 0.25)) }
+            }
+        }
     }
 }

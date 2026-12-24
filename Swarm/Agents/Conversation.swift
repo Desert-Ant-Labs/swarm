@@ -22,6 +22,15 @@ final class Conversation: ScreenShowing {
     private(set) var items: [ChatItem] = []
     /// The items grouped into rows, by the reader, as they change.
     private(set) var blocks: [ChatBlock] = []
+
+    /// A step shown in the conversation, by its id.
+    func step(_ id: String) -> ToolCall? {
+        for case .tools(let calls) in blocks.reversed().lazy.map(\.content) {
+            if let call = calls.first(where: { $0.id == id }) { return call }
+        }
+        return nil
+    }
+
     /// Bumped whenever the blocks change, for views that act on a change.
     private(set) var blocksVersion = 0
     /// Image paths in the messages you sent, so a tool reading one doesn't show it again.

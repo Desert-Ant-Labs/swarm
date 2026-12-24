@@ -143,11 +143,16 @@ struct ConversationView: View {
             .environment(\.openURL, OpenURLAction { url in
                 guard let path = FileLinks.path(of: url) else { return url.isSafeToOpenExternally ? .systemAction : .discarded }
                 let folders = [conversation.agentFolder, conversation.session.path].compactMap { $0 }
+                let step = FileLinks.step(of: url).flatMap(conversation.step)
                 Task { @MainActor in
                     #if os(macOS)
                     NSApp.keyWindow?.makeFirstResponder(nil)
                     #endif
                     await model.files.openLink(path, from: folders, for: conversation.session, host: conversation.host)
+                    // Not when the file is gone, and the panel shows another.
+                    if let step, let doc = model.files.topDocuments[conversation.session.id], doc.name == (path as NSString).lastPathComponent {
+                        await doc.pointOut(step.edits, by: conversation.agent.shortName)
+                    }
                 }
                 return .handled
             })

@@ -97,7 +97,8 @@ enum DebugFlag: String, CaseIterable {
     /// Opens text files in the editor.
     case fileEdit = "SWARM_FILE_EDIT"
     /// Shows the open file as if its chat had just changed it, or with `conflict` the
-    /// lines you changed, or with `undone` as if you had taken that back out.
+    /// lines you changed, with `undone` as if you had taken that back out, or with `step` as
+    /// opened from the chat's last edit of it.
     case fileChange = "SWARM_FILE_CHANGE"
     /// Opens the file's versions, on the one with this id if there is one.
     case fileVersions = "SWARM_FILE_VERSIONS"

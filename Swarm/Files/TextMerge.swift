@@ -34,13 +34,13 @@ enum TextMerge {
     }
 
     /// Lines `start..<end` of the base replaced by `lines`.
-    private struct Hunk: Equatable {
+    struct Hunk: Equatable {
         let start: Int
         let end: Int
         let lines: [String]
     }
 
-    private static func changes(from base: [String], to new: [String]) -> [Hunk] {
+    static func changes(from base: [String], to new: [String]) -> [Hunk] {
         let diff = new.difference(from: base)
         var removed = Set<Int>(), inserted = Set<Int>()
         for change in diff {

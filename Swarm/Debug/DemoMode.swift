@@ -343,8 +343,8 @@ enum DemoMode {
         tool("Read", ["file_path": "/Users/you/Developer/web-app/src/settings/SettingsPage.tsx"], result: "export function SettingsPage() {\n  …\n}")
         tool("Grep", ["pattern": "prefers-color-scheme", "path": "src"], result: "src/theme/tokens.css:12")
         tool("Edit", ["file_path": "/Users/you/Developer/web-app/src/settings/ThemePicker.tsx",
-                      "old_string": "export const themes = [\"light\", \"dark\"]",
-                      "new_string": "export const themes = [\"system\", \"light\", \"dark\"]\nexport const defaultTheme = \"system\""],
+                      "old_string": "export const themes = [\"light\", \"dark\"] as const",
+                      "new_string": "export const themes = [\"system\", \"light\", \"dark\"] as const\nexport const defaultTheme = \"system\""],
              result: "The file has been updated.")
         tool("Bash", ["command": "npm test -- settings", "description": "Run the settings tests"], result: "Tests: 13 passed, 13 total")
         say("""

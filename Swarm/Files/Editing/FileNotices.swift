@@ -54,7 +54,11 @@ struct FileNotice: View {
                     HStack(spacing: 0) {
                         Button(action: show) { label(failed ?? change.summary(by: changedBy, on: doc.host.name), symbol: "pencil.line") }
                             .help("Show the Change")
-                        action("Undo") { await doc.undoHostChange() }
+                        if change.canUndo {
+                            action("Undo") { await doc.undoHostChange() }
+                        } else {
+                            Spacer().frame(width: Space.sm)
+                        }
                     }
                     .noticeGlass(Theme.Diff.addedLine)
                 case .undone:

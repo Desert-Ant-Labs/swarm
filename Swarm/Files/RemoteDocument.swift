@@ -52,6 +52,11 @@ final class RemoteDocument: Identifiable {
     /// What the pane says about the file for a moment.
     var news: News? { newChange.map(News.changed) ?? undoneChange.map(News.undone) }
 
+    /// A line to bring into view, until a pane has.
+    var goTo: Int?
+    /// The step the file was opened from, until its change is found in the text.
+    @ObservationIgnored private var openedFrom: (edits: [ToolCall.Change], agent: String)?
+
     enum News: Equatable {
         case changed(HostChange), undone(HostChange)
     }
@@ -141,6 +146,7 @@ final class RemoteDocument: Identifiable {
             savedText = contents
             text = contents
             hostChange = nil
+            pointOutStep()
             clashed = nil
             diskModified = mod
             diskSize = UInt64(contents.utf8.count)
@@ -257,7 +263,7 @@ final class RemoteDocument: Identifiable {
             return
         }
         // Several edits in a row, as in one reply, are one change to undo, until it's been seen.
-        let before = newChange.flatMap { $0.after == savedText ? $0.before : nil } ?? savedText
+        let before = newChange.flatMap { $0.after == savedText && $0.by == nil ? $0.before : nil } ?? savedText
         hostChange = before == theirs ? nil : HostChange(before: before, after: theirs)
         savedText = theirs
         text = merged
@@ -268,6 +274,23 @@ final class RemoteDocument: Identifiable {
     }
 
     // MARK: The host's change
+
+    /// Points out what a chat's step changed, as the file is opened from it: once it has loaded,
+    /// or in its newest version when it was open already.
+    func pointOut(_ edits: [ToolCall.Change], by agent: String) async {
+        openedFrom = (edits, agent)
+        guard diskModified != nil, !loading else { return }
+        await refresh()
+        pointOutStep()
+    }
+
+    private func pointOutStep() {
+        guard let step = openedFrom else { return }
+        openedFrom = nil
+        guard let change = StepChange.find(step.edits, in: savedText, by: step.agent) else { return }
+        hostChange = change
+        goTo = change.firstLine(in: text)
+    }
 
     /// Takes the host's change back out, keeping what was typed since; false when that changed
     /// the same lines.
@@ -320,6 +343,14 @@ final class RemoteDocument: Identifiable {
     }
 
     #if DEBUG
+    /// The file as if it had been read, for tests.
+    func demoLoaded(_ contents: String) {
+        savedText = contents
+        text = contents
+        diskModified = .now
+        loading = false
+    }
+
     /// The demo's chat editing the open file.
     func demoHostChange(_ edit: (String) -> String) {
         let before = text, after = edit(text)
@@ -339,10 +370,16 @@ struct HostChange: Equatable, Sendable {
 
     /// How many lines it put in and took out, counted once: views read them as they draw.
     let added: Int, removed: Int
+    /// The agent whose step it was, for a file opened from one.
+    let by: String?
+    /// False when only some of a step's lines are left.
+    let canUndo: Bool
 
-    init(before: String, after: String) {
+    init(before: String, after: String, by: String? = nil, canUndo: Bool = true) {
         self.before = before
         self.after = after
+        self.by = by
+        self.canUndo = canUndo
         let diff = after.components(separatedBy: "\n").difference(from: before.components(separatedBy: "\n"))
         added = diff.insertions.count
         removed = diff.removals.count
@@ -353,7 +390,14 @@ struct HostChange: Equatable, Sendable {
         let n = max(added, removed)
         let verb = removed == 0 ? "added" : added == 0 ? "removed" : "changed"
         let lines = "\(n) \(n == 1 ? "line" : "lines")"
-        return who.map { "\($0) \(verb) \(lines)" } ?? "\(lines) \(verb) on \(host)"
+        return (by ?? who).map { "\($0) \(verb) \(lines)" } ?? "\(lines) \(verb) on \(host)"
+    }
+
+    /// The line (from 1) of `text` to look at: the first it put there, or where the first it took out was.
+    func firstLine(in text: String) -> Int {
+        if let line = lines(in: text).first?.lowerBound { return line }
+        let first = TextMerge.changes(from: after.components(separatedBy: "\n"), to: before.components(separatedBy: "\n")).first
+        return (first?.start ?? 0) + 1
     }
 
     /// The lines (from 1) of `text` that the change put there, as runs. Blank lines alone don't count.

@@ -285,7 +285,7 @@ private struct StepDetail: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            if let file = call.file, let url = FileLinks.url(file) {
+            if let file = call.file, let url = call.edits.isEmpty || call.didNothing ? FileLinks.url(file) : FileLinks.url(file, step: call.id) {
                 Button { openURL(url) } label: {
                     Image(systemName: "arrow.up.forward.square")
                         .font(ChatStyle.font(.subheadline))

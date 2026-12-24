@@ -104,7 +104,7 @@ enum FileLinks {
 
     static func path(of url: URL) -> String? {
         guard url.scheme == scheme else { return nil }
-        let raw = url.absoluteString.dropFirst(scheme.count + 1)
+        let raw = url.absoluteString.dropFirst(scheme.count + 1).prefix { $0 != "?" }
         return String(raw).removingPercentEncoding
     }
 
@@ -132,6 +132,17 @@ enum FileLinks {
 
     /// The link that opens `path` in the session's Files panel.
     static func url(_ path: String) -> URL? { URL(string: "\(scheme):\(encoded(path))") }
+
+    /// The link that opens the file a step edited, at what it changed.
+    static func url(_ path: String, step id: String) -> URL? {
+        URL(string: "\(scheme):\(encoded(path))?\(encoded(id))")
+    }
+
+    /// The step a link was made for.
+    static func step(of url: URL) -> String? {
+        guard url.scheme == scheme, let mark = url.absoluteString.firstIndex(of: "?") else { return nil }
+        return String(url.absoluteString[mark...].dropFirst()).removingPercentEncoding
+    }
 
     private static func encoded(_ path: String) -> String {
         path.addingPercentEncoding(withAllowedCharacters: .alphanumerics.union(CharacterSet(charactersIn: "/~._-"))) ?? path
