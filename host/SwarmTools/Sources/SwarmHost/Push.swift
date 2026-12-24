@@ -18,7 +18,7 @@ public enum Pairs {
     }
 }
 
-/// A Claude Code event's push: the session needs you, or it finished.
+/// What a push is about: the session needs you, or it finished.
 public enum PushKind: String, Codable, Sendable {
     case needs, done
 }
@@ -239,7 +239,6 @@ public enum PushText {
         return flat.count > limit ? String(flat.prefix(limit - 1)) + "…" : flat
     }
 
-    /// The start of Claude's last reply, from the end of its transcript: Markdown marks dropped, 180 characters.
     /// The id of Claude's last entry in the transcript, or of its last with words in it: the
     /// message a push is about.
     public static func lastEntry(transcriptTail data: Data, withText: Bool) -> String? {
@@ -255,6 +254,7 @@ public enum PushText {
         return id
     }
 
+    /// The start of Claude's last reply, from the end of its transcript.
     public static func lastReply(transcriptTail data: Data) -> String? {
         var reply: String?
         for line in data.split(separator: 0x0A) {
@@ -265,9 +265,12 @@ public enum PushText {
             let text = content.filter { $0["type"] as? String == "text" }.compactMap { $0["text"] as? String }.joined(separator: " ")
             if text.contains(where: { !$0.isWhitespace }) { reply = text }
         }
-        guard let reply else { return nil }
-        let plain = reply.filter { !"*_`#>".contains($0) }
-        let line = oneLine(plain, limit: 180)
+        return reply.flatMap(plain)
+    }
+
+    /// The start of a reply: Markdown marks dropped, 180 characters; nil when nothing is left.
+    public static func plain(_ reply: String) -> String? {
+        let line = oneLine(reply.filter { !"*_`#>".contains($0) }, limit: 180)
         return line.isEmpty ? nil : line
     }
 }

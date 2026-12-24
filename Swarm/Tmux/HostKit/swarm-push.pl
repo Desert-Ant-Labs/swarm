@@ -1,13 +1,16 @@
 #!/usr/bin/perl
-# Pushes to the phones running Swarm when Claude Code needs you or finishes, or a plan window
-# reaches the share a phone set, run as Claude Code's Notification, Stop and UserPromptSubmit hook. The app writes each phone's token to
-# ~/.local/state/swarm/push. Sending takes the APNs key in ~/.config/swarm/apns: on this
+# Pushes to the phones running Swarm when an agent needs you or finishes, or a plan window
+# reaches the share a phone set. Claude Code runs it as its Notification, Stop and
+# UserPromptSubmit hook; a Desert Ant chat has no hooks, so --watch follows the files it writes.
+# The app writes each phone's token to ~/.local/state/swarm/push. Sending takes the APNs key in ~/.config/swarm/apns: on this
 # machine, or on the one its config names as RELAY. With neither, nothing is sent.
 #
 #   swarm-push            the hook: reads Claude Code's event on stdin
 #   swarm-push --test     sends a test push to every phone, and says how it went
 #   swarm-push --message <text>   sends text from this session, for `swarm notify`
 #   swarm-push --deliver  for a relay: sends the pushes another machine hands it on stdin
+#   swarm-push --watch    follows this machine's Desert Ant chats until the last one closes;
+#                         swarm-ant and the app start it, and it runs once however often it's started
 #   swarm-push --usage    sends the plan usage pushes that are due, started by the hook
 #
 # The Swarm app installs this as ~/.cache/swarm/bin/swarm-push on hosts that can't run the Swift
@@ -20,6 +23,7 @@ use File::Temp qw(tempdir);
 use File::Path qw(make_path);
 use IPC::Open2;
 use POSIX qw(setsid strftime);
+use Fcntl qw(:flock);
 use Time::HiRes ();
 
 my $home = $ENV{HOME};
@@ -43,6 +47,8 @@ if ($mode eq '--deliver') { relayed(); exit 0 }
 if ($mode eq '--test') { exit test() }
 if ($mode eq '--message') { exit message(join ' ', @ARGV) }
 if ($mode eq '--usage') { usage_pushes(); exit 0 }
+if ($mode eq '--watch') { detached(\&watch); exit 0 }
+if ($mode eq '--watching') { watch(); exit 0 }
 hook();
 exit 0;
 
@@ -53,16 +59,7 @@ sub hook {
     my @phones = phones() or return;
     # Any event can be the first after a plan window reached a phone's share.
     if (due_usage(@phones)) {
-        if (defined(my $pid = fork)) {
-            unless ($pid) {
-                setsid();
-                open STDIN, '<', '/dev/null';
-                open STDOUT, '>>', $log;
-                open STDERR, '>&', \*STDOUT;
-                usage_pushes();
-                exit 0;
-            }
-        }
+        detached(\&usage_pushes);
     }
     my $tmux = tmux_session() or return;    # Swarm shows tmux sessions; others have no row to open
     my $name = $event->{hook_event_name} // '';
@@ -84,36 +81,222 @@ sub hook {
     } else {
         return;
     }
-    # Each phone's own settings, and its rule for this session, say whether it wants this. A phone
-    # that doesn't, but shows a Live Activity, gets a silent push that wakes Swarm to update it.
+    # The message it's about: Claude's reply, or for a question its latest step, which asks it.
+    offer($kind, $tmux, $title, $body, $mark, sub { last_entry($event->{transcript_path}, $kind eq 'done') }, @phones);
+}
+
+# Runs a sub in a copy of this program of its own, with no terminal or pipes of the caller's.
+sub detached {
+    my $run = shift;
+    defined(my $pid = fork) or return;
+    return if $pid;
+    # The watcher's lock is the watcher's: a push waiting to go would hold it after the watcher ends.
+    close $main::watch_lock if $main::watch_lock;
+    setsid();
+    open STDIN, '<', '/dev/null';
+    open STDOUT, '>>', $log;
+    open STDERR, '>&', \*STDOUT;
+    $run->();
+    exit 0;
+}
+
+# Sends a push in the background to the phones that want it. Each phone's own settings, and its
+# rule for this session, say whether it does. A phone that doesn't, but shows a Live Activity,
+# gets a silent push that wakes Swarm to update it.
+sub offer {
+    my ($kind, $tmux, $title, $body, $mark, $about, @phones) = @_;
     my @all = grep { !looking($_, $tmux) } @phones;
     @phones = grep { wants($_, $kind, $tmux) } @all;
     my %alerted = map { $_->{token} => 1 } @phones;
     my @wake = grep { !$alerted{$_->{token}} && live($_) } @all;
     return unless @phones || @wake;
-    # The message it's about: Claude's reply, or for a question its latest step, which asks it.
-    my $message = last_entry($event->{transcript_path}, $kind eq 'done');
+    my $message = $about->();
+    detached(sub { send_offer($kind, $tmux, $title, $body, $mark, $message, \@phones, \@wake) });
+}
 
-    defined(my $pid = fork) or return;
-    return if $pid;
-    setsid();
-    open STDIN, '<', '/dev/null';
-    open STDOUT, '>>', $log;
-    open STDERR, '>&', \*STDOUT;
+sub send_offer {
+    my ($kind, $tmux, $title, $body, $mark, $message, $wanted, $waking) = @_;
+    my (@phones, @wake) = ();
     if ($kind eq 'done') {
         sleep $settle;
-        exit 0 unless current($tmux, $mark);
+        return unless current($tmux, $mark);
     }
     # Read again at send time: the user may have opened the session while it waited.
-    my %asked = map { $_->{token} => 1 } @phones;
-    my %waking = map { $_->{token} => 1 } @wake;
+    my %asked = map { $_->{token} => 1 } @$wanted;
+    my %waking = map { $_->{token} => 1 } @$waking;
     my @now = grep { !looking($_, $tmux) } phones();
     @phones = grep { $asked{$_->{token}} } @now;
     @wake = grep { $waking{$_->{token}} && live($_) } @now;
     my $sound = @phones ? sound_turn() : 0;
     send_all([(map { push_for($_, $tmux, $kind, $title, $body, $sound, $message) } @phones),
               (map { wake_push($_) } @wake)]);
-    exit 0;
+}
+
+# --watching: looks at each Desert Ant chat's state file every two seconds, which is a stat while
+# nothing changes, and pushes what's new. One runs per machine, held by a lock that goes with it,
+# and it makes way for a newer copy of itself. It stays a minute with no chat running, since one
+# that's starting writes its file late.
+sub watch {
+    my $folder = "$home/.cache/desert-ant/status";
+    my $every = $ENV{SWARM_WATCH_EVERY} // 2;
+    my $linger = $ENV{SWARM_WATCH_LINGER} // 60;
+    make_path($state, { mode => 0700 });
+    open($main::watch_lock, '>>', "$state/watch.lock") or return;
+    flock($main::watch_lock, LOCK_EX | LOCK_NB) or return;
+    my $mine = (stat $0)[9] // 0;
+    my (%chats, $last_chat);
+    $last_chat = time;
+    while (time - $last_chat < $linger) {
+        if (((stat $0)[9] // 0) != $mine) {
+            close $main::watch_lock;
+            exec $^X, $0, '--watching';
+        }
+        # What sent the pushes before is done: nothing else waits for it.
+        1 while waitpid(-1, POSIX::WNOHANG()) > 0;
+        opendir(my $dir, $folder);
+        # A crash leaves its file behind, whose number another program may have by now.
+        my %running = map { $_ => 1 } grep { $_ > 1 && kill 0, $_ } map { /^(\d+)\.json$/ ? $1 : () } ($dir ? readdir $dir : ());
+        closedir $dir if $dir;
+        delete @chats{grep { !$running{$_} } keys %chats};
+        for my $pid (keys %running) {
+            my $chat = $chats{$pid} //= { ours => is_ant_chat($pid), changed => '' };
+            next unless $chat->{ours};
+            $last_chat = time;
+            my @file = Time::HiRes::stat("$folder/$pid.json") or next;
+            next if "$file[9] $file[7]" eq $chat->{changed};
+            my $status = ant_status("$folder/$pid.json") or next;
+            $chat->{changed} = "$file[9] $file[7]";
+            my ($news, $turn) = ant_news($chat, $status) or next;
+            tell_phones($pid, $news, $status, $turn) if $news;
+        }
+        Time::HiRes::sleep($every);
+    }
+}
+
+# busybox ps takes no -p; it lists every process, whatever it's asked.
+sub is_ant_chat {
+    my $pid = shift;
+    my $name = `ps -o comm= -p $pid 2>/dev/null` || '';
+    if ($name !~ /\S/ && open(my $in, '<', "/proc/$pid/comm")) { $name = <$in> // ''; close $in }
+    $name =~ s/\s+$//;
+    $name =~ s{.*/}{};
+    return $name eq 'da' || $name eq 'desertant';
+}
+
+sub ant_status {
+    open(my $in, '<', shift) or return;
+    my $d = eval { decode_json(do { local $/; <$in> } // '') };
+    close $in;
+    return unless ref $d eq 'HASH' && ($d->{schema} // 0) == 1 && defined $d->{state};
+    my $prompt = ref $d->{prompt} eq 'HASH' ? $d->{prompt} : {};
+    (my $question = $prompt->{question} // '') =~ s/^\? //;
+    return { asking => $d->{state} eq 'awaiting_approval', working => $d->{working} ? 1 : 0, transcript => $d->{transcriptPath} // $d->{transcript},
+             question => $question, question_id => $prompt->{callId} // $question };
+}
+
+# What changed in a chat since the last look: "moved" when it went on, which cancels a finished
+# push still waiting, "asks", or "finished" with its last turn. The first look is where watching
+# starts: what's there already is no news.
+sub ant_news {
+    my ($chat, $s) = @_;
+    my $first = !$chat->{seen}++;
+    my ($was_asking, $was_working) = (defined $chat->{asked}, $chat->{working});
+    # Another chat opened in the same window, by /sessions: its last turn is an old one.
+    my $switched = defined $chat->{transcript} && defined $s->{transcript} && $chat->{transcript} ne $s->{transcript};
+    $chat->{transcript} = $s->{transcript} // $chat->{transcript};
+    $chat->{ended} = (ant_turn($s->{transcript}) // {})->{id} if $first || $switched;
+    $chat->{working} = $s->{working} && !$s->{asking};
+    if ($s->{asking}) {
+        my $same = $was_asking && $chat->{asked} eq $s->{question_id};
+        $chat->{asked} = $s->{question_id};
+        return $first || $same ? () : ('asks');
+    }
+    $chat->{asked} = undef;
+    return $first || $was_working ? () : ('moved') if $chat->{working};
+    if (!$first && !$switched) {
+        my $turn = ant_turn($s->{transcript});
+        if ($turn && $turn->{id} ne ($chat->{ended} // '')) {
+            $chat->{ended} = $turn->{id};
+            # Stopped by hand: whoever did that knows.
+            return $turn->{reason} eq 'stopped' ? ('moved') : ('finished', $turn);
+        }
+    }
+    return $was_asking ? ('moved') : ();
+}
+
+# How a chat's last turn ended, from the last 256 KB of its file.
+sub ant_turn {
+    my $path = shift // return;
+    open(my $in, '<', $path) or return;
+    my $size = -s $in;
+    seek $in, $size > 262144 ? $size - 262144 : 0, 0;
+    my ($turn, $reply, $reply_id);
+    while (my $line = <$in>) {
+        # Most lines are pieces of a reply as it's written: skipped without reading their JSON.
+        next unless $line =~ /"(?:user|assistant|turn_end)"/;
+        my $d = eval { decode_json($line) } or next;
+        my $type = $d->{type} // '';
+        if ($type eq 'user') { $reply = undef }
+        elsif ($type eq 'assistant') { ($reply, $reply_id) = ($d->{text}, $d->{id}) if ($d->{text} // '') =~ /\S/ }
+        elsif ($type eq 'turn_end' && defined $d->{id}) {
+            $turn = { id => $d->{id}, reason => $d->{stopReason} // 'done', error => $d->{error}, reply => $reply,
+                      reply_id => defined $reply ? $reply_id : undef };
+            $reply = undef;
+        }
+    }
+    close $in;
+    return $turn;
+}
+
+sub tell_phones {
+    my ($pid, $news, $status, $turn) = @_;
+    my $tmux = tmux_session_of($pid) or return;
+    my $mark = mark($tmux);
+    return if $news eq 'moved';
+    if ($news eq 'asks') {
+        return offer('needs', $tmux, $tmux->{name}, one_line($status->{question}, 180) || 'Desert Ant is waiting for your answer.', $mark, sub { undef }, phones());
+    }
+    my $body = $turn->{reason} eq 'repetition' ? 'Stopped: the model kept repeating itself.'
+        : $turn->{reason} eq 'error' ? (length one_line($turn->{error}, 160) ? 'Stopped with an error: ' . one_line($turn->{error}, 160) : 'Stopped with an error.')
+        : plain($turn->{reply}) || 'Desert Ant replied.';
+    offer('done', $tmux, $tmux->{name}, $body, $mark, sub { $turn->{reply_id} }, phones());
+}
+
+# The session a process runs in, on any of this user's tmux servers: up from the process to a
+# pane's own.
+sub tmux_session_of {
+    my $pid = shift;
+    my $folder = ($ENV{TMUX_TMPDIR} // '/tmp') . "/tmux-$<";
+    my %parent = map { /^\s*(\d+)\s+(\d+)/ ? ($1 => $2) : () } split /\n/, (`ps -axo pid=,ppid= 2>/dev/null` || `ps -o pid,ppid 2>/dev/null` || '');
+    opendir(my $dir, $folder) or return;
+    my @servers = sort grep { !/^\./ } readdir $dir;
+    closedir $dir;
+    for my $server (@servers) {
+        my @tmux = ('tmux', '-u', '-S', "$folder/$server");
+        open(my $out, '-|', @tmux, 'list-panes', '-a', '-F', '#{pane_pid} #{session_name}') or next;
+        my %names = map { /^(\d+) (.*)$/ ? ($1 => $2) : () } <$out>;
+        close $out;
+        my $at = $pid;
+        for (1 .. 16) {
+            last if !$at || $at <= 1 || defined $names{$at};
+            $at = $parent{$at};
+        }
+        next unless $at && defined $names{$at};
+        my $name = $names{$at};
+        my $socket = $server eq 'default' ? '' : $server;
+        return { name => $name, key => "$socket/$name", typing => typing(@tmux, 'list-clients', '-t', "=$name", '-F', '#{client_activity}'),
+                 session => sub { "$_[0]/$socket/$name" } };
+    }
+    return;
+}
+
+# Typing in the last 45 seconds, from any client of the session: someone is there.
+sub typing {
+    open(my $clients, '-|', @_) or return 0;
+    my $typing = 0;
+    while (<$clients>) { $typing = 1 if /^(\d+)/ && time - $1 < 45 }
+    close $clients;
+    return $typing;
 }
 
 # Whether the phone shows a Live Activity, which a push can wake Swarm to bring up to date.
@@ -389,12 +572,7 @@ sub tmux_session {
     chomp(my $name = <$out> // '');
     close $out;
     return unless length $name;
-    # Typing in the last 45 seconds, from any client of the session: someone is there.
-    my $typing = 0;
-    if (open(my $clients, '-|', 'tmux', 'list-clients', '-t', $name, '-F', '#{client_activity}')) {
-        while (<$clients>) { $typing = 1 if /^(\d+)/ && time - $1 < 45 }
-        close $clients;
-    }
+    my $typing = typing('tmux', 'list-clients', '-t', $name, '-F', '#{client_activity}');
     return { name => $name, key => "$socket/$name", typing => $typing, session => sub { "$_[0]/$socket/$name" } };
 }
 
@@ -435,11 +613,22 @@ sub last_reply {
         $reply = $text if $text =~ /\S/;
     }
     close $in;
-    return unless defined $reply;
+    return plain($reply);
+}
+
+# The start of a reply, without its Markdown marks.
+sub plain {
+    my $reply = shift // return;
     $reply =~ s/[*_`#>]+//g;
-    $reply =~ s/\s+/ /g;
-    $reply =~ s/^ | $//g;
-    return length $reply > 180 ? substr($reply, 0, 179) . '…' : $reply;
+    return one_line($reply, 180);
+}
+
+# One line, at most $limit characters, the cut marked.
+sub one_line {
+    my ($text, $limit) = @_;
+    ($text //= '') =~ s/\s+/ /g;
+    $text =~ s/^ | $//g;
+    return length $text > $limit ? substr($text, 0, $limit - 1) . "\x{2026}" : $text;
 }
 
 # One push: the alert, and the session it opens. Its id is the one the app gives its own

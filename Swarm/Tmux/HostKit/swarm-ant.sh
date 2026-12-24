@@ -53,6 +53,10 @@ prepare() {
 # chat: each request still asks first. A CLI without the flag opens without it.
 web() { da chat --help 2>/dev/null | grep -q -- '--web' && echo --web; }
 
+# Pushes to your phone when the chat needs you or finishes: one watcher per machine, which
+# ends with its last chat. The chat itself has no part in it.
+watch() { "$HOME/.cache/swarm/bin/swarm-push" --watch </dev/null >/dev/null 2>&1; }
+
 case ${1:-} in
   --status) needs; exit 0 ;;
   --prepare)
@@ -61,11 +65,13 @@ case ${1:-} in
     exit 1 ;;
   --resume)
     [ -n "${2:-}" ] || { echo "Usage: swarm-ant --resume <chat id>" >&2; exit 2; }
+    watch
     exec da chat --resume "$2" $(web) ;;
   ""|-*) echo "Usage: swarm-ant <model> [session name]" >&2; exit 2 ;;
 esac
 
 prepare || exit 1
+watch
 # A CLI whose chat can't name itself or write its conversation still opens, as a terminal.
 if cli_ready && [ -n "${2:-}" ]; then
   exec da chat "$1" --dir "$PWD" --name "$2" $(web)

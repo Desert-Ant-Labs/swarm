@@ -309,7 +309,7 @@ To preview 3MF files, install `unzip` on the machine. To preview `.scad` files, 
 
 ## Push notifications
 
-Your machines push to your iPhone or iPad when Claude Code needs you, while Swarm is closed, and when an agent finishes if you want that too. Each machine sends its own pushes with your APNs key, so no server sits in between. Pushes work with Claude Code; Antigravity, Codex, and Pi don't have the hooks yet.
+Your machines push to your iPhone or iPad when Desert Ant or Claude Code needs you, while Swarm is closed, and when it finishes if you want that too. Each machine sends its own pushes with your APNs key, so no server sits in between. Pushes work with Desert Ant and Claude Code; Antigravity, Codex, and Pi don't have them yet.
 
 While the Live Activity shows, your machines also wake Swarm in the background so it shows the newest message. The wake is a silent push with nothing about your sessions in it: Swarm reads them itself. The machine with the key sends at most one every 5 minutes per phone.
 
@@ -385,6 +385,8 @@ The hooks tell the machine when Claude Code needs you or finishes. The setup scr
 ```sh
 scripts/install-host.sh you@machine
 ```
+
+Desert Ant chats need no hooks: Swarm watches the files a chat writes on the machine, for as long as a chat is open there.
 
 Running it again changes nothing that's already there. Claude Code reads its hooks only when a session starts, so restart sessions that were already running.
 

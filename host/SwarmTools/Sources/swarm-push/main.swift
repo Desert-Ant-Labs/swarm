@@ -1,6 +1,7 @@
-// swarm-push: pushes to the phones running Swarm when Claude Code needs you or finishes, or a plan
-// window reaches the share a phone set, run as Claude Code's Notification, Stop and UserPromptSubmit
-// hook. The app writes each phone's token to
+// swarm-push: pushes to the phones running Swarm when an agent needs you or finishes, or a plan
+// window reaches the share a phone set. Claude Code runs it as its Notification, Stop and
+// UserPromptSubmit hook; a Desert Ant chat has no hooks, so --watch follows the files it writes.
+// The app writes each phone's token to
 // ~/.local/state/swarm/push. Sending takes the APNs key in ~/.config/swarm/apns: on this machine, or on
 // the one its config names as RELAY. With neither, nothing is sent.
 //
@@ -8,6 +9,8 @@
 //   swarm-push --test     sends a test push to every phone, and says how it went
 //   swarm-push --message <text>   sends text from this session, for `swarm notify`
 //   swarm-push --deliver  for a relay: sends the pushes another machine hands it on stdin
+//   swarm-push --watch    follows this machine's Desert Ant chats until the last one closes;
+//                         swarm-ant and the app start it, and it runs once however often it's started
 //   swarm-push --usage    sends the plan usage pushes that are due, started by the hook
 //
 // Swarm installs this as ~/.cache/swarm/bin/swarm-push on macOS hosts. Other hosts get
@@ -51,7 +54,7 @@ struct Job: Codable {
 func hook() {
     let input = FileHandle.standardInput.readDataToEndOfFile()
     guard let event = (try? JSONSerialization.jsonObject(with: input)) as? [String: Any] else { return }
-    var all = phones()
+    let all = phones()
     guard !all.isEmpty else { return }
     // Any event can be the first after a plan window reached a phone's share.
     if !dueUsage(all).isEmpty { _ = spawnDetached(["--usage"]) }
@@ -78,16 +81,23 @@ func hook() {
         // UserPromptSubmit and the rest: only the mark.
         return
     }
-    // Each phone's own settings, and its rule for this session, say whether it wants this. A phone
-    // that doesn't, but shows a Live Activity, gets a silent push that wakes Swarm to update it.
+    // The message it's about: Claude's reply, or for a question its latest step, which asks it.
+    offer(kind, session, body: body, mark: mark, to: all) {
+        (event["transcript_path"] as? String).flatMap { transcriptTail($0) }
+            .flatMap { PushText.lastEntry(transcriptTail: $0, withText: kind == .done) }
+    }
+}
+
+/// Hands a push to a detached copy of this program, for the phones that want it. Each phone's own
+/// settings, and its rule for this session, say whether it does. A phone that doesn't, but shows a
+/// Live Activity, gets a silent push that wakes Swarm to update it.
+func offer(_ kind: PushKind, _ session: PushSession, body: String, mark: String, to phones: [Phone], message: () -> String?) {
+    var all = phones
     all = all.filter { !$0.isLooking(at: session, now: now()) }
     let wakes = all.filter { !$0.wants(kind, session) && $0.isLive }.map(\.token)
     all = all.filter { $0.wants(kind, session) }
     guard !all.isEmpty || !wakes.isEmpty else { return }
-    // The message it's about: Claude's reply, or for a question its latest step, which asks it.
-    let message = (event["transcript_path"] as? String).flatMap { transcriptTail($0) }
-        .flatMap { PushText.lastEntry(transcriptTail: $0, withText: kind == .done) }
-    let job = Job(kind: kind, session: session, title: session.name, body: body, mark: mark, tokens: all.map(\.token), message: message,
+    let job = Job(kind: kind, session: session, title: session.name, body: body, mark: mark, tokens: all.map(\.token), message: message(),
                   wakes: wakes)
     let file = paths.pushState + "/job-" + UUID().uuidString
     guard let data = try? JSONEncoder().encode(job), (try? Files.write(data, to: file)) != nil else { return }
@@ -111,6 +121,93 @@ func queued(_ file: String) {
     _ = sendAll(targets.map { OutgoingPush.make(for: $0, session: job.session, kind: job.kind, title: job.title, body: job.body,
                                                     sound: sound, message: job.message) }
                 + wakes.map(OutgoingPush.wake))
+}
+
+// MARK: - Desert Ant chats
+
+let antStatus = paths.home + "/.cache/desert-ant/status"
+let watchEvery = Double(environment["SWARM_WATCH_EVERY"] ?? "") ?? 2
+/// How long the watcher stays with no chat running: one that's starting writes its file late.
+let watchLinger = Double(environment["SWARM_WATCH_LINGER"] ?? "") ?? 60
+
+/// `--watching`: looks at each chat's state file every two seconds, which is a `stat` while nothing
+/// changes, and pushes what's new. One runs per machine, held by a lock that goes with it, and it
+/// makes way for a newer copy of itself.
+func watch() {
+    Files.ensurePrivateDirectory(paths.pushState)
+    let lock = open(paths.pushState + "/watch.lock", O_CREAT | O_RDWR | O_CLOEXEC, 0o600)
+    guard lock >= 0, flock(lock, LOCK_EX | LOCK_NB) == 0 else { return }
+    struct Chat {
+        var watch = AntWatch()
+        var changed = 0.0
+        var isChat: Bool
+    }
+    let me = Bundle.main.executablePath ?? ""
+    let mine = modified(me)
+    var chats: [Int32: Chat] = [:]
+    var lastChat = now()
+    while now() - lastChat < watchLinger {
+        if modified(me) != mine {
+            flock(lock, LOCK_UN)
+            _ = spawnDetached(["--watching"])
+            return
+        }
+        let files = (try? FileManager.default.contentsOfDirectory(atPath: antStatus)) ?? []
+        // A crash leaves its file behind, whose number another program may have by now.
+        let running = files.compactMap { $0.hasSuffix(".json") ? Int32($0.dropLast(5)) : nil }.filter { $0 > 1 && kill($0, 0) == 0 }
+        chats = chats.filter { running.contains($0.key) }
+        for pid in running {
+            var chat = chats[pid] ?? Chat(isChat: isAntChat(pid))
+            defer { chats[pid] = chat }
+            guard chat.isChat else { continue }
+            lastChat = now()
+            let path = "\(antStatus)/\(pid).json"
+            let changed = modified(path)
+            guard changed != chat.changed, let status = FileManager.default.contents(atPath: path).flatMap(AntStatus.parse) else { continue }
+            chat.changed = changed
+            let news = chat.watch.look(status) { status.transcript.flatMap(transcriptTail).flatMap(AntTurn.last) }
+            if let news { tell(news, of: pid) }
+        }
+        usleep(useconds_t(watchEvery * 1_000_000))
+    }
+}
+
+func isAntChat(_ pid: Int32) -> Bool {
+    let name = (Run.run("ps", ["-o", "comm=", "-p", String(pid)]).out.trimmingCharacters(in: .whitespacesAndNewlines) as NSString).lastPathComponent
+    return name == "da" || name == "desertant"
+}
+
+func tell(_ news: AntNews, of pid: Int32) {
+    guard let session = tmuxSession(of: pid) else { return }
+    let mark = markSession(session)
+    switch news {
+    case .moved: return
+    case .asks(let question):
+        offer(.needs, session, body: question.isEmpty ? "Desert Ant is waiting for your answer." : PushText.oneLine(question, limit: 180),
+              mark: mark, to: phones()) { nil }
+    case .finished(let turn):
+        offer(.done, session, body: turn.body, mark: mark, to: phones()) { turn.replyID }
+    }
+}
+
+/// The session a chat runs in, on any of this user's tmux servers.
+func tmuxSession(of pid: Int32) -> PushSession? {
+    let folder = (environment["TMUX_TMPDIR"] ?? "/tmp") + "/tmux-\(getuid())"
+    let parents = Run.run("ps", ["-axo", "pid=,ppid="]).out
+    for name in ((try? FileManager.default.contentsOfDirectory(atPath: folder)) ?? []).sorted() {
+        let server = ["-S", folder + "/" + name]
+        let panes = Tmux.run(server + ["list-panes", "-a", "-F", "#{pane_pid} #{session_name}"])
+        guard panes.ok, let session = PaneOwner.session(of: pid, parents: parents, panes: panes.out) else { continue }
+        let socket = name == "default" ? "" : name
+        return PushSession(name: session, key: "\(socket)/\(session)", socket: socket,
+                           typing: isTyping(server + ["list-clients", "-t", "=" + session, "-F", "#{client_activity}"]))
+    }
+    return nil
+}
+
+/// Typing in the last 45 seconds, from any client of the session: someone is there.
+func isTyping(_ listClients: [String]) -> Bool {
+    Tmux.run(listClients).out.split(separator: "\n").contains { Double($0).map { now() - $0 < 45 } ?? false }
 }
 
 // MARK: - Waking for the Live Activity
@@ -296,10 +393,8 @@ func tmuxSession() -> PushSession? {
     guard let tmux = environment["TMUX"], !tmux.isEmpty else { return nil }
     let socket = Tmux.socket(environment: environment)
     guard let name = Tmux.sessionName(pane: environment["TMUX_PANE"]) else { return nil }
-    // Typing in the last 45 seconds, from any client of the session: someone is there.
-    let clients = Tmux.run(["list-clients", "-t", name, "-F", "#{client_activity}"])
-    let typing = clients.out.split(separator: "\n").contains { Double($0).map { now() - $0 < 45 } ?? false }
-    return PushSession(name: name, key: "\(socket)/\(name)", socket: socket, typing: typing)
+    return PushSession(name: name, key: "\(socket)/\(name)", socket: socket,
+                       typing: isTyping(["list-clients", "-t", name, "-F", "#{client_activity}"]))
 }
 
 /// The first lines of Claude's last reply, from the last 256 KB of the transcript.
@@ -453,6 +548,8 @@ case "--test": exit(test())
 case "--message": exit(message(arguments.dropFirst().joined(separator: " ")))
 case "--queued": if arguments.count > 1 { queued(arguments[1]) }
 case "--usage": usagePushes()
+case "--watch": _ = spawnDetached(["--watching"])
+case "--watching": watch()
 case "--wake-later": if arguments.count > 2 { wakeLater(arguments[1], after: Double(arguments[2]) ?? wakeGap) }
 case "--version": print("swarm-push \(SwarmTools.version)")
 default: hook()

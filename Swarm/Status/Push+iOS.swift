@@ -6,7 +6,8 @@ import os
 
 /// Push notifications from your machines. The phone registers with Apple, then leaves its
 /// token on each host, with what it wants to be told about, in ~/.local/state/swarm/push. The
-/// host's swarm-push, run by Claude Code's hooks, sends from there with your APNs key.
+/// host's swarm-push, run by Claude Code's hooks and watching Desert Ant chats by itself, sends
+/// from there with your APNs key.
 @MainActor @Observable
 final class Push {
     static let shared = Push()

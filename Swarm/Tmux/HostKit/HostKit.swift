@@ -4,8 +4,8 @@ import NIOCore
 
 /// The `swarm` command and the skill that teaches agents to use it, put on each host
 /// once per launch: ~/.cache/swarm/bin/swarm, and the skill where Claude, Antigravity, Codex or Pi live.
-/// Also swarm-push, which Claude Code's hooks run to push to your phone (scripts/install-host.sh
-/// adds the hooks), and ~/.local/state/swarm/host, the name the app gives the host, so `swarm` can tell
+/// Also swarm-push, which pushes to your phone: Claude Code's hooks run it (scripts/install-host.sh
+/// adds them), and it watches Desert Ant chats by itself, and ~/.local/state/swarm/host, the name the app gives the host, so `swarm` can tell
 /// `host/name` for its own host from another one.
 ///
 /// A Mac gets the Swift build of both commands (host/SwarmTools, built universal by scripts/build.sh
@@ -105,6 +105,8 @@ enum HostKit {
             put(ant, "$HOME/.cache/swarm/bin/swarm-ant", mode: "700"),
             put(host.name + "\n", "\(HostPaths.state)/host", mode: "600"),
         ] + skillInstallLines(skill) + [
+            // For Desert Ant chats already open, or started by hand: one running already stays.
+            "\"$HOME/.cache/swarm/bin/swarm-push\" --watch </dev/null >/dev/null 2>&1",
             "true",
         ]
         try await pool.run(RemoteCommand<Void>(.script(lines.joined(separator: "\n")), retry: .idempotent), on: host)
