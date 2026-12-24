@@ -7,23 +7,35 @@ extension EnvironmentValues {
 }
 
 /// The list's toolbar actions: New Session on the Mac (iOS puts it at the bottom of the sidebar),
-/// and on iOS Settings while no session is open.
+/// and on a phone-width screen Settings while no session is open. Beside a sidebar, the main
+/// toolbar has Settings, so it stays when the sidebar is hidden.
 struct SessionActions: ToolbarContent {
-    @Environment(AppModel.self) private var model
     @Environment(WindowState.self) private var window
+    @Environment(\.listFillsWindow) private var listFillsWindow
 
     var body: some ToolbarContent {
-        ToolbarItemGroup(placement: .primaryAction) {
-            #if os(macOS)
+        #if os(macOS)
+        ToolbarItem(placement: .primaryAction) {
             Button { window.showNewSession = true } label: { Image(systemName: "plus") }
                 .accessibilityLabel("New Session")
-            #else
-            if window.selectedID == nil {
-                Button { model.showSettings = true } label: { Image(systemName: "gearshape") }
-                    .keyboardShortcut(",", modifiers: .command)
-                    .accessibilityLabel("Settings")
-            }
-            #endif
         }
+        #else
+        if listFillsWindow, window.selectedID == nil {
+            ToolbarItem(placement: .primaryAction) { SettingsButton() }
+        }
+        #endif
     }
 }
+
+#if os(iOS)
+/// Settings in a toolbar while no session is open; with one open, it's in the session's menu.
+struct SettingsButton: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        Button { model.showSettings = true } label: { Image(systemName: "gearshape") }
+            .keyboardShortcut(",", modifiers: .command)
+            .accessibilityLabel("Settings")
+    }
+}
+#endif

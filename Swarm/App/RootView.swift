@@ -199,6 +199,7 @@ struct RootView: View {
         .canvasBackground()
         #if os(iOS)
         .containerBackground(Theme.canvas, for: .navigation)
+        .toolbar { ToolbarItem(placement: .primaryAction) { SettingsButton() } }
         #endif
         .floatingChrome()
     }
