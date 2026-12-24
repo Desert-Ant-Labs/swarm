@@ -3,15 +3,22 @@ import Foundation
 /// One long-lived command on the host that follows a transcript from an offset and the pane's
 /// screen, so a conversation costs one channel instead of a poll every second and a half.
 enum TranscriptStream {
-    /// Checks once a second. Prints `T offset count size` and the new whole lines, `P length`
-    /// and the screen when it changed, `S size` when the file shrank, `G` when it's gone, and `H`
-    /// every few quiet seconds. A write fails once the app is gone, and that ends it.
+    /// Looks at the file's size four times a second, which costs next to nothing, so a reply shows
+    /// as it's written, and reads the screen, which starts tmux, once a second or soon after new
+    /// lines. After half a minute without news it does both at a quarter to half that pace. Prints
+    /// `T offset count size` and the new whole lines, `P length` and the screen when it changed,
+    /// `S size` when the file shrank, `G` when it's gone, and `H` every few quiet seconds. It waits
+    /// on its own output, which ends it the moment the app closes the channel: sshd counts the
+    /// channel until then, and a few chats opened in a row would use them all up. Without
+    /// `IO::Poll` the next write ends it, and a write that waits a minute, on a connection that
+    /// went without closing, ends it too.
     private static let script = #"""
     $SIG{PIPE} = "IGNORE"; $| = 1;
-    my ($f, $o, $cmd) = @ARGV; my $last = ""; my $quiet = 0;
-    sub out { print @_ or exit 0; }
+    my ($f, $o, $cmd) = @ARGV; my $last = ""; my $quiet = 0; my $still = 0; my $since = 9;
+    my $end = eval { require IO::Poll; my $p = IO::Poll->new; $p->mask(\*STDOUT => IO::Poll::POLLHUP()); $p };
+    sub out { alarm 60; print @_ or exit 0; alarm 0; }
     while (1) {
-      my $s = -s $f;
+      my $grew = 0; my $s = -s $f;
       if (!defined $s) { out("G\n"); exit 0; }
       if ($s < $o) { out("S $s\n"); exit 0; }
       if ($s > $o && open(my $h, "<:raw", $f)) {
@@ -19,13 +26,19 @@ enum TranscriptStream {
         my $i = rindex($b, "\n");
         while ($i < 0 && $o + length($b) < $s) { my $m = read($h, my $c, 1048576); last unless $m; $b .= $c; $i = rindex($b, "\n"); }
         close($h);
-        if ($i >= 0) { $b = substr($b, 0, $i + 1); out("T $o " . length($b) . " $s\n", $b); $o += length($b); $quiet = 0; }
+        if ($i >= 0) { $b = substr($b, 0, $i + 1); out("T $o " . length($b) . " $s\n", $b); $o += length($b); $grew = 1; $quiet = $still = 0; }
       }
-      my $p = $last;
-      eval { local $SIG{ALRM} = sub { die "slow\n" }; alarm 5; $p = qx{$cmd}; alarm 0; };
-      if ($p ne $last) { $last = $p; out("P " . length($p) . "\n", $p); $quiet = 0; }
-      if (++$quiet >= 5) { out("H\n"); $quiet = 0; }
-      select(undef, undef, undef, 1);
+      if ($since >= ($still > 30 ? 2 : $grew ? 0.5 : 1)) {
+        $since = 0; my $p = $last;
+        eval { local $SIG{ALRM} = sub { die "slow\n" }; alarm 5; $p = qx{$cmd}; alarm 0; };
+        if ($p ne $last) { $last = $p; out("P " . length($p) . "\n", $p); $quiet = $still = 0; }
+        if (++$quiet >= 5) { out("H\n"); $quiet = 0; }
+        $still++;
+      }
+      my $nap = $still > 30 ? 1 : 0.25; $since += $nap;
+      my $gone = $end ? $end->poll($nap) : -1;
+      exit 0 if $gone > 0;
+      select(undef, undef, undef, $nap) if $gone < 0;
     }
     """#
 

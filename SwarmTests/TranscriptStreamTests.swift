@@ -54,4 +54,24 @@ struct TranscriptStreamTests {
         let screen = "❯ ✻ Working…"
         #expect(frames("P \(screen.utf8.count)\n\(screen)", chunk: 1) == [.screen(screen)])
     }
+
+    /// Leaving a chat ends its stream, which runs in a task of its own.
+    @Test func stoppingAFollowerStopsItsStream() async {
+        let (ended, end) = AsyncStream<Bool>.makeStream()
+        let (started, start) = AsyncStream<Void>.makeStream()
+        let follower = Task {
+            let stream = Task {
+                start.finish()
+                try? await Task.sleep(for: .seconds(30))
+                end.yield(Task.isCancelled)
+                end.finish()
+            }
+            await stream.joined()
+        }
+        for await _ in started {}
+        follower.cancel()
+        var stopped: Bool?
+        for await value in ended { stopped = value }
+        #expect(stopped == true)
+    }
 }

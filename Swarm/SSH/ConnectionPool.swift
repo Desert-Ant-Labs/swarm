@@ -481,3 +481,12 @@ struct TrustOnFirstUse: NIOSSHClientServerAuthenticationDelegate, Sendable {
         if let known { defaults.set(known, forKey: key(for: new)) } else { defaults.removeObject(forKey: key(for: new)) }
     }
 }
+
+extension Task where Failure == Never {
+    /// Waits for the task, and stops it when the waiting task is stopped. Waiting on `value` alone
+    /// leaves it running: every chat you had opened kept its stream that way, until the host was
+    /// out of channels.
+    func joined() async -> Success {
+        await withTaskCancellationHandler { await value } onCancel: { cancel() }
+    }
+}

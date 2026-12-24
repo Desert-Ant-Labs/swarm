@@ -148,7 +148,7 @@ actor TranscriptReader {
             if mayStream, let path, offset > 0 {
                 let task = Task { await self.stream(path) }
                 activeStreamTask = task
-                await task.value
+                await task.joined()
                 if activeStreamTask == task { activeStreamTask = nil }
                 if Task.isCancelled { return }
             }
