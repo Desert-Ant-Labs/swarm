@@ -31,7 +31,8 @@ enum HostCommands {
     tail -n 50 -F "$f" 2>/dev/null &
     t=$!
     trap 'kill $t 2>/dev/null' EXIT HUP TERM
-    while kill -0 $t 2>/dev/null && sleep 30 && echo 2>/dev/null; do :; done
+    # A line a minute old and still not taken means the connection went without closing.
+    while kill -0 $t 2>/dev/null && sleep 30 && perl -e 'alarm shift; exec @ARGV' 60 echo 2>/dev/null; do :; done
     """#
 
     nonisolated static func parse(_ line: Substring, host: String) -> Command? {

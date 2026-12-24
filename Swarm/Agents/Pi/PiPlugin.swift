@@ -16,7 +16,7 @@ struct PiPlugin: AgentPlugin {
 
     var scanScript: String? {
         #"""
-        for pid in $(procs pid=,args= | awk '$2 == "pi" { print $1 }'); do
+        for pid in $(printf '%s\n' "$ARGS" | awk '$3 == "pi" { print $1 }'); do
           tm=$(pane_of "$pid"); [ -n "$tm" ] || continue
           cwd=$(cwd_of "$pid")
           f=$(ls -t "$HOME/.pi/agent/sessions/$(\#(PiTranscripts.folderName("\"$cwd\"")))"/*.jsonl 2>/dev/null | head -n 1)

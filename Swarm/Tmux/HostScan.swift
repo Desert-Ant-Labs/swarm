@@ -65,7 +65,7 @@ enum HostScan {
     /// One scan's script. It ends in `true` so a missing state log doesn't give it a nonzero
     /// exit status, which would fail it.
     static func script(sockets: [String], log: LogRead = .from(nil), cleanup: Bool = true) -> String {
-        var parts = [prelude(sockets: sockets), "scan"]
+        var parts = [prelude(sockets: sockets), "now=0; LOOK=$(look)\nscan"]
         if cleanup { parts.append(cleanupScript) }
         if case .from(let cursor) = log { parts.append(startLog(at: cursor) + "\nread_log") }
         parts.append("true")
@@ -75,9 +75,13 @@ enum HostScan {
     // MARK: - The stream
 
     /// How the host's loop paces itself, in seconds.
-    enum Pace {
-        /// Between looks. A look that finds tmux unchanged costs a few `tmux list` calls.
-        static let tick = "1.5"
+    enum Pace: String, Sendable {
+        /// Between looks while someone can see the app. A look that finds nothing new costs a
+        /// handful of processes.
+        case watching = "1.5"
+        /// While nobody can, or the device saves power: often enough for alerts.
+        case resting = "6"
+
         /// A full scan at least this often, for what tmux's activity times don't show, such as an
         /// agent's status in its registry.
         static let fullScan = 15
@@ -92,54 +96,69 @@ enum HostScan {
     /// The scan as a loop on the host: a full scan when tmux shows any change (and for two
     /// seconds after, since its activity times count whole seconds), at least every
     /// `Pace.fullScan`, printed between `@F` and `@E` lines only when its output or the state log
-    /// changed. Otherwise an `@H` line every `Pace.heartbeat`. SIGPIPE is ignored and every write
-    /// is checked, so the loop exits the first time it can't reach the app.
-    static func stream(sockets: [String], log: StateLog.Cursor?, cleanup: Bool = true) -> RemoteStream {
-        RemoteStream(script: streamScript(sockets: sockets, log: log, cleanup: cleanup), silence: silence)
+    /// changed, with the lines the last frame had as their numbers there. Otherwise an `@H` line
+    /// every `Pace.heartbeat`. SIGPIPE is ignored and every write is checked, so the loop exits
+    /// the first time it can't reach the app.
+    static func stream(sockets: [String], log: StateLog.Cursor?, pace: Pace = .watching, cleanup: Bool = true) -> RemoteStream {
+        RemoteStream(script: streamScript(sockets: sockets, log: log, pace: pace, cleanup: cleanup), silence: silence)
     }
 
     /// How long the app waits for any line, heartbeats included, before it counts the stream dead:
     /// three missed beats.
     static let silence = Double(Pace.heartbeat * 3)
 
-    static func streamScript(sockets: [String], log: StateLog.Cursor?, cleanup: Bool = true) -> String {
-        [prelude(sockets: sockets), cleanup ? cleanupScript : "", startLog(at: log), loopScript].joined(separator: "\n")
+    static func streamScript(sockets: [String], log: StateLog.Cursor?, pace: Pace = .watching, cleanup: Bool = true) -> String {
+        [prelude(sockets: sockets), "PACE=\(pace.rawValue)", cleanup ? cleanupScript : "", startLog(at: log), loopScript].joined(separator: "\n")
     }
 
     private static let loopScript = #"""
     trap '' PIPE
     trap 'exit 0' HUP INT TERM
     tok=$$
-    started=$(date +%s); full=0; changed=0; said=$started; fp_was=""; fresh=0
+    started=$(date +%s); full=0; changed=0; said=$started; looked=""; logged=""; fresh=0
+    : > "$tmp/out"; : > "$tmp/sent"; : > "$tmp/log"
     while :; do
       now=$(date +%s)
       [ $((now - started)) -ge \#(Pace.lifetime) ] && exit 0
-      fp=$(fingerprint)
-      [ "$fp" = "$fp_was" ] || { fp_was=$fp; changed=$now; }
+      LOOK=$(look)
+      [ "$LOOK" = "$looked" ] || { looked=$LOOK; changed=$now; }
       if [ $((now - changed)) -le 2 ] || [ $((now - full)) -ge \#(Pace.fullScan) ]; then
         if [ $((now - full)) -ge \#(Pace.fullScan) ]; then force_full=1; full=$now; else force_full=0; fi
         scan > "$tmp/out.new"
-        if cmp -s "$tmp/out.new" "$tmp/out"; then rm -f "$tmp/out.new"; else mv -f "$tmp/out.new" "$tmp/out"; fresh=1; fi
+        if cmp -s "$tmp/out.new" "$tmp/out"; then :; else mv -f "$tmp/out.new" "$tmp/out"; fresh=1; fi
       fi
-      was="$lino:$lfrom"
-      read_log > "$tmp/log"
-      [ "$lino:$lfrom" = "$was" ] || fresh=1
+      # The log is read only when its file changed: the reading takes a dozen processes, this one.
+      log=$(ls -li "$HOME/.local/state/swarm/state.log" "$HOME/.cache/swarm/state.log" 2>/dev/null)
+      if [ "$log" != "$logged" ]; then
+        logged=$log
+        was="$lino:$lfrom"
+        read_log > "$tmp/log"
+        [ "$lino:$lfrom" = "$was" ] || fresh=1
+      fi
       if [ "$fresh" = 1 ]; then
-        { echo "@F~|~$tok"; cat "$tmp/out" "$tmp/log"; echo "@E~|~$tok"; } > "$tmp/frame"
-        cat "$tmp/frame" || exit 0
+        # A line the last frame had goes as its number there: most of a frame is the screens of
+        # sessions that didn't change.
+        { echo "@F~|~$tok"
+          awk -v S="$S" 'FILENAME == ARGV[1] { if (!($0 in at)) at[$0] = FNR; next } $0 in at { print "@=" S at[$0]; next } { print }' "$tmp/sent" "$tmp/out"
+          cat "$tmp/log"; echo "@E~|~$tok"; } > "$tmp/frame"
+        send "$tmp/frame"
+        cp "$tmp/out" "$tmp/sent"
+        # What the next frame says of the log unless it changes again.
+        if [ -n "$lino" ]; then echo "@L~|~$lino~|~$lfrom~|~$lfrom"; fi > "$tmp/log"
         fresh=0; said=$now
       elif [ $((now - said)) -ge \#(Pace.heartbeat) ]; then
-        echo "@H~|~$tok" | cat || exit 0
+        echo "@H~|~$tok" > "$tmp/beat"
+        send "$tmp/beat"
         said=$now
       fi
-      sleep \#(Pace.tick) || sleep 2
+      sleep $PACE || sleep 2
     done
     """#
 
     // MARK: - Pieces
 
     /// Settings and functions both scripts share: `scan` prints one scan's sessions, panes and
-    /// agent runs; `fingerprint` prints what tmux shows of them cheaply, to tell when to scan.
+    /// agent runs; `look` prints what tmux shows of them cheaply, to tell when to scan.
     private static func prelude(sockets: [String]) -> String {
         let socks = (["\"\""] + sockets.map(shellQuoted)).joined(separator: " ")
         return #"""
@@ -148,91 +167,112 @@ enum HostScan {
         L=$(locale -a 2>/dev/null | grep -iE '^(en_US|C)\.utf-?8$' | head -n 1)
         [ -n "$L" ] && export LC_ALL="$L" LANG="$L"
         S='~|~'
+        NL='
+        '
         t() { perl -e 'alarm shift; exec @ARGV' 10 tmux "$@"; }
         tmp=$(mktemp -d "${TMPDIR:-/tmp}/swarm-scan.XXXXXX") || exit 1
         trap 'rm -rf "$tmp"' EXIT
+        # A file to the app, within a minute: once the connection is gone but not closed, a write
+        # waits forever, and loops piled up on the host for weeks.
+        send() { perl -e 'alarm shift; exec @ARGV' 60 cat "$1" || exit 0; }
         # This start of the machine: Linux's boot id, else the Mac's boot time in seconds.
         BOOT=$(cat /proc/sys/kernel/random/boot_id 2>/dev/null || sysctl -n kern.boottime 2>/dev/null | sed -n 's/^{ sec = \([0-9]*\).*/\1/p')
         # busybox ps takes no -a, -x or -p and lists every process; macOS ps needs -ax for that.
         procs() { ps -axo "$1" 2>/dev/null || ps -o "$1" 2>/dev/null; }
         # A pid's parent from the scan's process list, else from ps for one started since.
         ppid_of() {
-          q=$(printf '%s\n' "$PS" | awk -v p="$1" '$1 == p { print $2; exit }')
-          [ -n "$q" ] || q=$(ps -o ppid= -p "$1" 2>/dev/null | tr -d ' ')
-          echo "$q"
+          case $TREE in
+            *"$NL$1 "*) q=${TREE#*"$NL$1 "}; echo "${q%% *}" ;;
+            *) ps -o ppid= -p "$1" 2>/dev/null | tr -d ' ' ;;
+          esac
         }
         # A process's folder: /proc on Linux, where lsof is often missing; lsof on macOS.
         cwd_of() {
           readlink "/proc/$1/cwd" 2>/dev/null || lsof -a -p "$1" -d cwd -Fn 2>/dev/null | sed -n 's/^n//p' | head -n 1
         }
-        busy_of() {
-          printf '%s\n' "$PS" | awk -v p="$1" '$2 == p { n = $3; sub(/.*\//, "", n); sub(/^-/, "", n); if (n !~ /^(zsh|bash|sh|dash|ash|ksh|mksh|fish|gitstatusd.*)$/ && n != "") b = 1 } END { print b + 0 }'
-        }
-        # For agents found by their process: the tmux pane a pid runs in (session:@w.%p),
-        # walking up its parents to the pane's shell.
+        # For agents found by their process: the tmux pane a pid runs in (session:@w.%p). TREE has
+        # every process under a pane, so this starts no process.
         pane_of() {
-          p=$1
-          while [ -n "$p" ] && [ "$p" -gt 1 ]; do
-            m=$(printf '%s\n' "$PANES" | awk -v p="$p" '$1 == p { sub(/^[0-9]+ /, ""); print; exit }')
-            [ -n "$m" ] && { echo "$m"; return; }
-            p=$(ppid_of "$p")
-          done
+          case $TREE in
+            *"$NL$1 "*) q=${TREE#*"$NL$1 "}; q=${q#* }; printf '%s\n' "${q%%"$NL"*}" ;;
+          esac
         }
-        fingerprint() {
+        # Every session and pane on every server, in one tmux command each. It costs the loop
+        # little when nothing changed, and a scan reads its sessions and panes from it.
+        look() {
           for sock in \#(socks); do
             if [ -n "$sock" ]; then T="t -u -L $sock"; else T="t -u"; fi
-            $T list-sessions -F "#{session_name}${S}#{window_activity}${S}#{session_activity}${S}#{session_windows}${S}#{session_attached}${S}#{pane_current_command}${S}#{pane_current_path}" 2>/dev/null
-            $T list-panes -a -F "#{pane_id}${S}#{pane_pid}${S}#{window_active}#{pane_active}" 2>/dev/null
+            $T list-sessions -F "s${S}$sock${S}#{session_id}${S}#{session_name}${S}#{session_windows}${S}#{session_attached}${S}#{window_activity}${S}#{session_created}${S}#{pane_current_command}${S}#{pane_current_path}${S}#{pane_pid}" \; \
+              list-panes -a -F "p${S}$sock${S}#{pane_id}${S}#{session_name}${S}#{pane_pid}${S}#{window_active}#{pane_active}${S}#{window_id}" 2>/dev/null
           done
         }
+        # A session's line, with its screen and branch kept from the last scan while tmux says
+        # nothing happened in it. A quiet session starts no process here.
+        session() {
+          rest=${1#*"$S"}; sock=${rest%%"$S"*}; rest=${rest#*"$S"}
+          sid=${rest%%"$S"*}; rest=${rest#*"$S"}
+          name=${rest%%"$S"*}; pid=${rest##*"$S"}; rest=${rest%"$S"*}; dir=${rest##*"$S"}
+          act=${rest#*"$S"}; act=${act#*"$S"}; act=${act#*"$S"}; act=${act%%"$S"*}
+          cf="$tmp/cache/$sock-${sid#?}"
+          cact=""; cdir=""; tail=""; branch=""
+          if [ "${force_full:-1}" != 1 ] && [ -f "$cf" ]; then
+            { IFS= read -r cact; IFS= read -r cdir; IFS= read -r branch; IFS= read -r tail; } < "$cf"
+          fi
+          if [ -z "$tail" ] || [ "$cact" != "$act" ] || [ "$cdir" != "$dir" ]; then
+            if [ -z "$tail" ] || [ "$cact" != "$act" ]; then
+              if [ -n "$sock" ]; then T="t -u -L $sock"; else T="t -u"; fi
+              # Trailing spaces off, where a no-break space isn't one: Claude's input box is `❯`
+              # and one, which tells it from a message sent as a numbered list. Then one empty
+              # line at most in a row, and the last 50.
+              tail=$($T capture-pane -p -J -t "=$name:" 2>/dev/null | LC_ALL=C awk '{ sub(/[ \t\r\f\v]+$/, "") } $0 != "" || !b { l[n++] = $0 } { b = $0 == "" } END { for (i = n > 50 ? n - 50 : 0; i < n; i++) print l[i] }' | base64 | tr -d '\n')
+            fi
+            [ "$cdir" = "$dir" ] || branch=$(git -C "$dir" symbolic-ref --short -q HEAD 2>/dev/null)
+            printf '%s\n%s\n%s\n%s\n' "$act" "$dir" "$branch" "$tail" > "$cf"
+          fi
+          case $BUSY in *" $pid "*) busy=1 ;; *) busy=0 ;; esac
+          printf '%s\n' "$sock$S$rest$S$busy$S$tail$S$branch"
+        }
+        # What runs under each pane, for the lookups above and the agents' own.
+        # TREE: `pid ppid session:@w.%p`. BUSY: the pids that run something other than a shell.
+        # PS and ARGS: `pid ppid command`, by name and as the whole command line.
+        processes() {
+          PS=$(procs pid=,ppid=,comm=)
+          TREE=$NL$({ printf '%s\n' "$LOOK"; echo "$S"; printf '%s\n' "$PS"; } | awk -v S="$S" '
+            !ps && $0 == S { ps = 1; next }
+            !ps { if (split($0, f, "~[|]~") >= 7 && f[1] == "p") pane[f[5]] = f[4] ":" f[7] "." f[3]; next }
+            { up[$1] = $2; n = $3; sub(/.*\//, "", n); sub(/^-/, "", n)
+              if (n != "" && n !~ /^(zsh|bash|sh|dash|ash|ksh|mksh|fish|gitstatusd.*)$/) busy[$2] = 1 }
+            END {
+              for (p in up) { q = p; for (i = 0; i < 64 && q > 1 && !(q in pane); i++) q = up[q]; if (q in pane) print p, up[p], pane[q] }
+              printf "busy "; for (p in busy) printf "%s ", p; print ""
+            }')$NL
+          BUSY=${TREE##*"${NL}busy"}
+          PS=$(printf '%s\n' "$PS" | under_panes)
+          ARGS=$(procs pid=,ppid=,args= | under_panes)
+        }
+        under_panes() { { printf '%s\n' "$TREE"; echo "$S"; cat; } | awk -v S="$S" '!ps { if ($0 == S) ps = 1; else in_pane[$1] = 1; next } $1 in in_pane'; }
+        # Prints the sessions and panes `look` found and each agent's live runs. Processes are what
+        # a scan costs, so shell builtins do for everything that's looked up per
+        # session or per process.
         scan() {
-          rm -f "$tmp"/list-* "$tmp"/session-* "$tmp"/panes-*
           mkdir -p "$tmp/cache"
           # Swarm's kit gone, such as after a cleanup of ~/.cache: the app puts it back.
           [ -x "$HOME/.cache/swarm/bin/swarm" ] && [ -e "$HOME/.local/state/swarm/host" ] || echo "@K~|~missing"
           [ -n "$BOOT" ] && echo "@B~|~$BOOT"
-          PS=$(procs pid=,ppid=,comm=)
-          PANES=""
-          k=0
-          for sock in \#(socks); do
-            k=$((k + 1))
-            if [ -n "$sock" ]; then T="t -u -L $sock"; else T="t -u"; fi
-            $T list-sessions -F "#{session_name}${S}#{session_windows}${S}#{session_attached}${S}#{window_activity}${S}#{session_created}${S}#{pane_current_command}${S}#{pane_current_path}${S}#{pane_pid}" 2>/dev/null > "$tmp/list-$k"
-            i=0
-            while IFS= read -r line; do
-              i=$((i + 1))
-              (
-                name=${line%%"$S"*}
-                pid=${line##*"$S"}
-                rest=${line%"$S"*}
-                dir=${rest##*"$S"}
-                # Pull window_activity (4th field) to skip capture-pane when a session was quiet.
-                act=$(printf '%s\n' "$line" | awk -F'~\\|~' '{ print $4 }')
-                ck=$(printf '%s_%s' "$k" "$name" | tr -c 'A-Za-z0-9_' '_')
-                cf="$tmp/cache/$ck"
-                cact=""; cdir=""; tail=""; branch=""
-                if [ "${force_full:-1}" != 1 ] && [ -f "$cf" ]; then
-                  { IFS= read -r cact; IFS= read -r cdir; IFS= read -r branch; IFS= read -r tail; } < "$cf"
-                fi
-                if [ -z "$tail" ] || [ "$cact" != "$act" ]; then
-                  # Trailing spaces off in the C locale, where a no-break space isn't one: Claude's
-                  # input box is `❯` and one, which tells it from a message sent as a numbered list.
-                  tail=$($T capture-pane -p -J -t "=$name:" 2>/dev/null | LC_ALL=C sed 's/[[:space:]]*$//' | awk '$0 != "" || !b { print } { b = $0 == "" }' | tail -n 50 | base64 | tr -d '\n')
-                fi
-                if [ -z "$cdir" ] || [ "$cdir" != "$dir" ]; then
-                  branch=$(git -C "$dir" symbolic-ref --short -q HEAD 2>/dev/null)
-                fi
-                printf '%s\n%s\n%s\n%s\n' "$act" "$dir" "$branch" "$tail" > "$cf.new" && mv -f "$cf.new" "$cf"
-                printf '%s%s%s%s%s%s%s%s%s\n' "$sock" "$S" "$rest" "$S" "$(busy_of "$pid")" "$S" "$tail" "$S" "$branch" > "$tmp/session-$k-$i"
-              ) &
-            done < "$tmp/list-$k"
-            $T list-panes -a -F "#{pane_id}${S}#{session_name}${S}#{pane_pid}${S}#{window_active}#{pane_active}${S}#{window_id}" 2>/dev/null > "$tmp/panes-$k"
-            awk -F'~\\|~' -v s="$S" -v sock="$sock" '{ printf "@P%s%s%s%s%s%s%s%s%s%s\n", s, sock, s, $1, s, $2, s, $3, s, $4 }' "$tmp/panes-$k"
-            PANES="$PANES
-        $(awk -F'~\\|~' '{ printf "%s %s:%s.%s\n", $3, $2, $5, $1 }' "$tmp/panes-$k")"
-          done
-          wait
-          cat "$tmp"/session-* 2>/dev/null
+          # Reading them is most of a scan, and they matter when something starts or ends, which
+          # tmux mostly shows: read again then, on a full scan, and after a few seconds anyway.
+          shape=$(printf '%s\n' "$LOOK" | awk -F'~[|]~' '{ $7 = ""; print }')
+          if [ "${force_full:-1}" = 1 ] || [ "$shape" != "$shaped" ] || [ $((now - processed)) -ge 5 ]; then
+            shaped=$shape; processed=$now; processes
+          fi
+          while IFS= read -r line; do
+            case $line in
+              s"$S"*) session "$line" ;;
+              p"$S"*) line=${line#p}; printf '%s\n' "@P${line%"$S"*}" ;;
+            esac
+          done <<EOF
+        $LOOK
+        EOF
           # Each agent's live runs, from its own registry.
         \#(Agents.all.compactMap(\.scanScript).joined(separator: "\n"))
           true

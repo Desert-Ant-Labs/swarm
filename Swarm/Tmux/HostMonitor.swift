@@ -39,8 +39,9 @@ actor HostMonitor {
     /// The poll under way; another request joins it.
     private var polling: Task<HostEvent?, Never>?
     private var feed = Feed.polling
-    /// Whether the stream is open or opening: it reads the state log, so polls leave it alone.
-    private var following = false
+    private var pace: HostScan.Pace
+    /// The stream being read, so a new pace can start it over.
+    private var following: Task<Void, Never>?
     private var cursor: StateLog.Cursor?
     /// Numbers scans in the order they were started.
     private var scans = 0
@@ -54,8 +55,9 @@ actor HostMonitor {
     private var commandsSince: Double
     private var commandsRun: Set<String> = []
 
-    init(name: String, resolve: @escaping @MainActor @Sendable (String) -> Host?, interval: @escaping @MainActor @Sendable () -> Double) {
+    init(name: String, resolve: @escaping @MainActor @Sendable (String) -> Host?, interval: @escaping @MainActor @Sendable () -> Double, pace: HostScan.Pace) {
         self.name = name
+        self.pace = pace
         self.resolve = resolve
         self.interval = interval
         (events, continuation) = AsyncStream.makeStream(bufferingPolicy: .unbounded)
@@ -78,7 +80,16 @@ actor HostMonitor {
     func stopScanning() {
         scanning?.cancel()
         scanning = nil
+        following?.cancel()
         setFeed(.polling)
+    }
+
+    /// How often the host looks. The stream starts over with the new pace, which also brings a
+    /// scan at once, as someone coming back to the app wants.
+    func setPace(_ new: HostScan.Pace) {
+        guard new != pace else { return }
+        pace = new
+        following?.cancel()
     }
 
     /// Follows the commands agents send until `stopCommands`.
@@ -118,7 +129,7 @@ actor HostMonitor {
         let number = scans
         // While the stream runs it reads the log; a scan alongside it leaves the log alone, or
         // the same lines would be read twice.
-        let log: HostScan.LogRead = following ? .skip : .from(cursor)
+        let log: HostScan.LogRead = following != nil ? .skip : .from(cursor)
         let event: HostEvent
         do {
             let snapshot = try await pool.run(HostScan.command(host: name, sockets: host.sockets, log: log), on: host)
@@ -137,8 +148,14 @@ actor HostMonitor {
             if ContinuousClock.now >= streamAfter, let host = await resolve(name) {
                 // A poll under way read the log from the same cursor: let it finish first.
                 _ = await polling?.value
-                await follow(host)
                 guard !Task.isCancelled else { return }
+                let started = pace
+                let task = Task { await follow(host) }
+                following = task
+                await task.joined()
+                if following == task { following = nil }
+                guard !Task.isCancelled else { return }
+                if pace != started { continue }
             }
             let failed: Bool
             if case .failed = await scan() { failed = true } else { failed = false }
@@ -159,12 +176,11 @@ actor HostMonitor {
 
     /// Reads the stream until it ends, emitting each scan.
     private func follow(_ host: Host) async {
-        following = true
-        defer { following = false }
+        let pace = pace
         let started = ContinuousClock.now
         var frames = ScanFrames()
         do {
-            let output = try await pool.follow(HostScan.stream(sockets: host.sockets, log: cursor), on: host)
+            let output = try await pool.follow(HostScan.stream(sockets: host.sockets, log: cursor, pace: pace), on: host)
             for try await chunk in output {
                 guard case .stdout(let buffer) = chunk else { continue }
                 for case .scan(let out) in frames.feed(buffer.readableBytesView) {
@@ -178,6 +194,8 @@ actor HostMonitor {
         } catch {
             if !Task.isCancelled { Logger.scan.notice("\(self.name, privacy: .public): stream ended: \(String(describing: error), privacy: .public)") }
         }
+        // Ended on purpose: the next one starts at once and shows whether the host still streams.
+        if Task.isCancelled { return }
         setFeed(.polling)
         if ContinuousClock.now - started >= Self.healthyStream {
             streamFailures = 0

@@ -30,6 +30,17 @@ struct AntigravityPlugin: AgentPlugin {
         printf '%s\n' "$PS" | awk '{ n = $3; sub(/.*\//, "", n) } n == "agy" { print $1, $2 }' |
         while read -r pid ppid; do
           tm=$(pane_of "$pid"); [ -n "$tm" ] || continue
+          # Kept until a file it comes from changes, or the next full scan: lsof and sqlite are the
+          # dearest things a scan starts.
+          kf="$tmp/cache/agy-$pid"; klog=""; kept=""
+          if [ "${force_full:-1}" != 1 ] && [ -f "$kf" ]; then
+            { IFS= read -r klog; IFS= read -r kept; } < "$kf"
+            for was in "$ag/presence" "$ag/conversation_summaries.db" "$ag/conversation_summaries.db-wal" "$klog"; do
+              [ "$was" -nt "$kf" ] && kept=""
+            done
+            [ -n "$kept" ] && { printf '%s\n' "$kept"; continue; }
+          fi
+          tf=""
           id=$(\#(AntigravityTranscripts.presenceIDScript))
           if [ -z "$id" ] && [ ! -d "$ag/presence" ]; then
             cwd=$(cwd_of "$pid")
@@ -67,12 +78,20 @@ struct AntigravityPlugin: AgentPlugin {
           hf="$cs/agy-home-$pid"; home=""
           [ -f "$hf" ] && read -r home < "$hf"
           if [ -z "$home" ]; then
-            for lf in $(ls -t "$ag"/log/cli-*.log 2>/dev/null | head -n 40); do
-              if head -n 5 "$lf" | grep -q "process with pid $pid\$"; then
-                home=$(grep -m 1 -o 'Starting conversation update stream for [0-9a-f-]*' "$lf" | awk '{ print $NF }')
-                break
-              fi
-            done
+            # One process for all the logs: a session that hasn't said anything has no home yet,
+            # so this runs again on each scan.
+            home=$(ls -t "$ag"/log/cli-*.log 2>/dev/null | head -n 40 | perl -e '
+              my $pid = shift;
+              while (my $log = <STDIN>) {
+                chomp $log; open(my $h, "<", $log) or next;
+                my $mine;
+                while (my $line = <$h>) {
+                  $mine = 1 if $line =~ /process with pid $pid$/;
+                  last if !$mine && $. >= 5;
+                  if ($mine && $line =~ /Starting conversation update stream for ([0-9a-f-]*)/) { print $1; exit }
+                }
+                exit if $mine;
+              }' "$pid")
             case $home in ''|*[!A-Za-z0-9-]*) home="" ;; *) (umask 077; printf '%s\n' "$home" > "$hf") ;; esac
           fi
           htitle=""
@@ -82,7 +101,9 @@ struct AntigravityPlugin: AgentPlugin {
               || sqlite3 -json "file:$ag/conversation_summaries.db?immutable=1" "$q" 2>/dev/null)
             htitle=$(printf '%s' "$htitle" | grep -oE '"title":"([^"\\]|\\.)*"' | head -n 1 | sed 's/^"title"://' | base64 | tr -d '\n')
           fi
-          printf '@A~|~antigravity~|~%s~|~%s~|~%s~|~%s~|~%s~|~~|~%s~|~%s~|~%s~|~~|~%s~|~%s\n' "$pid" "$ppid" "$st" "$id" "$tm" "$title" "$last" "$reply" "$home" "$htitle"
+          kept=$(printf '@A~|~antigravity~|~%s~|~%s~|~%s~|~%s~|~%s~|~~|~%s~|~%s~|~%s~|~~|~%s~|~%s' "$pid" "$ppid" "$st" "$id" "$tm" "$title" "$last" "$reply" "$home" "$htitle")
+          printf '%s\n' "$kept"
+          printf '%s\n%s\n' "$tf" "$kept" > "$kf"
         done
         """#
     }

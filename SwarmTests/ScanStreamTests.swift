@@ -53,6 +53,20 @@ struct ScanStreamTests {
         #expect(frames.feed(Self.bytes("@F~|~1\nold\n@F~|~2\nnew\n@E~|~2\n@E~|~1\n")) == [.scan("new")])
     }
 
+    /// An unchanged line comes as its number in the scan before, which may have come that way too.
+    @Test func fillsInLinesTheLastScanHad() {
+        var frames = ScanFrames()
+        let sent = "@F~|~1\na\nb\nc\n@E~|~1\n@F~|~1\n@=~|~1\nB\n@=~|~3\n@E~|~1\n@F~|~1\n@=~|~3\n@=~|~2\n@E~|~1\n"
+        #expect(frames.feed(Self.bytes(sent)) == [.scan("a\nb\nc"), .scan("a\nB\nc"), .scan("c\nB")])
+    }
+
+    @Test func looksLessOftenAtRest() {
+        #expect(HostScan.streamScript(sockets: [], log: nil).contains("\nPACE=1.5\n"))
+        #expect(HostScan.streamScript(sockets: [], log: nil, pace: .resting).contains("\nPACE=6\n"))
+        // Even at rest it beats well before the app counts the stream dead.
+        #expect(6 + Double(HostScan.Pace.heartbeat) < HostScan.silence)
+    }
+
     @Test func ignoresStrayLinesAndKeepsEmptyScans() {
         var frames = ScanFrames()
         #expect(frames.feed(Self.bytes("noise\n\n@E~|~1\n@F~|~3\n@E~|~3\n")) == [.scan("")])

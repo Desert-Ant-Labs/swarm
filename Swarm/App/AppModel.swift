@@ -217,7 +217,7 @@ final class AppModel {
         conversations[session.id] = made
         return made
     }
-    /// Pauses active conversation streams while iOS suspends the app.
+    /// Pauses active conversation streams while iOS suspends the app or nobody sees the Mac's.
     func pauseConversations() {
         for c in conversations.values { c.pause() }
     }
@@ -341,6 +341,7 @@ final class AppModel {
         #endif
         Alerts.shared.visible = { [weak self] in self?.isActive == true ? Set(self?.sessionsOnScreen ?? []) : [] }
         Alerts.shared.open = { [weak self] id, message in self?.show(id, at: message) }
+        followPower()
         CommandKeyHoldMonitor.shared.onChange = { [weak self] held in
             withAnimation(Motion.quick) { self?.commandHeld = held }
         }
@@ -589,6 +590,9 @@ final class AppModel {
     }
 
     @ObservationIgnored var isActive = true
+    /// The Mac's windows have been covered or hidden for a while, so nobody sees what changes.
+    @ObservationIgnored var outOfSight = false
+    @ObservationIgnored var losingSight: Task<Void, Never>?
     #if os(iOS)
     @ObservationIgnored var backgroundTime: UIBackgroundTaskIdentifier = .invalid
     #endif

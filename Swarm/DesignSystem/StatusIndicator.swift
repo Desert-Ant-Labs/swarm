@@ -10,7 +10,6 @@ struct StatusIndicator: View {
     var running = true
     /// How far the step has come, 0 to 1, when it knows.
     var progress: Double? = nil
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         ZStack {
@@ -20,23 +19,14 @@ struct StatusIndicator: View {
                     ProgressRing(size: size, progress: progress)
                         .transition(.opacity)
                 } else {
-                    WorkingRing(size: size, running: running)
+                    MovingLayer(drawing: .ring, running: running)
+                        .frame(width: size, height: size)
                         .transition(.opacity.combined(with: .scale(scale: 0.6)))
                 }
             case .needsYou:
-                if running && !reduceMotion {
-                    Circle()
-                        .fill(Theme.attention)
-                        .frame(width: size * 0.6, height: size * 0.6)
-                        .phaseAnimator([1.0, 0.55]) { dot, phase in dot.opacity(phase) } animation: { _ in
-                            .easeInOut(duration: 1.1)
-                        }
-                        .transition(.opacity.combined(with: .scale(scale: 0.4)))
-                } else {
-                    Circle()
-                        .fill(Theme.attention)
-                        .frame(width: size * 0.6, height: size * 0.6)
-                }
+                MovingLayer(drawing: .pulse, color: Theme.attention, running: running)
+                    .frame(width: size * 0.6, height: size * 0.6)
+                    .transition(.opacity.combined(with: .scale(scale: 0.4)))
             case .idle, .none:
                 EmptyView()
             }
@@ -44,30 +34,6 @@ struct StatusIndicator: View {
         .frame(width: size, height: size)
         .animation(Motion.quick, value: state)
         .accessibilityLabel(state.label)
-    }
-}
-
-/// A thin partial arc turning once a second.
-private struct WorkingRing: View {
-    let size: CGFloat
-    let running: Bool
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    /// The angle comes from the clock, not a repeating animation: a repeating rotation started
-    /// again while one still ran added up, and the ring spun faster each time the badge came back.
-    /// Paused while hidden, so it costs nothing out of sight.
-    var body: some View {
-        TimelineView(.animation(paused: !running || reduceMotion)) { context in
-            let angle = context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1) * 360
-            ZStack {
-                Circle().stroke(Color.secondary.opacity(0.18), lineWidth: 1.6)
-                Circle()
-                    .trim(from: 0, to: 0.28)
-                    .stroke(Color.secondary, style: StrokeStyle(lineWidth: 1.6, lineCap: .round))
-                    .rotationEffect(.degrees(angle))
-            }
-        }
-        .frame(width: size, height: size)
     }
 }
 

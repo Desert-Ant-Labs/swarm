@@ -36,6 +36,15 @@ struct ClaudeNumberedMessageTests {
         #expect(ClaudePlugin().read(screen: lines).prompt == nil)
     }
 
+    @Test func onlyALineThatStartsWithANumberMayBeAChoice() {
+        for line in ["1. Yes", "   2. No", " ❯ 1. Yes", "❯\u{00A0}1. Fix this", "│ > 3. Later │", "| 12. Last"] {
+            #expect(ClaudeScreen.mayBeChoice(line), "\(line)")
+        }
+        for line in ["", "   ", "⏺ 1. Yes", "Do you want 1. or 2.?", "❯", "────"] {
+            #expect(!ClaudeScreen.mayBeChoice(line), "\(line)")
+        }
+    }
+
     @Test func theScanKeepsTheBoxsNoBreakSpace() {
         #expect(!HostScan.script(sockets: []).contains("| sed 's/[[:space:]]*$//'"))
     }

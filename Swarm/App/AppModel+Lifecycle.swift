@@ -19,7 +19,7 @@ extension AppModel {
         }
         Task { await restoreSelection() }
         sessions.startPolling()
-        resumeConversations()
+        if !outOfSight { resumeConversations() }
         terminals.resumeAll()
     }
 
@@ -42,6 +42,53 @@ extension AppModel {
         sessions.stopPolling()
         #endif
     }
+
+    // MARK: - Saving power
+
+    /// Follows what decides how much work is worth doing: whether anyone can see the app, and
+    /// Low Power Mode.
+    func followPower() {
+        let center = NotificationCenter.default
+        center.addObserver(forName: .NSProcessInfoPowerStateDidChange, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.setPace() }
+        }
+        #if os(macOS)
+        // Covered by other windows, hidden, on another Space, or the display is off. Another app
+        // in front with Swarm still in sight doesn't count.
+        center.addObserver(forName: NSApplication.didChangeOcclusionStateNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.sightChanged(NSApp.occlusionState.contains(.visible)) }
+        }
+        #endif
+        setPace()
+    }
+
+    private func setPace() {
+        sessions.pace = outOfSight || ProcessInfo.processInfo.isLowPowerModeEnabled ? .resting : .watching
+    }
+
+    #if os(macOS)
+    /// Out of sight, the open conversations stop following and the hosts look less often, which
+    /// still brings alerts within seconds. A moment later, so a quick look at another window
+    /// doesn't stop and start everything. In sight again, it all catches up at once.
+    private func sightChanged(_ visible: Bool) {
+        losingSight?.cancel()
+        losingSight = nil
+        if visible {
+            guard outOfSight else { return }
+            outOfSight = false
+            setPace()
+            resumeConversations()
+        } else if !outOfSight {
+            losingSight = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(20))
+                guard let self, !Task.isCancelled else { return }
+                outOfSight = true
+                setPace()
+                pauseConversations()
+            }
+        }
+    }
+    #endif
 
     #if os(iOS)
     private func endBackgroundTime() {

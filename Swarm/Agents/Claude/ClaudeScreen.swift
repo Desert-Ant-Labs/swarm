@@ -163,10 +163,10 @@ enum ClaudeScreen {
             if line.contains("❯\u{00A0}") { break }
             let t = strip(line)
             if t.hasPrefix("Enter to") || t.contains("Esc to") || t.contains("to navigate") { break }
-            if line.firstMatch(of: option) != nil { lastOption = i }
+            if mayBeChoice(line), line.firstMatch(of: option) != nil { lastOption = i }
         }
         for (i, line) in lines.enumerated() where i >= start {
-            if let m = line.firstMatch(of: option) {
+            if mayBeChoice(line), let m = line.firstMatch(of: option) {
                 if firstOption == nil { firstOption = i }
                 if m.output.1 != nil { marked = true; selected = options.count }
                 options.append(.init(key: String(m.output.2), label: String(m.output.3)))
@@ -384,11 +384,19 @@ enum ClaudeScreen {
         }
     }
 
+    /// Whether a line starts with a number, after any border and cursor. Every line of every
+    /// Claude session is looked at on each scan, and this is far cheaper than an expression.
+    static func mayBeChoice(_ line: String) -> Bool {
+        line.first { !$0.isWhitespace && !"│|❯>".contains($0) }?.isWholeNumber == true
+    }
+
     /// The line of the last "1." on screen that a "2." follows. A message sent as a numbered
     /// list ("❯ 1. Fix this") stays in the scrollback above a menu and reads as one too.
     static func lastMenuStart(in lines: [String]) -> Int? {
         let choice = #/^\s*[│|]?\s*(?:[❯>]\s*)?(\d{1,2})\.\s+\S/#
-        let numbered = lines.indices.compactMap { i in lines[i].firstMatch(of: choice).map { (i, $0.output.1) } }
+        let numbered = lines.indices.compactMap { i in
+            mayBeChoice(lines[i]) ? lines[i].firstMatch(of: choice).map { (i, $0.output.1) } : nil
+        }
         return zip(numbered, numbered.dropFirst()).reversed().first { $0.1 == "1" && $1.1 == "2" }?.0.0
     }
 

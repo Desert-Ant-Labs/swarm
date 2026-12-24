@@ -250,26 +250,18 @@ struct ModelSheet: View {
 private struct DownloadRing: View {
     static let size: CGFloat = 26
     let fraction: Double?
-    @State private var spin = false
 
     var body: some View {
         ZStack {
-            Circle().stroke(Theme.track, lineWidth: 2.5)
-            Group {
-                if let fraction {
-                    Circle()
-                        .trim(from: 0, to: max(0.03, fraction))
-                        .stroke(.tint, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
-                        .rotationEffect(.degrees(-90))
-                        .animation(.linear(duration: 0.9), value: fraction)
-                } else {
-                    Circle()
-                        .trim(from: 0, to: 0.25)
-                        .stroke(.tint, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
-                        .rotationEffect(.degrees(spin ? 270 : -90))
-                        .animation(.linear(duration: 1).repeatForever(autoreverses: false), value: spin)
-                        .onAppear { spin = true }
-                }
+            if let fraction {
+                Circle().stroke(Theme.track, lineWidth: 2.5)
+                Circle()
+                    .trim(from: 0, to: max(0.03, fraction))
+                    .stroke(.tint, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+                    .animation(.linear(duration: 0.9), value: fraction)
+            } else {
+                MovingLayer(drawing: .ring, color: Theme.accent, lineWidth: 2.5)
             }
             RoundedRectangle(cornerRadius: 1.5)
                 .fill(.tint)

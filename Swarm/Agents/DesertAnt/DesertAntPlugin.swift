@@ -98,7 +98,7 @@ struct DesertAntPlugin: AgentPlugin {
     /// Each `da chat` in a pane, with its conversation: the newest chat file naming its pid.
     var scanScript: String? {
         #"""
-        for pid in $(procs pid=,ppid=,args= | awk '\#(DesertAntTranscripts.isChat) { print $1 }'); do
+        for pid in $(printf '%s\n' "$ARGS" | awk '\#(DesertAntTranscripts.isChat) { print $1 }'); do
           tm=$(pane_of "$pid"); [ -n "$tm" ] || continue
           f=$(\#(DesertAntTranscripts.fileOfPid))
           id=""; last=""

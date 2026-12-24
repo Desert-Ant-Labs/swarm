@@ -9,10 +9,11 @@ struct NowRow: View {
     let conversation: Conversation
 
     var body: some View {
+        // Worked out when the thread or the status changes; each second only moves the clock.
+        let activity = TurnActivity.make(blocks: conversation.blocks, status: conversation.status,
+                                         sentAt: conversation.pending.last { !$0.queued }?.sentAt,
+                                         oneWord: conversation.agent.namesStepsInOneWord)
         TimelineView(.periodic(from: .now, by: 1)) { context in
-            let activity = TurnActivity.make(blocks: conversation.blocks, status: conversation.status,
-                                             sentAt: conversation.pending.last { !$0.queued }?.sentAt,
-                                             oneWord: conversation.agent.namesStepsInOneWord)
             let quiet = context.date.timeIntervalSince(max(conversation.movedAt, activity.since ?? .distantPast))
             if conversation.stopping {
                 Live(activity: stopping(activity), now: context.date, agent: conversation.agent.shortName)

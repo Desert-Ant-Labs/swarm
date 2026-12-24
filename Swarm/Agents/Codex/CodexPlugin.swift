@@ -16,7 +16,7 @@ struct CodexPlugin: AgentPlugin {
     /// Each codex process in a pane, with the newest rollout begun in its folder.
     var scanScript: String? {
         #"""
-        for pid in $(pgrep -x codex 2>/dev/null); do
+        for pid in $(printf '%s\n' "$PS" | awk '{ n = $3; sub(/.*\//, "", n) } n == "codex" { print $1 }'); do
           tm=$(pane_of "$pid"); [ -n "$tm" ] || continue
           cwd=$(cwd_of "$pid")
           f=$(\#(CodexTranscripts.findScript))

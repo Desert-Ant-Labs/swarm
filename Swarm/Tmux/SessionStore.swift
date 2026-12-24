@@ -144,6 +144,13 @@ final class SessionStore {
     @ObservationIgnored private var failingSince: [String: Date] = [:]
     @ObservationIgnored private var publishing: Task<Void, Never>?
     @ObservationIgnored private var isPolling = false
+    /// How often each host looks for changes.
+    @ObservationIgnored var pace = HostScan.Pace.watching {
+        didSet {
+            guard pace != oldValue else { return }
+            for monitor in monitors.values { control { [pace] in await monitor.setPace(pace) } }
+        }
+    }
 
     /// Keeps every host watched while the app is in front.
     func startPolling() {
@@ -209,7 +216,7 @@ final class SessionStore {
     private func monitor(for name: String) -> HostMonitor {
         if let monitor = monitors[name] { return monitor }
         let hosts = hosts
-        let monitor = HostMonitor(name: name, resolve: { hosts.host(named: $0) }, interval: interval)
+        let monitor = HostMonitor(name: name, resolve: { hosts.host(named: $0) }, interval: interval, pace: pace)
         monitors[name] = monitor
         if hostState[name] == nil { hostState[name] = .scanning }
         listeners[name] = Task { [weak self] in

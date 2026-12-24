@@ -138,7 +138,9 @@ struct ClaudeTranscripts: TranscriptSource {
 
     /// Prints 1 when Claude Code on the host can bill an API key: no plan login, an approved
     /// key, or a key helper. A rejected or unanswered key is never used over the login.
-    private static let keyUsableScript = #"perl -MJSON::PP -0777 -e 'my $c = eval { decode_json(<>) } || {}; my $s = eval { open my $f, "<", "$ENV{HOME}/.claude/settings.json" or die; local $/; decode_json(<$f>) } || {}; print((!$c->{oauthAccount} || @{$c->{customApiKeyResponses}{approved} // []} || $s->{apiKeyHelper}) ? 1 : 0)' "$HOME/.claude.json" 2>/dev/null"#
+    /// Matched as text, since every open chat asks each few seconds and parsing the file, often
+    /// half a megabyte, took 80ms. A quote inside a string has a backslash, so only keys match.
+    static let keyUsableScript = #"perl -0777 -e 'my $c = <>; my $s = ""; if (open my $f, "<", "$ENV{HOME}/.claude/settings.json") { $s = <$f> } print(($c !~ /(?<!\\)"oauthAccount"\s*:\s*\{/ || $c =~ /(?<!\\)"customApiKeyResponses"\s*:\s*\{[^{}]*"approved"\s*:\s*\[\s*"/ || $s =~ /(?<!\\)"apiKeyHelper"\s*:\s*"[^"]/) ? 1 : 0)' "$HOME/.claude.json" 2>/dev/null"#
 
     /// Background tasks across the whole transcript, read by perl on the host: a run's
     /// start, its id and output file from the result, its task_status records, and the
