@@ -35,6 +35,33 @@ struct WritingTests {
         #expect(TextMerge.merge(base: change.after, ours: "one\nTWO mine\nthree\nfour\nfive", theirs: change.before) == nil)
     }
 
+    /// Hidden once seen, by itself or with its button, and still there to undo. The next change
+    /// is pointed out on its own.
+    @MainActor @Test func aSeenChangeStopsShowingAndCanStillBeUndone() {
+        let doc = RemoteDocument.shared(host: Host(name: "seen-change-test", address: ""), path: "/tmp/a.md")
+        doc.text = "a\nb"
+        doc.demoHostChange { $0 + "\nc" }
+        #expect(doc.newChange == doc.hostChange && doc.newChange != nil)
+        doc.markNewsSeen()
+        #expect(doc.newChange == nil && doc.hostChange?.before == "a\nb")
+        doc.demoHostChange { $0 + "\nd" }
+        #expect(doc.newChange?.before == "a\nb\nc")
+    }
+
+    /// Undo needs no question first: Redo puts the change back, with what was typed meanwhile.
+    @MainActor @Test func anUndoneChangeCanBePutBack() async {
+        let doc = RemoteDocument.shared(host: Host(name: "redo-change-test", address: ""), path: "/tmp/a.md")
+        doc.text = "one\ntwo\nthree\nfour"
+        doc.demoHostChange { $0.replacingOccurrences(of: "one", with: "ONE") }
+        guard let change = doc.hostChange else { Issue.record("no change"); return }
+        #expect(doc.takeOut() && doc.text == "one\ntwo\nthree\nfour" && doc.news == .undone(change))
+        doc.text += ", mine"
+        #expect(doc.putBack() && doc.text == "ONE\ntwo\nthree\nfour, mine" && doc.news == .changed(change))
+        // Typing over the lines leaves nothing to put back or take out.
+        doc.text = "ONE mine\ntwo\nthree\nfour"
+        #expect(!doc.takeOut())
+    }
+
     private func lock(_ text: String, at start: Int) -> LineLock {
         LineLock(id: "lock_A", path: "a.md", start: start, end: start + text.components(separatedBy: "\n").count - 1, label: nil,
                  anchor: "", inline: false, text: text)

@@ -35,9 +35,26 @@ final class RemoteDocument: Identifiable {
     private(set) var version = 0
     /// A host version that clashed with unsaved edits, so it isn't merged again on every check.
     private var clashed: Date?
-    /// What changed the file on the host while it was open here, such as a chat's edit, until
-    /// it's undone or kept.
-    private(set) var hostChange: HostChange?
+    /// What last changed the file on the host while it was open here, such as a chat's edit,
+    /// which can be undone.
+    private(set) var hostChange: HostChange? {
+        didSet {
+            changeSeen = false
+            undoneChange = nil
+        }
+    }
+    /// The change just taken back out, which Redo puts back.
+    private(set) var undoneChange: HostChange?
+    /// The change was looked at or put away: it no longer shows in the text.
+    private(set) var changeSeen = false
+    /// The change to point out, until it's been seen.
+    var newChange: HostChange? { changeSeen ? nil : hostChange }
+    /// What the pane says about the file for a moment.
+    var news: News? { newChange.map(News.changed) ?? undoneChange.map(News.undone) }
+
+    enum News: Equatable {
+        case changed(HostChange), undone(HostChange)
+    }
     /// Told of each save, with the text before and after, by what keeps something about the file
     /// in step, such as a chat's locks.
     @ObservationIgnored var onSave: ((_ before: String, _ after: String) -> Void)?
@@ -239,8 +256,8 @@ final class RemoteDocument: Identifiable {
             clashed = current
             return
         }
-        // Several edits in a row, as in one reply, are one change to undo.
-        let before = hostChange.flatMap { $0.after == savedText ? $0.before : nil } ?? savedText
+        // Several edits in a row, as in one reply, are one change to undo, until it's been seen.
+        let before = newChange.flatMap { $0.after == savedText ? $0.before : nil } ?? savedText
         hostChange = before == theirs ? nil : HostChange(before: before, after: theirs)
         savedText = theirs
         text = merged
@@ -256,16 +273,43 @@ final class RemoteDocument: Identifiable {
     /// the same lines.
     @discardableResult
     func undoHostChange() async -> Bool {
-        guard let change = hostChange,
-              let undone = TextMerge.merge(base: change.after, ours: text, theirs: change.before) else { return false }
-        hostChange = nil
-        text = undone
-        version += 1
+        guard takeOut() else { return false }
         await save()
         return true
     }
 
-    func keepHostChange() { hostChange = nil }
+    func takeOut() -> Bool {
+        guard let change = hostChange,
+              let undone = TextMerge.merge(base: change.after, ours: text, theirs: change.before) else { return false }
+        hostChange = nil
+        undoneChange = change
+        text = undone
+        version += 1
+        return true
+    }
+
+    /// Puts back a change that was undone; false when what was typed since changed the same lines.
+    @discardableResult
+    func redoHostChange() async -> Bool {
+        guard putBack() else { return false }
+        await save()
+        return true
+    }
+
+    func putBack() -> Bool {
+        guard let change = undoneChange,
+              let redone = TextMerge.merge(base: change.before, ours: text, theirs: change.after) else { return false }
+        hostChange = change
+        text = redone
+        version += 1
+        return true
+    }
+
+    /// Stops pointing the change out. It can still be undone.
+    func markNewsSeen() {
+        changeSeen = true
+        undoneChange = nil
+    }
 
     /// Puts another text in place of the file's, and saves it.
     func replace(with new: String) async {
@@ -293,15 +337,19 @@ struct HostChange: Equatable, Sendable {
     let before: String
     let after: String
 
-    /// Lines added and taken out.
-    var counts: (added: Int, removed: Int) {
+    /// How many lines it put in and took out, counted once: views read them as they draw.
+    let added: Int, removed: Int
+
+    init(before: String, after: String) {
+        self.before = before
+        self.after = after
         let diff = after.components(separatedBy: "\n").difference(from: before.components(separatedBy: "\n"))
-        return (diff.insertions.count, diff.removals.count)
+        added = diff.insertions.count
+        removed = diff.removals.count
     }
 
     /// "Claude changed 3 lines", or "3 lines changed on studio" when it wasn't the chat's doing.
     func summary(by who: String?, on host: String) -> String {
-        let (added, removed) = counts
         let n = max(added, removed)
         let verb = removed == 0 ? "added" : added == 0 ? "removed" : "changed"
         let lines = "\(n) \(n == 1 ? "line" : "lines")"

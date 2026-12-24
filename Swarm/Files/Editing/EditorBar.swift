@@ -143,7 +143,7 @@ struct EditorTints: View {
             Color.clear
             ForEach(marks) { mark in
                 if let frame = editor.frames[mark.id] {
-                    RoundedRectangle.rounded(Radius.s)
+                    RoundedRectangle.rounded(Radius.xs)
                         .fill(mark.kind == .change ? Theme.Diff.addedLine : Theme.fill.opacity(0.55))
                         .frame(width: frame.width + Space.s * 2, height: frame.height + Space.xs * 2)
                         .offset(x: frame.minX - Space.s, y: frame.minY - Space.xs)

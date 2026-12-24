@@ -20,7 +20,8 @@ enum Space {
 }
 
 enum Radius {
-    /// Small image previews: a link's image, a file's.
+    /// Small image previews: a link's image, a file's. And a tint behind lines of text, which
+    /// anything rounder turns into a pill.
     static let xs: CGFloat = 6
     static let s: CGFloat = 10
     /// An attachment's thumbnail in the composer.

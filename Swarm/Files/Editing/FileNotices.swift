@@ -6,14 +6,18 @@ extension EnvironmentValues {
 }
 
 /// What happened to the open file on its host, over the text: a change that came in, with Undo,
-/// or one that clashes with yours, with the choice between them. One glass capsule: buttons in
-/// the glass style each take the app's near-black tint on the Mac.
+/// one that was undone, with Redo, or one that clashes with yours, with the choice between them.
+/// It goes by itself once it's been seen, except for a clash. One glass capsule: buttons in the
+/// glass style each take the app's near-black tint on the Mac.
 struct FileNotice: View {
     let doc: RemoteDocument
     /// The agent that made the change, when it was at work.
     let changedBy: String?
+    /// The pointer is over it, so it stays.
+    @Binding var held: Bool
     let show: () -> Void
-    @State private var undoFailed = false
+    /// Why Undo or Redo couldn't.
+    @State private var failed: String?
 
     #if os(macOS)
     /// Over the bottom, with the app's other floating bars: under the toolbar it reads as a
@@ -24,7 +28,7 @@ struct FileNotice: View {
     /// Between the notice and the format bar under it.
     static let gap = Space.row
     #else
-    /// Clear of the keyboard and its bar.
+    /// While editing, clear of the keyboard and its bar.
     static let edge = VerticalEdge.top
     static let height: CGFloat = 36
     /// Between the notice and the bar over it.
@@ -44,45 +48,52 @@ struct FileNotice: View {
                 .menuStyle(.button)
                 .menuIndicator(.hidden)
                 .noticeGlass()
-            } else if let change = doc.hostChange {
-                HStack(spacing: 0) {
-                    Button(action: show) {
-                        label(undoFailed ? "You've edited these lines since" : change.summary(by: changedBy, on: doc.host.name),
-                              symbol: "pencil.line")
-                            .padding(.trailing, Space.s)
+            } else {
+                switch doc.news {
+                case .changed(let change):
+                    HStack(spacing: 0) {
+                        Button(action: show) { label(failed ?? change.summary(by: changedBy, on: doc.host.name), symbol: "pencil.line") }
+                            .help("Show the Change")
+                        action("Undo") { await doc.undoHostChange() }
                     }
-                    .help("Show the Change")
-                    Divider().frame(height: Space.m)
-                    if !undoFailed {
-                        Button {
-                            Haptics.tap()
-                            Task { undoFailed = await !doc.undoHostChange() }
-                        } label: {
-                            Text("Undo")
-                                .padding(.leading, Space.s)
-                                .frame(maxHeight: .infinity)
-                                .contentShape(.rect)
-                        }
-                        .fixedSize(horizontal: true, vertical: false)
+                    .noticeGlass(Theme.Diff.addedLine)
+                case .undone:
+                    HStack(spacing: 0) {
+                        label(failed ?? "Change undone", symbol: "arrow.uturn.backward")
+                        action("Redo") { await doc.redoHostChange() }
                     }
-                    Button { doc.keepHostChange() } label: {
-                        Image(systemName: "xmark")
-                            .imageScale(.small)
-                            .foregroundStyle(.secondary)
-                            .frame(width: Self.height, height: Self.height)
-                            .contentShape(.rect)
-                    }
-                    .accessibilityLabel("Keep the Change")
-                    .help("Keep the Change")
+                    .noticeGlass()
+                case nil: EmptyView()
                 }
-                .noticeGlass(Theme.Diff.addedLine)
             }
         }
+        .onHover { held = $0 }
+        .onDisappear { held = false }
         .buttonStyle(.plain)
         .font(.subheadline.weight(.medium))
         .lineLimit(1)
         .transition(.move(edge: Self.edge == .top ? .top : .bottom).combined(with: .opacity))
-        .onChange(of: doc.hostChange) { undoFailed = false }
+        .onChange(of: doc.news) { failed = nil }
+    }
+
+    /// The notice's one button, which goes when what was typed since is in its way. Undo asks
+    /// nothing first, since Redo takes it back.
+    @ViewBuilder private func action(_ title: String, run: @escaping () async -> Bool) -> some View {
+        if failed == nil {
+            Divider().frame(height: Space.m).padding(.leading, Space.sm)
+            Button {
+                Haptics.tap()
+                Task { if await !run() { failed = "You've edited these lines since" } }
+            } label: {
+                Text(title)
+                    .padding(.horizontal, Space.m)
+                    .frame(maxHeight: .infinity)
+                    .contentShape(.rect)
+            }
+            .fixedSize(horizontal: true, vertical: false)
+        } else {
+            Spacer().frame(width: Space.sm)
+        }
     }
 
     /// The capsule's words, tall enough to press anywhere along it.

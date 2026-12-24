@@ -47,6 +47,10 @@ struct TextPane: View {
     @State private var changedBy: String?
     @State private var agentWorkedAt: Date?
     @State private var showsChange = false
+    /// Changed lines on screen in the preview, by block.
+    @State private var changedInView: Set<Int> = []
+    @State private var noticeHeld = false
+    @Environment(\.scenePhase) private var scenePhase
     @State private var showsVersions = false
     @State private var debounce: Task<Void, Never>?
     @Environment(\.isRegularWidth) private var isRegularWidth
@@ -89,12 +93,13 @@ struct TextPane: View {
         Group {
             content
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                // With room of its own rather than over the text, so it doesn't hide the lines it's about.
-                .safeAreaInset(edge: FileNotice.edge, spacing: 0) {
+                // With room of its own rather than over the text, so it doesn't hide the lines it's
+                // about, and at the end, so the text stays where it is as the notice goes.
+                .safeAreaInset(edge: .bottom, spacing: 0) {
                     if !presenting, mode == .preview, showsNotice {
                         notice
                             .padding(.horizontal, Space.m)
-                            .padding(FileNotice.edge == .top ? .top : .bottom, FileNotice.edge == .top ? FileNotice.gap : FormatBar.margin)
+                            .padding(.bottom, FormatBar.margin)
                     }
                 }
                 .scrollEdgeEffectStyle(.soft, for: [.top, .bottom])
@@ -124,7 +129,13 @@ struct TextPane: View {
                     }
                 }
         }
-        .animation(Motion.gentle, value: doc.hostChange)
+        .animation(Motion.gentle, value: doc.news)
+        .task(id: seenNews) {
+            // Once it's been in front of someone for a while, it's news no more.
+            guard seenNews != nil else { return }
+            try? await Task.sleep(for: Self.seenAfter)
+            if !Task.isCancelled { doc.markNewsSeen() }
+        }
         .animation(Motion.gentle, value: doc.conflict)
         .sheet(isPresented: $showsChange) {
             if let change = doc.hostChange {
@@ -143,7 +154,7 @@ struct TextPane: View {
             let recent = agentWorkedAt.map { Date.now.timeIntervalSince($0) < 10 } ?? false
             changedBy = chat.flatMap { $0.working || recent ? $0.agent.shortName : nil }
         }
-        .onChange(of: MarkSource(text: mode == .preview ? "" : doc.text, locks: lockBook?.stored ?? [], change: doc.hostChange)) { updateMarks() }
+        .onChange(of: MarkSource(text: mode == .preview ? "" : doc.text, locks: lockBook?.stored ?? [], change: doc.newChange)) { updateMarks() }
         .onChange(of: mode) { old, new in
             if new == .preview {
                 editLine = nil; findRequest = 0
@@ -182,6 +193,7 @@ struct TextPane: View {
             } else if DebugFlag.fileChange.isSet {
                 agentWorkedAt = .now
                 doc.demoHostChange { $0.replacingOccurrences(of: "Our 18 specialized models run up to 3x faster than generic runtimes, on the device.", with: "Our 18 specialized models run on the device, up to 3x faster than generic runtimes.\n\nThey start in under a second.") }
+                if DebugFlag.fileChange.value == "undone" { _ = doc.takeOut() }
             }
             #endif
         }
@@ -210,7 +222,7 @@ struct TextPane: View {
 
     private func updateMarks() {
         guard mode != .preview, doc.isMarkdown else { return }
-        let changed = doc.hostChange?.lines(in: doc.text) ?? []
+        let changed = doc.newChange?.lines(in: doc.text) ?? []
         marks = changed.map { EditorMark(lines: $0, kind: .change) }
             + locks(in: doc.text).map { EditorMark(lines: $0.start...max($0.start, $0.end), kind: .lock($0)) }
         // The text view takes the text in this same update, and the marks after it.
@@ -362,6 +374,9 @@ struct TextPane: View {
                         withAnimation(Motion.quick) { selection.begin() }
                     }
                 }
+                if !presenting, doc.hostChange != nil {
+                    Button("Last Change…", systemImage: "pencil.line") { showsChange = true }
+                }
                 if !presenting, chat?.historyPath(doc.path) != nil {
                     Button("Versions…", systemImage: "clock.arrow.circlepath") { showsVersions = true }
                 }
@@ -430,9 +445,26 @@ struct TextPane: View {
         }
     }
 
-    private var showsNotice: Bool { doc.conflict || doc.hostChange != nil }
+    private var showsNotice: Bool { doc.conflict || doc.news != nil }
 
-    private var notice: some View { FileNotice(doc: doc, changedBy: changedBy) { showsChange = true } }
+    /// How long a change stays pointed out while its lines are on screen: time to notice it from
+    /// the chat beside it, and then read it.
+    private static let seenAfter: Duration = .seconds(30)
+
+    /// The change someone is looking at: its lines on screen, in the window in front, and nothing
+    /// open over it or pointing at its notice. A change further down waits until it's scrolled to.
+    private var seenNews: RemoteDocument.News? {
+        guard let news = doc.news, scenePhase == .active, !showsChange, !noticeHeld, !doc.conflict else { return nil }
+        guard case .changed(let change) = news else { return news }
+        let inView = switch mode {
+        case .preview: !changedInView.isEmpty
+        case .edit, .split: !changedInView.isEmpty || marks.contains { $0.kind == .change && editor.frames[$0.id] != nil }
+        }
+        // Code has no tints, and lines only taken out leave nothing to look at.
+        return inView || !doc.isMarkdown || change.added == 0 ? news : nil
+    }
+
+    private var notice: some View { FileNotice(doc: doc, changedBy: changedBy, held: $noticeHeld) { showsChange = true } }
 
     private var editorView: some View {
         SourceEditor(text: $doc.text, fileName: doc.name, proseSize: doc.isMarkdown ? Self.baseSize : nil,
@@ -505,6 +537,19 @@ struct TextPane: View {
         URL(fileURLWithPath: (doc.path as NSString).deletingLastPathComponent, isDirectory: true)
     }
 
+    /// What a block's background says about it.
+    private enum BlockTint: Equatable {
+        case chosen, changed, locked(String)
+
+        var color: Color {
+            switch self {
+            case .chosen: Theme.accent.opacity(0.08)
+            case .changed: Theme.Diff.addedLine
+            case .locked: Theme.fill.opacity(0.55)
+            }
+        }
+    }
+
     private var markdownView: some View {
         let (properties, body) = FrontMatter.split(preview)
         let bodyStart = preview.components(separatedBy: "\n").count - body.components(separatedBy: "\n").count + 1
@@ -512,17 +557,26 @@ struct TextPane: View {
         let base = markdownBaseURL
         let selecting = selection.isActive && !presenting
         let locks = locks(in: preview)
-        let changed = presenting ? [] : doc.hostChange?.lines(in: preview) ?? []
+        let changed = presenting ? [] : doc.newChange?.lines(in: preview) ?? []
+        let tints = blocks.map { block -> BlockTint? in
+            let lines = block.line...max(block.line, block.endLine)
+            if selecting, selection.selected.contains(block.id) { return .chosen }
+            if changed.contains(where: { $0.overlaps(lines) }) { return .changed }
+            return locks.first { $0.overlaps(lines.lowerBound, lines.upperBound) }.map { .locked($0.id) }
+        }
         return ScrollView {
             VStack(alignment: .leading, spacing: Space.l) {
                 if !properties.isEmpty { FrontMatterView(properties: properties) }
                 // A view per block, so each can open the editor at its line or be selected for export.
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(Array(blocks.enumerated()), id: \.element.id) { index, block in
-                        let isChosen = selecting && selection.selected.contains(block.id)
+                        let tint = tints[index]
+                        let isChosen = tint == .chosen, isChanged = tint == .changed
+                        // Neighbors with the same tint share one.
+                        let joinsAbove = tint != nil && index > 0 && tints[index - 1] == tint
+                        let joinsBelow = tint != nil && index < blocks.count - 1 && tints[index + 1] == tint
                         let blockLines = block.line...max(block.line, block.endLine)
                         let blockLock = locks.first { $0.overlaps(blockLines.lowerBound, blockLines.upperBound) }
-                        let isChanged = changed.contains { $0.overlaps(blockLines) }
                         let topPad = index == 0 ? 0 : max(Self.topMargin(block, size: bodySize) - Self.bottomMargin(blocks[index - 1], size: bodySize), 0)
                         let bottomPad = index == blocks.count - 1 ? 0 : Self.bottomMargin(block, size: bodySize)
                         HStack(alignment: .top, spacing: Space.m) {
@@ -543,16 +597,26 @@ struct TextPane: View {
                         .padding(.top, topPad)
                         .padding(.bottom, bottomPad)
                         .background {
-                            if isChosen || isChanged || blockLock != nil {
-                                RoundedRectangle.rounded(Radius.m)
-                                    .fill(isChosen ? Theme.accent.opacity(0.08) : isChanged ? Theme.Diff.addedLine : Theme.fill.opacity(0.55))
+                            if let tint {
+                                UnevenRoundedRectangle(topLeadingRadius: joinsAbove ? 0 : Radius.xs,
+                                                       bottomLeadingRadius: joinsBelow ? 0 : Radius.xs,
+                                                       bottomTrailingRadius: joinsBelow ? 0 : Radius.xs,
+                                                       topTrailingRadius: joinsAbove ? 0 : Radius.xs, style: .continuous)
+                                    .fill(tint.color)
                                     .padding(.horizontal, -Space.s)
-                                    .padding(.top, max(topPad - Space.xs, 0))
-                                    .padding(.bottom, max(bottomPad - Space.xs, 0))
+                                    .padding(.top, joinsAbove ? 0 : topPad - Space.xs)
+                                    .padding(.bottom, joinsBelow ? 0 : bottomPad - Space.xs)
+                                    // A little of it is enough: a long table never shows half.
+                                    .onScrollVisibilityChange(threshold: 0.05) { visible in
+                                        if visible, isChanged { changedInView.insert(block.id) } else { changedInView.remove(block.id) }
+                                    }
+                                    .onDisappear { changedInView.remove(block.id) }
+                                    // A view of its own for a change, so it's told of a block in sight already.
+                                    .id(isChanged)
                             }
                         }
                         .overlay(alignment: .topLeading) {
-                            if let blockLock, !selecting, !presenting {
+                            if let blockLock, !selecting, !presenting, !joinsAbove || isChanged {
                                 LockMark(lock: blockLock) { unlock(blockLock) }
                                     .offset(x: -Space.s - LockMark.width, y: topPad + 3)
                             }
