@@ -35,6 +35,7 @@ struct LinuxScriptDump {
             "scan-skip.sh": HostScan.script(sockets: [Self.socket], log: .skip, cleanup: false),
             "scan-cleanup.sh": HostScan.script(sockets: [Self.socket], log: .from(nil), cleanup: true),
             "model-location.sh": DesertAntStorage.readScript,
+            "model-delete.sh": DesertAntDownloads.deleteScript("qwen3.5-4b"),
             "agy-models.sh": AntigravityTranscripts.modelsScript,
             "stream.sh": HostScan.streamScript(sockets: [Self.socket], log: nil, cleanup: false),
             "commands.sh": HostCommands.stream.script,

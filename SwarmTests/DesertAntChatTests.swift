@@ -705,6 +705,15 @@ struct DesertAntDownloadsTests {
         #expect(found["qwen3.5-9b"]?.fraction == nil)
     }
 
+    @Test func deletingSaysWhyAModelStays() {
+        #expect(DesertAntDownloads.deleteProblem(#"{ "model" : "qwen3.5-4b", "removed" : true, "freed" : "2.3GB" }"#) == nil)
+        // Its files were gone already, such as deleted in a terminal.
+        #expect(DesertAntDownloads.deleteProblem(#"{ "model" : "qwen3.5-4b", "removed" : false }"#) == nil)
+        #expect(DesertAntDownloads.deleteProblem("@used\n") == "A chat or server is using it.")
+        #expect(DesertAntDownloads.deleteProblem("Error: Couldn't delete it.\n") == "Couldn't delete it.")
+        #expect(DesertAntDownloads.deleteProblem("") == "The Desert Ant CLI didn't answer.")
+    }
+
     @Test func onlyPlainModelIdsGoIntoScripts() {
         #expect(DesertAntDownloads.isPlain("qwen3.5-4b"))
         #expect(!DesertAntDownloads.isPlain("a'; rm -rf ~"))

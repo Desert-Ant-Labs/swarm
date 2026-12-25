@@ -91,7 +91,7 @@ enum DebugFlag: String, CaseIterable {
     /// Demo mode: the chat looks as it does with an image dragged over it.
     case demoDrop = "SWARM_DEMO_DROP"
     /// Demo mode: Model Location is open in the Model sheet, or in New Session. With `list`, the
-    /// models are, with one to download picked in New Session.
+    /// models are, with one to download picked in New Session; with `delete`, deleting one asks.
     case demoModelLocation = "SWARM_DEMO_MODEL_LOCATION"
     /// An image file on this device, open as an image in the conversation is.
     case openImage = "SWARM_OPEN_IMAGE"

@@ -25,6 +25,8 @@ protocol ModelCatalog: Sendable {
     /// Starts downloading `id` in the background on the machine; false when it didn't start.
     func download(_ id: String, standard: Bool, on host: Host) async -> Bool
     func cancelDownload(_ id: String, on host: Host) async
+    /// Deletes the model's files from the machine: nil when they're gone, else why not.
+    func delete(_ id: String, on host: Host) async -> String?
 }
 
 /// `da pull` run in the background on the session's machine, so a download goes on with the app
@@ -113,6 +115,34 @@ enum DesertAntDownloads {
             rm -f "$d/\(id).pid" "$d/\(id).exit" "$d/\(id).log"
             """), retry: .unsent)
     }
+
+    /// Deletes the model, every edition of it, unless a chat or a server runs it: those would
+    /// download it again the next time they load it.
+    static func delete(_ id: String) -> RemoteCommand<String?> {
+        RemoteCommand(.script(deleteScript(id)), timeout: 60, retry: .unsent, parse: deleteProblem)
+    }
+
+    static func deleteScript(_ id: String) -> String {
+        """
+        \(path)
+        for f in "$HOME"/.cache/desert-ant/status/*.json "$HOME"/.cache/desert-ant/servers/*.json; do
+          [ -f "$f" ] || continue
+          pid=${f##*/}; kill -0 "${pid%.json}" 2>/dev/null || continue
+          if tr -d ' \\n' < "$f" | grep -qF '"model":"\(id)"'; then echo '\(inUse)'; exit 0; fi
+        done
+        da rm '\(id)' --force --json 2>&1; true
+        """
+    }
+
+    private static let inUse = "@used"
+
+    static func deleteProblem(_ output: String) -> String? {
+        let text = output.trimmingCharacters(in: .whitespacesAndNewlines)
+        if text == inUse { return "A chat or server is using it." }
+        if let o = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any], o["removed"] is Bool { return nil }
+        guard let line = text.split(separator: "\n").first else { return "The Desert Ant CLI didn't answer." }
+        return line.hasPrefix("Error: ") ? String(line.dropFirst(7)) : String(line)
+    }
 }
 
 extension DesertAntTranscripts: ModelCatalog {
@@ -139,5 +169,15 @@ extension DesertAntTranscripts: ModelCatalog {
     func cancelDownload(_ id: String, on host: Host) async {
         guard DesertAntDownloads.isPlain(id) else { return }
         _ = try? await ConnectionPool.shared.run(DesertAntDownloads.cancel(id), on: host)
+    }
+
+    func delete(_ id: String, on host: Host) async -> String? {
+        #if DEBUG
+        if DemoMode.isOn { return nil }
+        #endif
+        guard DesertAntDownloads.isPlain(id) else { return "Its name can't be used in a command." }
+        do {
+            return try await ConnectionPool.shared.run(DesertAntDownloads.delete(id), on: host)
+        } catch { return "\(host.name) didn't answer." }
     }
 }

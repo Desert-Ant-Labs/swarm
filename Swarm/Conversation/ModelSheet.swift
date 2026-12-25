@@ -11,6 +11,11 @@ struct ModelSheet: View {
     /// Downloads asked for that the machine hasn't reported yet.
     @State private var starting: Set<String> = []
     @State private var failedToStart: Set<String> = []
+    /// Asked about before its files go.
+    @State private var askingToDelete: AgentModel?
+    @State private var deleting: Set<String> = []
+    /// Why a model is still here after deleting it, by model id.
+    @State private var notDeleted: [String: String] = [:]
     @State private var location: ModelLocation?
     @State private var choosingLocation = false
 
@@ -86,6 +91,12 @@ struct ModelSheet: View {
                     }
                 }
             }
+            .alert("Delete \(askingToDelete?.name ?? "")?", isPresented: Binding(presenting: $askingToDelete), presenting: askingToDelete) { m in
+                Button("Delete", role: .destructive) { delete(m) }
+                Button("Cancel", role: .cancel) {}
+            } message: { m in
+                Text("This deletes its files\(m.detail.map { " (\($0))" } ?? "") from \(host). You can download it again.")
+            }
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
@@ -96,7 +107,10 @@ struct ModelSheet: View {
         .task { await follow() }
         .task {
             #if DEBUG
-            if DebugFlag.demoModelLocation.isSet, DebugFlag.demoModelLocation.value != "list" { try? await Task.sleep(for: .seconds(1)); choosingLocation = true }
+            if DebugFlag.demoModelLocation.value == "delete" {
+                try? await Task.sleep(for: .seconds(2))
+                askingToDelete = models.last(where: \.onMachine)
+            } else if DebugFlag.demoModelLocation.isSet, DebugFlag.demoModelLocation.value != "list" { try? await Task.sleep(for: .seconds(1)); choosingLocation = true }
             #endif
             await readLocation()
         }
@@ -109,27 +123,46 @@ struct ModelSheet: View {
 
     // MARK: - Rows
 
-    /// A model on the machine: the row switches to it.
+    /// A model on the machine: the row switches to it, and the ones the chat doesn't run can go.
     private func installed(_ m: AgentModel) -> some View {
         let current = conversation.isCurrent((m.id, m.name))
-        return Button {
-            guard !current else { return }
-            Task { await conversation.setModel(m.id) }
-            dismiss()
-        } label: {
-            HStack(spacing: Space.m) {
-                title(m.name, detail: m.detail.map { Text($0) })
-                Spacer(minLength: Space.m)
+        return HStack(spacing: Space.m) {
+            Button {
+                guard !current else { return }
+                Task { await conversation.setModel(m.id) }
+                dismiss()
+            } label: {
+                HStack(spacing: Space.m) {
+                    title(m.name, detail: notDeleted[m.id].map { Text($0).foregroundStyle(Theme.attention) } ?? m.detail.map { Text($0) })
+                    Spacer(minLength: Space.m)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(deleting.contains(m.id))
+            .accessibilityAddTraits(current ? .isSelected : [])
+            Group {
                 if current {
                     Image(systemName: "checkmark")
                         .font(.body.weight(.semibold))
                         .foregroundStyle(.tint)
+                        .accessibilityHidden(true)
+                } else if deleting.contains(m.id) {
+                    ProgressView().controlSize(.small)
+                } else {
+                    Button { askingToDelete = m } label: {
+                        Image(systemName: "trash")
+                            .foregroundStyle(.secondary)
+                            .frame(width: DownloadRing.size, height: DownloadRing.size)
+                            .contentShape(Rectangle().inset(by: -Space.s))
+                    }
+                    .buttonStyle(.plain)
+                    .help("Delete \(m.name)")
+                    .accessibilityLabel("Delete \(m.name)")
                 }
             }
-            .contentShape(Rectangle())
+            .frame(width: DownloadRing.size)
         }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(current ? .isSelected : [])
     }
 
     /// A model to download: a small button, then its progress. Once it's here, it's in the list above.
@@ -223,6 +256,20 @@ struct ModelSheet: View {
                 starting.remove(m.id)
                 failedToStart.insert(m.id)
             }
+        }
+    }
+
+    private func delete(_ m: AgentModel) {
+        guard let catalog = conversation.catalog else { return }
+        notDeleted[m.id] = nil
+        deleting.insert(m.id)
+        Task {
+            notDeleted[m.id] = await catalog.delete(m.id, on: conversation.host)
+            // New Session's saved list for the machine still has it.
+            UserDefaults.standard.removeObject(forKey: DefaultsKey.newSessionModels(host: host, agent: conversation.agent.kind.rawValue))
+            await conversation.loadModels()
+            deleting.remove(m.id)
+            await readLocation()
         }
     }
 

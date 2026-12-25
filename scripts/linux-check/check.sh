@@ -214,6 +214,19 @@ if [ -f "$S/model-location.sh" ]; then
     && pass "model location reads the room left" || bad "model location: $out"
 fi
 
+# ---- Deleting a model: not one a running chat has, with a stand-in for da ----------------------
+if [ -f "$S/model-delete.sh" ]; then
+  st="$HOME/.cache/desert-ant/status"; mkdir -p "$HOME/.local/bin" "$st"
+  printf '#!/bin/sh\necho "$*" >> "$HOME/da-asked"; echo "{\\"removed\\": true}"\n' > "$HOME/.local/bin/da"; chmod +x "$HOME/.local/bin/da"
+  printf '{\n  "model" : "qwen3.5-4b"\n}' > "$st/$$.json"
+  used=$(run_script "$S/model-delete.sh" 2>&1); [ -e "$HOME/da-asked" ] && used="$used, and da ran"
+  # Another model's chat, and one that ended without removing its file.
+  printf '{"model":"qwen3.5-4b-other"}' > "$st/$$.json"; printf '{"model":"qwen3.5-4b"}' > "$st/99999999.json"
+  out=$(run_script "$S/model-delete.sh" 2>&1); rm "$HOME/.local/bin/da" "$st/$$.json" "$st/99999999.json"
+  [ "$used" = "@used" ] && [ "$out" = '{"removed": true}' ] && [ "$(cat "$HOME/da-asked")" = "rm qwen3.5-4b --force --json" ] \
+    && pass "a model in use isn't deleted" || bad "model delete: $used / $out"
+fi
+
 # ---- Antigravity's models: read once, then from the copy, with a stand-in for agy ---------------
 if [ -f "$S/agy-models.sh" ]; then
   mkdir -p "$HOME/.local/bin"
