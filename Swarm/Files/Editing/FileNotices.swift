@@ -7,8 +7,8 @@ extension EnvironmentValues {
 
 /// What happened to the open file on its host, over the text: a change that came in, with Undo,
 /// one that was undone, with Redo, or one that clashes with yours, with the choice between them.
-/// It goes by itself once it's been seen, except for a clash. One glass capsule: buttons in the
-/// glass style each take the app's near-black tint on the Mac.
+/// It goes with its cross, or by itself once it's been seen, except for a clash. One glass capsule:
+/// buttons in the glass style each take the app's near-black tint on the Mac.
 struct FileNotice: View {
     let doc: RemoteDocument
     /// The agent that made the change, when it was at work.
@@ -43,7 +43,6 @@ struct FileNotice: View {
                     Button("Use Theirs") { Task { await doc.takeTheirs() } }
                 } label: {
                     label("You and \(changedBy ?? doc.host.name) changed the same lines", symbol: "exclamationmark.triangle", opens: "chevron.down")
-                        .padding(.trailing, Space.sm)
                 }
                 .menuStyle(.button)
                 .menuIndicator(.hidden)
@@ -54,17 +53,15 @@ struct FileNotice: View {
                     HStack(spacing: 0) {
                         Button(action: show) { label(failed ?? change.summary(by: changedBy, on: doc.host.name), symbol: "pencil.line") }
                             .help("Show the Change")
-                        if change.canUndo {
-                            action("Undo") { await doc.undoHostChange() }
-                        } else {
-                            Spacer().frame(width: Space.sm)
-                        }
+                        if change.canUndo { action("Undo") { await doc.undoHostChange() } }
+                        close
                     }
                     .noticeGlass(Theme.Diff.addedLine)
                 case .undone:
                     HStack(spacing: 0) {
                         label(failed ?? "Change undone", symbol: "arrow.uturn.backward")
                         action("Redo") { await doc.redoHostChange() }
+                        close
                     }
                     .noticeGlass()
                 case nil: EmptyView()
@@ -80,24 +77,42 @@ struct FileNotice: View {
         .onChange(of: doc.news) { failed = nil }
     }
 
-    /// The notice's one button, which goes when what was typed since is in its way. Undo asks
-    /// nothing first, since Redo takes it back.
+    /// Undo or Redo, which goes when what was typed since is in its way. Undo asks nothing first,
+    /// since Redo takes it back.
     @ViewBuilder private func action(_ title: String, run: @escaping () async -> Bool) -> some View {
         if failed == nil {
-            Divider().frame(height: Space.m).padding(.leading, Space.sm)
+            button { Task { if await !run() { failed = "You've edited these lines since" } } } label: {
+                Text(title).padding(.horizontal, Space.m)
+            }
+        }
+    }
+
+    /// Puts the notice and the green in the text away, and keeps the change.
+    private var close: some View {
+        button { doc.markNewsSeen() } label: {
+            Image(systemName: "xmark")
+                .imageScale(.small)
+                .foregroundStyle(.secondary)
+                .frame(width: Self.height)
+        }
+        .accessibilityLabel("Close")
+        .help("Close")
+    }
+
+    /// Set off by a line, so two in a row don't read as one.
+    private func button(run: @escaping () -> Void, @ViewBuilder label: () -> some View) -> some View {
+        HStack(spacing: 0) {
+            Divider().frame(height: Space.m)
             Button {
                 Haptics.tap()
-                Task { if await !run() { failed = "You've edited these lines since" } }
+                run()
             } label: {
-                Text(title)
-                    .padding(.horizontal, Space.m)
+                label()
                     .frame(maxHeight: .infinity)
                     .contentShape(.rect)
             }
-            .fixedSize(horizontal: true, vertical: false)
-        } else {
-            Spacer().frame(width: Space.sm)
         }
+        .fixedSize(horizontal: true, vertical: false)
     }
 
     /// The capsule's words, tall enough to press anywhere along it.
@@ -107,7 +122,7 @@ struct FileNotice: View {
             Text(text)
             if let opens { Image(systemName: opens).imageScale(.small).foregroundStyle(.secondary) }
         }
-        .padding(.leading, Space.sm)
+        .padding(.horizontal, Space.sm)
         .frame(maxHeight: .infinity)
         .contentShape(.rect)
     }
