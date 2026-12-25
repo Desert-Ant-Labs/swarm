@@ -71,14 +71,14 @@ enum DemoMode {
 
     /// The models the demo Mac fits, two on it, as `da models` lists them.
     nonisolated static let antModels = [
-        AgentModel(id: "qwen4-35b-a3b", name: "Qwen4 35B-A3B", detail: "21.3 GB", onMachine: true),
-        AgentModel(id: "gemma-4-e4b", name: "Gemma 4 E4B", detail: "5.1 GB", onMachine: true),
-        AgentModel(id: "muse-glimmer-1.5", name: "Muse Glimmer 1.5", detail: "17.44 GB"),
-        AgentModel(id: "diffusiongemma-26b", name: "DiffusionGemma 26B", detail: "11.37 GB"),
-        AgentModel(id: "inkling-2-mini", name: "Inkling-2-Mini", detail: "12.37 GB"),
-        AgentModel(id: "qwen3.5-9b", name: "Qwen3.5 9B", detail: "4.89 GB"),
-        AgentModel(id: "qwen3.5-4b", name: "Qwen3.5 4B", detail: "2.3 GB"),
-        AgentModel(id: "ministral-3-3b", name: "Ministral 3 3B", detail: "1.84 GB"),
+        AgentModel(id: "qwen4-35b-a3b", name: "Qwen4 35B-A3B", detail: "21.3GB", onMachine: true),
+        AgentModel(id: "gemma-4-e4b", name: "Gemma 4 E4B", detail: "5.1GB", onMachine: true),
+        AgentModel(id: "muse-glimmer-1.5", name: "Muse Glimmer 1.5", detail: "17.44GB"),
+        AgentModel(id: "diffusiongemma-26b", name: "DiffusionGemma 26B", detail: "11.37GB"),
+        AgentModel(id: "inkling-2-mini", name: "Inkling-2-Mini", detail: "12.37GB"),
+        AgentModel(id: "qwen3.5-9b", name: "Qwen3.5 9B", detail: "4.89GB"),
+        AgentModel(id: "qwen3.5-4b", name: "Qwen3.5 4B", detail: "2.3GB"),
+        AgentModel(id: "ministral-3-3b", name: "Ministral 3 3B", detail: "1.84GB"),
     ]
 
     static var modelLocation = ModelLocation(
@@ -88,7 +88,7 @@ enum DemoMode {
     /// One download partway, one that failed.
     nonisolated static let antDownloads = [
         "qwen3.5-9b": ModelDownload(model: "qwen3.5-9b", state: .downloading, completed: 3_120_000_000, total: 4_890_000_000),
-        "inkling-2-mini": ModelDownload(model: "inkling-2-mini", state: .failed, error: "Not enough free space on mac: 12.37 GB needed, 8.2 GB free."),
+        "inkling-2-mini": ModelDownload(model: "inkling-2-mini", state: .failed, error: "The connection was lost."),
     ]
 
     /// `da chat` asking before an edit: with v1.2's choices when `demoApproval` is set, or

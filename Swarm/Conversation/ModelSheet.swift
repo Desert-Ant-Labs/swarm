@@ -40,7 +40,11 @@ struct ModelSheet: View {
                         Section {
                             ForEach(more) { downloadable($0) }
                         } header: {
-                            Text("Download")
+                            HStack {
+                                Text("Download")
+                                Spacer(minLength: Space.m)
+                                if let room = location?.room { Text(room).fontWeight(.regular).monospacedDigit() }
+                            }
                         } footer: {
                             Text("Models download to \(host) and stay there. A download goes on when you close this.")
                         }
@@ -76,7 +80,7 @@ struct ModelSheet: View {
                 if let storage = conversation.agent.modelStorage {
                     ModelLocationView(storage: storage, agent: conversation.agent, host: conversation.host) {
                         Task {
-                            location = await ModelLocations.read(storage, on: conversation.host)
+                            await readLocation()
                             await conversation.loadModels()
                         }
                     }
@@ -92,9 +96,9 @@ struct ModelSheet: View {
         .task { await follow() }
         .task {
             #if DEBUG
-            if DebugFlag.demoModelLocation.isSet { try? await Task.sleep(for: .seconds(1)); choosingLocation = true }
+            if DebugFlag.demoModelLocation.isSet, DebugFlag.demoModelLocation.value != "list" { try? await Task.sleep(for: .seconds(1)); choosingLocation = true }
             #endif
-            if let storage = conversation.agent.modelStorage { location = await ModelLocations.read(storage, on: conversation.host) }
+            await readLocation()
         }
         #if os(macOS)
         .frame(minWidth: 460, idealWidth: 480, minHeight: 520, idealHeight: 620)
@@ -204,6 +208,11 @@ struct ModelSheet: View {
 
     // MARK: - Downloads
 
+    private func readLocation() async {
+        guard let storage = conversation.agent.modelStorage else { return }
+        location = await ModelLocations.read(storage, on: conversation.host)
+    }
+
     private func start(_ m: AgentModel) {
         guard let catalog = conversation.catalog else { return }
         failedToStart.remove(m.id)
@@ -233,7 +242,10 @@ struct ModelSheet: View {
         while !Task.isCancelled {
             if let found = await catalog.downloads(on: conversation.host) {
                 let finished = found.contains { $0.value.state == .done && (starting.contains($0.key) || downloads[$0.key]?.isRunning == true) }
-                if finished { await conversation.loadModels() }
+                if finished {
+                    await conversation.loadModels()
+                    await readLocation()
+                }
                 withAnimation(Motion.quick) {
                     downloads = found.filter { $0.value.state != .done }
                     starting.subtract(downloads.keys)

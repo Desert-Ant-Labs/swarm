@@ -19,6 +19,8 @@ struct NewSessionView: View {
     /// Counts Try Again's taps: part of the Model row's task id, so a tap reads the models again.
     @State private var modelsReload = 0
     @State private var choosingModelLocation = false
+    /// Room left on the machine for a model to download, such as "85GB free".
+    @State private var room: String?
     /// Whether the folder exists on the machine; nil until the check answers.
     @State private var folderExists: Bool?
     /// The name filled in from the folder, replaced while it's still what's in the field.
@@ -165,10 +167,11 @@ struct NewSessionView: View {
             guard DebugFlag.demoModelLocation.isSet else { return }
             agentKind = DesertAntPlugin().kind.rawValue
             try? await Task.sleep(for: .seconds(2))
-            choosingModelLocation = true
+            if DebugFlag.demoModelLocation.value == "list" { modelID = "muse-glimmer-1.5" } else { choosingModelLocation = true }
         }
         #endif
         .task(id: [hostName, agentKind, String(modelsReload)]) { await findModels() }
+        .task(id: [hostName, agentKind, String(modelsReload), String(hasModels)]) { await findRoom() }
         .task(id: [hostName, folder]) { await checkFolder() }
         .onChange(of: hostName) { old, new in
             if directory.isEmpty || directory == startFolder(on: old) {
@@ -209,7 +212,7 @@ struct NewSessionView: View {
             case .ready(let list) where !list.isEmpty:
                 Menu {
                     modelSection("Available", list.filter { $0.onMachine && $0.blocked == nil })
-                    modelSection("Download", list.filter { !$0.onMachine && $0.blocked == nil })
+                    modelSection(room.map { "Download (\($0))" } ?? "Download", list.filter { !$0.onMachine && $0.blocked == nil })
                     modelSection("Can\u{2019}t Run on \(hostName)", list.filter { $0.blocked != nil })
                     if agent?.modelStorage != nil {
                         Section { Button("Model Location…") { choosingModelLocation = true } }
@@ -221,7 +224,7 @@ struct NewSessionView: View {
                             Text(pickedModel?.name ?? "None")
                             if let detail = pickedModel?.detail, pickedModel?.onMachine == false {
                                 // In the name's gray: a lighter one on top of it was barely readable.
-                                Text(detail).font(.footnote)
+                                Text([detail, room].compactMap(\.self).joined(separator: ", ")).font(.footnote)
                             }
                         }
                         Image(systemName: "chevron.up.chevron.down")
@@ -245,6 +248,16 @@ struct NewSessionView: View {
                 }
             }
         }
+    }
+
+    private var hasModels: Bool { if case .ready = models { true } else { false } }
+
+    /// Asks once the models are listed: before that, the machine may still be setting the agent up.
+    private func findRoom() async {
+        room = nil
+        guard hasModels, let storage = agent?.modelStorage, let host = model.hosts.host(named: hostName) else { return }
+        let found = await ModelLocations.read(storage, on: host)?.room
+        if !Task.isCancelled { room = found }
     }
 
     /// The model Start uses, for an agent that lists them.

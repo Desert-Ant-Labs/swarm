@@ -25,6 +25,8 @@ struct ModelLocationTests {
         // da's own number, which counts space the system would clear.
         #expect(found.mainFree == 21_854_482_432)
         #expect(found.used == 27_489_757_643)
+        #expect(found.room == "\(ModelLocation.size(21_854_482_432)) free")
+        #expect(ModelLocation().room == nil)
     }
 
     @Test func aDriveIsKnownByItsName() throws {

@@ -42,6 +42,9 @@ struct ModelLocation: Equatable, Sendable {
         ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file).filter { !$0.isWhitespace }
     }
 
+    /// Room left for a download, as the model lists show it: "85GB free".
+    var room: String? { free.map { "\(Self.size($0)) free" } }
+
     /// What someone typed as a folder: a full path or one from home, or nil.
     static func typed(_ text: String) -> String? {
         var path = text.trimmingCharacters(in: .whitespacesAndNewlines)
